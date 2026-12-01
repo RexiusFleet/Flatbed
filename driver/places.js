@@ -18,7 +18,7 @@
 "use strict";
 
 var C = null;                                    // from driver.js
-var P = { list: null, at: 0, loading: null, q: "", scroll: 0, open: null, edit: null, err: "" };
+var P = { find: {}, qFrame: 0, list: null, at: 0, loading: null, q: "", scroll: 0, open: null, edit: null, del: null, err: "" };
 var CACHE = "dept12Places", MINE = "dept12PlacesMine";
 // The driver's own saved changes, shown as if made until the office decides: { location id: { phone, dock_hours, appointment, note } }.
 var MY = {};
@@ -31,6 +31,7 @@ function view(l) {
   ["phone", "dock_hours", "appointment"].forEach(function (k) { if (m[k] !== undefined) { v[k] = m[k]; v.pend[k] = true; } });
   if (m.note) { v.notes = [l.notes, m.note].filter(Boolean).join(" | "); v.pend.notes = true; }
   if (m.files) v.pend.files = m.files;
+  if (m.del) v.pend.del = true;
   return v;
 }
 
@@ -66,20 +67,32 @@ function load(force) {
 function onTab() { return !!document.querySelector(".plc-list"); }
 
 /* ── The tab ── */
+// Every row is drawn once; the search only hides and shows rows (P.find: row id -> its search text), so typing stays smooth.
 function rowsHtml() {
   var q = P.q.trim().toLowerCase(), last = "", h = "", n = 0;
+  P.find = {};
   (P.list || []).forEach(function (l0) {
-    var l = view(l0);
-    if (q && [l.name, l.address, l.city, l.state, l.phone].join(" ").toLowerCase().indexOf(q) < 0) return;
-    n++;
+    var l = view(l0), text = [l.name, l.address, l.city, l.state, l.phone].join(" ").toLowerCase(), hit = !q || text.indexOf(q) >= 0;
+    P.find[l.id] = text; if (hit) n++;
     var ch = String(l.name || "").charAt(0).toUpperCase(); ch = /[A-Z]/.test(ch) ? ch : "#";
-    if (!q && ch !== last) { h += '<tr class="plc-letter"><td colspan="8">' + ch + "</td></tr>"; last = ch; }
-    h += '<tr data-place="' + esc(l.id) + '"' + (P.open === l.id ? ' class="on"' : "") + "><td>" + esc(l.name) +
-      (l.pend ? ' <span class="plc-tag wait">Pending</span>' : "") + "</td><td>" + esc(l.address) + "</td><td>" + esc(l.city) +
+    if (ch !== last) { h += '<tr class="plc-letter"' + (q ? " hidden" : "") + '><td colspan="8">' + ch + "</td></tr>"; last = ch; }
+    h += '<tr data-place="' + esc(l.id) + '"' + (P.open === l.id ? ' class="on"' : "") + (hit ? "" : " hidden") + "><td>" + esc(l.name) +
+      (l.pend ? ' <span class="plc-tag wait">' + (l.pend.del ? "Delete Suggested" : "Pending") + "</span>" : "") + "</td><td>" + esc(l.address) + "</td><td>" + esc(l.city) +
       "</td><td>" + esc(l.state) + "</td><td>" + esc(l.phone) + "</td><td>" + esc(l.dock_hours) + "</td><td>" + esc(l.appointment) +
       "</td><td>" + ((l.files || []).length || "") + "</td></tr>";
   });
   return { html: h, n: n };
+}
+function filterRows() {
+  var body = $("#plc-rows"); if (!body) return;
+  var q = P.q.trim().toLowerCase(), n = 0, rows = body.rows;
+  for (var i = 0; i < rows.length; i++) {
+    var tr = rows[i], id = tr.getAttribute("data-place");
+    var show = id ? !q || (P.find[id] || "").indexOf(q) >= 0 : !q;     // the A, B, C… lines show only when not searching
+    if (show && id) n++;
+    if (tr.hidden === show) tr.hidden = !show;
+  }
+  var c = $("#plc-n"); if (c) c.textContent = n + " places";
 }
 function listHtml() {
   if (!P.list) load();
@@ -97,8 +110,7 @@ function mounted() {
 document.addEventListener("input", function (e) {
   if (e.target.id !== "plc-q") return;
   P.q = e.target.value;
-  var r = rowsHtml(), body = $("#plc-rows"), n = $("#plc-n");
-  if (body) body.innerHTML = r.html; if (n) n.textContent = r.n + " places";
+  if (!P.qFrame) P.qFrame = requestAnimationFrame(function () { P.qFrame = 0; filterRows(); });   // at most once per screen frame
 });
 document.addEventListener("scroll", function (e) { if (e.target && e.target.classList && e.target.classList.contains("plc-scroll")) P.scroll = e.target.scrollTop; }, true);
 
@@ -117,7 +129,7 @@ function panel() {
   return el;
 }
 function openPlace(id) {
-  P.open = id; P.edit = null;
+  P.open = id; P.edit = null; P.del = null;
   var el = panel(); el.classList.add("on");
   drawPanel();
   if (!byId(id)) load(true);
@@ -127,11 +139,11 @@ function openPlace(id) {
 }
 function closePlace() {
   if (P.edit && editChanged() && !window.confirm("Close without saving your changes?")) return;
-  P.open = null; P.edit = null; dropPicks();
+  P.open = null; P.edit = null; P.del = null; dropPicks();
   var el = $("#plc-panel"); if (el) el.classList.remove("on");
   document.querySelectorAll(".plc-tbl tr.on").forEach(function (x) { x.classList.remove("on"); });
 }
-function redrawOpen() { if (P.open && !P.edit && $("#plc-panel.on")) drawPanel(); }
+function redrawOpen() { if (P.open && !P.edit && !P.del && $("#plc-panel.on")) drawPanel(); }
 function row(label, val, pend) { return '<div class="plc-row"><span>' + label + "</span><span>" + (val ? esc(val) : "—") + (pend ? ' <span class="plc-tag wait">Pending</span>' : "") + "</span></div>"; }
 function drawPanel() {
   var l = view(byId(P.open)), el = panel();
@@ -139,13 +151,61 @@ function drawPanel() {
     (onTab() ? "" : '<button class="btn" type="button" data-plc="list">See In Pick/Drop List</button>') + "</div>";
   if (!l) { el.innerHTML = top + '<div class="plc-sec">' + (P.loading ? "Loading…" : "This location is not on the list.") + "</div>"; return; }
   if (P.edit) { el.innerHTML = top + editHtml(l); return; }      // l is the driver's view: they edit what they see
+  if (P.del) { el.innerHTML = top + delHtml(l); return; }
   var n = (l.files || []).length;
   el.innerHTML = top + '<div class="plc-body"><div class="plc-hd"><h3>' + esc(l.name) + "</h3><p>" + esc([l.address, [l.city, l.state].filter(Boolean).join(" ")].filter(Boolean).join(", ")) + "</p></div>" +
     '<div class="plc-sec">' + row("Phone", l.phone, l.pend && l.pend.phone) + row("Dock Hours", l.dock_hours, l.pend && l.pend.dock_hours) +
     row("Appointment", l.appointment, l.pend && l.pend.appointment) + row("Notes", l.notes, l.pend && l.pend.notes) +
     (l.pend && l.pend.files ? row("Photos", l.pend.files + " added", true) : "") + "</div>" +
-    '<div class="plc-btns"><button class="btn" type="button" data-plc="files"' + (n ? "" : " disabled") + ">Photos &amp; Docs" + (n ? " (" + n + ")" : "") + "</button>" +
-    '<button class="btn pri" type="button" data-plc="edit">Edit Info Or Add Photos</button></div></div>';
+    '<div class="plc-btns">' + (mapUrl(l) ? '<button class="btn" type="button" data-plc="map">' + (l.store ? "Store Map" : "Map") + "</button>" : "") +
+    '<button class="btn" type="button" data-plc="files"' + (n ? "" : " disabled") + ">Photos &amp; Docs" + (n ? " (" + n + ")" : "") + "</button>" +
+    '<button class="btn pri" type="button" data-plc="edit">Edit Info Or Add Photos</button></div>' +
+    '<div class="plc-btns plc-btns-del">' + (l.pend && l.pend.del ? '<span class="plc-tag wait">Delete Suggested</span>'
+      : '<button class="btn bad" type="button" data-plc="del">Suggest Delete</button>') + "</div></div>";
+}
+
+/* ── Map: the location's picture link (Pick/Drop List -> Map, the same link as Bagger Customers -> Store Map) ──
+   https picture links only, same rule as the schedule's Store Map. A github.com ".../blob/..." page link is turned into its raw picture. */
+function mapUrl(l) {
+  var u = String((l && l.map_url) || "").trim();
+  var gh = /^https:\/\/github\.com\/([^\/]+)\/([^\/]+)\/(?:blob|raw)\/(.+)$/i.exec(u);
+  if (gh) u = "https://raw.githubusercontent.com/" + gh[1] + "/" + gh[2] + "/" + gh[3].replace(/\?raw=true$/i, "");
+  return /^https:\/\/[^\s"'<>]+$/i.test(u) && /\.(png|jpe?g|webp|gif)(\?|#|$)/i.test(u) ? u : "";
+}
+// Full screen, the same window (and Close / Escape) the schedule's Store Map uses (driver.js closes any .smap).
+function openMap(l) {
+  var u = mapUrl(l), label = l.store ? "Store Map" : "Map"; if (!u || document.querySelector(".smap")) return;
+  var el = document.createElement("div");
+  el.className = "smap"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", label);
+  el.innerHTML = '<div class="smap-top"><button class="btn" data-smap-close>Close</button>' +
+    '<div class="smap-title"><b>' + esc(l.name) + "</b><span>" + label + "</span></div>" +
+    '<a class="btn" href="' + esc(u) + '" target="_blank" rel="noopener">Open Full Size</a></div>' +
+    '<div class="smap-body"><img src="' + esc(u) + '" alt="' + esc(label + " for " + l.name) + '"></div>';
+  document.body.appendChild(el);
+  document.body.style.overflow = "hidden";
+}
+
+/* ── Suggest Delete: nothing is deleted; the office gets it under "Needs your OK" and decides ── */
+function delHtml(l) {
+  var d = P.del;
+  return '<div class="plc-body"><div class="plc-hd"><h3>Suggest Deleting ' + esc(l.name) + "</h3><p>It stays on the list. The office gets your suggestion and decides.</p></div>" +
+    '<div class="plc-sec"><label class="plc-field"><span>Why (optional)</span><textarea data-pdr rows="3" placeholder="Closed, moved, a duplicate…">' + esc(d.reason) + "</textarea></label></div>" +
+    '<div class="plc-btns"><button class="btn" type="button" data-plc="delcancel">Cancel</button><button class="btn pri" type="button" data-plc="delsend"' + (d.busy ? " disabled" : "") + ">" +
+    (d.busy ? "Sending…" : "Send Suggestion") + "</button></div></div>";
+}
+function sendDel() {
+  var l0 = byId(P.open), d = P.del; if (!l0 || !d || d.busy) return;
+  var ta = document.querySelector("#plc-panel [data-pdr]"); if (ta) d.reason = ta.value;
+  d.busy = true; drawPanel();
+  C.rpc("app_location_change", { p_emp: emp(), p_location_id: l0.id, p_changes: { delete: true, reason: d.reason.trim() }, p_files: [], p_client_id: d.id }).then(function () {
+    var m = l0.mine_pending && MY[l0.id] ? MY[l0.id] : {};
+    m.del = true; MY[l0.id] = m; saveMine();
+    P.del = null; l0.mine_pending = true; drawPanel(); refreshRows();
+    C.toast("Sent to the office.");
+  }, function (err) {
+    d.busy = false; drawPanel();
+    C.toast((err && err.network) || /fetch|network|load failed/i.test((err && err.message) || "") ? "No signal. Send it again when you have signal." : "Couldn't send: " + ((err && err.message) || "try again") + ".", true);
+  });
 }
 
 /* ── Edit request ── */
@@ -280,33 +340,39 @@ function openFiles(l, i) {
 
 /* ── Upload: the same kind of window as Scan POD (Take Photo / Upload Photo), but photos stay as they are, in colour,
    and PDFs can be picked too. Done sends them to the office, tied to the load when it was opened from one. ── */
+// Message Office: a typed message and / or photos and files for the office. From the header (no load) or a load's Upload button (that order).
 function uploadOpen(orderId, title) {
   if (document.querySelector("#plc-up")) return;
   var st = { id: clientId(), files: [], busy: false };
   var el = document.createElement("div");
-  el.className = "scan"; el.id = "plc-up"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", "Upload");
+  el.className = "scan"; el.id = "plc-up"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", "Message Office");
   el.innerHTML = '<div class="scan-top"><button class="btn drv-hbtn" data-pu="cancel">Cancel</button>' +
-    '<div class="scan-title"><b>Upload</b><span>' + esc(title || "Photos or files for the office") + "</span></div>" +
-    '<button class="btn pri drv-hbtn" data-pu="done" disabled>Done</button></div>' +
-    '<div class="scan-stage" data-pu-stage></div><div class="scan-bar" data-pu-bar></div><div class="scan-pages" data-pu-pages></div>' +
+    '<div class="scan-title"><b>Message Office</b><span>' + esc(title || "A message, photos or files for the office") + "</span></div>" +
+    '<button class="btn pri drv-hbtn" data-pu="done" disabled>Send</button></div>' +
+    '<div class="scan-stage"><div class="scan-capture plc-msg">' +
+    '<label class="plc-field plc-msg-box"><span>Message</span><textarea data-pu-text rows="5" maxlength="1000" placeholder="Type a message for the office"></textarea></label>' +
+    '<div class="plc-msg-btns" data-pu-btns></div></div></div>' +
+    '<div class="scan-bar" data-pu-bar></div><div class="scan-pages" data-pu-pages></div>' +
     '<input type="file" data-pu-cam accept="image/*" capture="environment" hidden>' +
     '<input type="file" data-pu-lib accept="image/*,application/pdf" multiple hidden>';
   document.body.appendChild(el);
   function q(s) { return el.querySelector(s); }
+  function text() { return q("[data-pu-text]").value.trim(); }
+  function ready() { q("[data-pu=done]").disabled = st.busy || (!st.files.length && !text()); }
+  // Only the buttons and the photo strip are redrawn: the message box is never replaced, so typing is never lost.
   function paint() {
-    q("[data-pu=done]").disabled = st.busy || !st.files.length;
-    q("[data-pu-stage]").innerHTML = st.busy
-      ? '<div class="scan-capture"><div class="scan-hint"><b>Sending…</b></div></div>'
-      : '<div class="scan-capture"><div class="scan-hint"><b>' + (st.files.length ? "Add another, or hit Done" : "Upload photos or files") + "</b>" +
-        "Damage, a receipt, a sign at the dock: anything the office should see.</div>" +
-        '<button class="btn pri scan-big" data-pu="camera">Take Photo</button><button class="btn scan-big" data-pu="library">Upload Photo</button></div>';
-    q("[data-pu-bar]").innerHTML = st.files.length ? '<span class="scan-tip">' + st.files.length + (st.files.length > 1 ? " items" : " item") + " ready. Hit Done to send.</span>" : "";
+    ready();
+    q("[data-pu-text]").disabled = st.busy;
+    q("[data-pu-btns]").innerHTML = st.busy ? '<div class="scan-hint"><b>Sending…</b></div>'
+      : '<button class="btn scan-big" data-pu="camera">Take Photo</button><button class="btn scan-big" data-pu="library">Add Photo Or File</button>';
+    q("[data-pu-bar]").innerHTML = st.files.length ? '<span class="scan-tip">' + st.files.length + (st.files.length > 1 ? " items" : " item") + " attached.</span>" : "";
     q("[data-pu-pages]").innerHTML = st.files.map(function (f, i) {
       return '<span class="scan-thumb plc-up-thumb">' + (f.url ? '<img alt="" src="' + f.url + '">' : "<em>PDF</em>") + "<span>" + (i + 1) + "</span>" +
         '<button type="button" class="plc-x" data-purm="' + i + '" aria-label="Remove">×</button></span>';
     }).join("");
   }
   function close() { st.files.forEach(function (f) { if (f.url) URL.revokeObjectURL(f.url); }); el.remove(); }
+  el.addEventListener("input", function (e) { if (e.target.matches("[data-pu-text]")) ready(); });
   el.addEventListener("change", function (e) {
     var inp = e.target.closest("[data-pu-cam],[data-pu-lib]"); if (!inp) return;
     addFiles(inp.files, st.files).then(function () { inp.value = ""; paint(); });
@@ -318,21 +384,23 @@ function uploadOpen(orderId, title) {
     var k = b.getAttribute("data-pu");
     if (k === "camera") q("[data-pu-cam]").click();
     else if (k === "library") q("[data-pu-lib]").click();
-    else if (k === "cancel") { if (!st.files.length || window.confirm("Close without sending?")) close(); }
+    else if (k === "cancel") { if ((!st.files.length && !text()) || window.confirm("Close without sending?")) close(); }
     else if (k === "done") {
+      var note = text(); if (!note && !st.files.length) return;
       st.busy = true; paint();
       uploadAll("inbox/" + st.id, st.files).then(function (files) {
-        return C.rpc("app_office_upload", { p_emp: emp(), p_order_id: orderId || null, p_note: "", p_files: files, p_client_id: st.id });
+        return C.rpc("app_office_upload", { p_emp: emp(), p_order_id: orderId || null, p_note: note, p_files: files, p_client_id: st.id });
       }).then(function () {
-        var n = st.files.length; close();
-        C.toast((n > 1 ? n + " items" : "Upload") + " sent to the office.");
+        close();
+        C.toast("Sent to the office.");
       }, function (err) {
         st.busy = false; paint();
-        C.toast((err && err.network) || /fetch|network|load failed/i.test((err && err.message) || "") ? "No signal. Hit Done again when you have signal." : "Couldn't send: " + ((err && err.message) || "try again") + ".", true);
+        C.toast((err && err.network) || /fetch|network|load failed/i.test((err && err.message) || "") ? "No signal. Your message is still here; hit Send again when you have signal." : "Couldn't send: " + ((err && err.message) || "try again") + ".", true);
       });
     }
   });
   paint();
+  setTimeout(function () { var t = q("[data-pu-text]"); if (t) t.focus(); }, 50);
 }
 function addFiles(list, into) {
   return [].slice.call(list || []).reduce(function (chain, file) {
@@ -353,8 +421,12 @@ document.addEventListener("click", function (e) {
     if (k === "close") closePlace();
     else if (k === "list") { var id = P.open; P.q = ""; P.scroll = 0; C.openTab("pd"); setTimeout(function () { openPlace(id); var tr = document.querySelector('tr[data-place="' + id + '"]'); if (tr) tr.scrollIntoView({ block: "center" }); }, 0); }
     else if (k === "files" && l) openFiles(l, 0);
+    else if (k === "map" && l) openMap(view(l));
     else if (k === "edit" && l) { var lv = view(l); P.edit = { id: clientId(), phone: lv.phone || "", dock_hours: lv.dock_hours || "", appointment: lv.appointment || "", note: "", files: [] }; drawPanel(); }
     else if (k === "cancel") { dropPicks(); P.edit = null; drawPanel(); }
+    else if (k === "del" && l) { P.del = { id: clientId(), reason: "", busy: false }; drawPanel(); }
+    else if (k === "delcancel") { P.del = null; drawPanel(); }
+    else if (k === "delsend") sendDel();
     else if (k === "send") sendEdit();
     return;
   }

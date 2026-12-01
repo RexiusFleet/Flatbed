@@ -261,7 +261,7 @@ var HISTORY_LABELS = {
   "sync-delivery-dates": "Sync delivery dates", "driver": "Add driver",
   "truck": "Add truck", "assign-truck": "Assign truck",
   "truck/driver": "Change truck driver", "driver/employee-no": "Set employee number", "driver/phone": "Set driver phone", "driver/delete": "Delete driver", "location": "Add location",
-  "location-change/decide": "Decide a driver's Pick/Drop change", "driver-upload/done": "File a driver upload", "location-file/add": "Add a location photo or file", "location-file/delete": "Delete a location photo or file",
+  "location-change/decide": "Decide a driver's Pick/Drop change", "driver-upload/done": "File a driver upload", "driver-upload/delete": "Delete a driver message", "location-file/add": "Add a location photo or file", "location-file/delete": "Delete a location photo or file",
   "department": "Add department", "customer": "Add customer",
   "category": "Edit scheduler category", "sheet": "Change sheet",
   "sheet/cell": "Edit sheet cell", "grid/cell-fmt": "Format database cell",
@@ -787,6 +787,20 @@ var ROUTES = {
   },
   "location-change/decide": viaRpc("api_location_change_decide"),
   "driver-upload/done": viaRpc("api_driver_upload_done"),
+  // The Messages window: every message a driver sent (Message Office), read or not, oldest first.
+  "driver-messages": function () {
+    return rest("GET", "driver_uploads?order=created_at.asc&limit=2000").catch(function (e) {
+      if (/driver_uploads|does not exist|schema cache/i.test(e.message || "")) return []; throw e;
+    });
+  },
+  // Delete a message. Its photos are removed too, unless they were attached to an order or saved to a Pick/Drop site (d.paths lists the ones to remove).
+  "driver-upload/delete": function (d, route) {
+    return rest("DELETE", "driver_uploads?id=eq." + encodeURIComponent(d.id), undefined, histHeaders(route, d), "return=minimal").then(function () {
+      if (!d.paths || !d.paths.length) return;
+      return sbFetch("/storage/v1/object/location-files", { method: "DELETE", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prefixes: d.paths }) }).catch(function () { /* the message is gone; a leftover file is harmless */ });
+    });
+  },
   // A Pick/Drop location's photos and files (the location_files list, files in the "location-files" bucket).
   "location-files": function (d) {
     return rest("GET", "location_files?location_id=eq." + encodeURIComponent(d.location_id) + "&order=created_at.desc");
@@ -872,7 +886,7 @@ var ROUTES = {
 var API_WRITES = { seq: 0, open: 0 };
 // Routes that only read. A failed read leaves nothing on screen that did not stick, and never holds up the live-update check.
 var READ_ROUTES = { "bootstrap": 1, "bootstrap/poll": 1, "history": 1, "history/preview": 1, "driver/employee-nos": 1, "driver/former": 1,
-  "driver/activity": 1, "driver-inbox": 1, "location-files": 1, "location-file/url": 1, "ticker/get": 1, "motive/days-list": 1, "transfer/list": 1, "transfer/lines": 1, "saved-report/list": 1 };
+  "driver/activity": 1, "driver-inbox": 1, "driver-messages": 1, "location-files": 1, "location-file/url": 1, "ticker/get": 1, "motive/days-list": 1, "transfer/list": 1, "transfer/lines": 1, "saved-report/list": 1 };
 // The single entry point app.js uses (unchanged signature from the Python era).
 function api(path, body) {
   var qi = path.indexOf("?"), route = qi < 0 ? path : path.slice(0, qi), q = {};

@@ -1,12 +1,14 @@
 /* ═══ Driver inbox and the Pick/Drop location window ═══════════════════════════════════════════════════════
    Drivers send two kinds of things from their iPad (supabase/sql/2026-11-20_03):
    - a change to a Pick/Drop location (phone, dock hours, appointment, a note, photos / files): location_change_requests
-   - photos / files for the office (Upload, next to Scan POD): driver_uploads
+   - Message Office (header button, or Upload next to Scan POD for that load): a message and / or photos / files: driver_uploads
    Both show under "Needs your OK" at the top of the driver activity panel (header, top right). A change also shows in that
    location's window (Database → Pick/Drop List → the Open column), where the location's photos and files live too.
    Approving writes only the parts left ticked. */
 var DINBOX = { changes: [], uploads: [], at: 0, busy: false, sig: "" };
 var LOCWIN = { id: null, files: null };
+var MSGW = { open: false, list: null, who: null, err: "" };     // the Messages window
+var MSG_READING = {};                                           // message ids being marked read
 var LFURL = {};                                    // stored path → { url, at }: signed links last 5 minutes
 var CHG_FIELDS = [["phone", "Phone"], ["dock_hours", "Dock Hours"], ["appointment", "Appointment"], ["note", "Add To Notes"]];
 
@@ -21,6 +23,7 @@ function inboxLoad() {
     DINBOX.sig = sig;
     try { repaintSeen(); } catch (e) { /* header not drawn yet */ }
     if (LOCWIN.id) locWinDraw();
+    if (MSGW.open) msgLoad();
     if (SEC === "database" && SUB === "pickdrop") render();
   }).catch(function () { /* offline, or the SQL is not run yet: try again next time */ })
     .then(function () { DINBOX.busy = false; });
@@ -52,6 +55,14 @@ function lfFill(root) {
 /* ── Cards ── */
 function chgCardHtml(q, inPanel) {
   var l = locRow(q.location_id), ch = q.changes || {};
+  // A driver's Suggest Delete: nothing was deleted. Deleting the row (Database -> Pick/Drop List -> Delete Selected) clears it; Dismiss keeps the site.
+  if (ch.delete) {
+    return '<div class="ib-card" data-chgcard="' + q.id + '"><div class="ib-hd"><span><b>' + esc(q.driver_name || "A driver") + "</b>" +
+      (q.truck ? ' <span class="trk">' + esc(q.truck) + "</span>" : "") + " suggests deleting <b>" + esc(l ? l.name : "a location") + '</b></span><span class="ib-when">' + esc(seenWhen(Date.parse(q.created_at))) + "</span></div>" +
+      (ch.reason ? '<div class="act-q">' + esc(ch.reason) + "</div>" : "") +
+      '<div class="ib-acts">' + (inPanel && l ? '<button class="btn sm" data-locopen="' + l.id + '">Open Location</button>' : "") +
+      '<button class="btn sm" data-chgno="' + q.id + '">Dismiss</button></div></div>';
+  }
   var rows = CHG_FIELDS.filter(function (f) { return ch[f[0]] !== undefined; }).map(function (f) {
     var now = locNow(l, f[0]);
     return '<tr><td><input type="checkbox" checked data-chgtake="' + f[0] + '" aria-label="Keep ' + f[1] + '"></td><td>' + f[1] + "</td>" +
@@ -66,22 +77,16 @@ function chgCardHtml(q, inPanel) {
     '<div class="ib-acts">' + (inPanel && l ? '<button class="btn sm" data-locopen="' + l.id + '">Open Location</button>' : "") +
     '<button class="btn sm" data-chgno="' + q.id + '">Reject</button><button class="btn pri sm" data-chgok="' + q.id + '">Approve</button></div></div>';
 }
-function upCardHtml(u) {
-  var o = u.order_id ? order(u.order_id) : null, n = (u.files || []).length, docs = (u.files || []).filter(lfIsDoc).length;
-  var what = docs === n ? (n > 1 ? n + " files" : "a file") : docs ? n + " photos and files" : (n > 1 ? n + " photos" : "a photo");
-  return '<div class="ib-card"><div class="ib-hd"><span><b>' + esc(u.driver_name || "A driver") + "</b>" + (u.truck ? ' <span class="trk">' + esc(u.truck) + "</span>" : "") +
-    " sent " + what + (o ? " about <b>" + esc(orderNum(o)) + "</b>" : "") + '</span><span class="ib-when">' + esc(seenWhen(Date.parse(u.created_at))) + "</span></div>" +
-    (u.note ? '<div class="act-q">' + esc(u.note) + "</div>" : "") +
-    '<div class="lf-grid">' + (u.files || []).map(function (f) { return lfThumbHtml(f); }).join("") + "</div>" +
-    '<div class="ib-acts"><button class="btn sm" data-upno="' + u.id + '">Dismiss</button><button class="btn sm" data-uploc="' + u.id + '">Save To Pick/Drop…</button>' +
-    '<button class="btn pri sm" data-upord="' + u.id + '">Attach To Order…</button></div></div>';
-}
 // The top of the driver activity panel (seenHtml).
 function inboxPopHtml() {
   if (!inboxCount()) return "";
   requestAnimationFrame(function () { lfFill($("#seen-wrap")); });
+  var who = [], nu = DINBOX.uploads.length;
+  DINBOX.uploads.forEach(function (u) { var n = dFirst(u.driver_name || "") || "A driver"; if (who.indexOf(n) < 0) who.push(n); });
   return '<div class="ib-hdline">Needs your OK <span class="ib-n">' + inboxCount() + "</span></div>" +
-    DINBOX.changes.map(function (q) { return chgCardHtml(q, true); }).join("") + DINBOX.uploads.map(upCardHtml).join("");
+    DINBOX.changes.map(function (q) { return chgCardHtml(q, true); }).join("") +
+    (nu ? '<div class="ib-card"><div class="ib-hd"><span><b>' + nu + (nu > 1 ? " new messages" : " new message") + "</b> from " + esc(who.join(", ")) + "</span></div>" +
+      '<div class="ib-acts"><button class="btn pri sm" data-msgopen>Open Messages</button></div></div>' : "");
 }
 
 /* ── Actions ── */
@@ -93,7 +98,7 @@ function chgDecide(id, approve, card) {
   api("location-change/decide", { id: id, approve: approve, take: take, files: files }).then(function () {
     DINBOX.changes = DINBOX.changes.filter(function (x) { return x.id !== id; }); DINBOX.sig = "";
     LOCWIN.files = null;
-    toast(approve ? "Saved to the Pick/Drop List" : "Rejected");
+    toast(approve ? "Saved to the Pick/Drop List" : card.querySelector("[data-chgok]") ? "Rejected" : "Dismissed");
     return reload().then(function () { repaintSeen(); if (LOCWIN.id) locWinLoadFiles(); inboxLoad(); });
   }).catch(function (e) { [].forEach.call(card.querySelectorAll("button"), function (b) { b.disabled = false; }); toast(e.message, true); });
 }
@@ -101,7 +106,7 @@ function upDone(id, body, msg) {
   return api("driver-upload/done", Object.assign({ id: id }, body)).then(function (r) {
     DINBOX.uploads = DINBOX.uploads.filter(function (x) { return x.id !== id; }); DINBOX.sig = "";
     repaintSeen(); toast(msg || (r && r.note) || "Done");
-    inboxLoad();
+    inboxLoad(); if (MSGW.open) msgLoad();
     if (body.action !== "dismiss") reload();
   });
 }
@@ -186,7 +191,7 @@ document.addEventListener("click", function (e) {
     chgDecide(cid, t.hasAttribute("data-chgok"), t.closest("[data-chgcard]")); return;
   }
   var uid = t.getAttribute("data-upno") || t.getAttribute("data-uploc") || t.getAttribute("data-upord") || t.getAttribute("data-upid");
-  var up = uid && DINBOX.uploads.filter(function (x) { return x.id === uid; })[0];
+  var up = uid && DINBOX.uploads.concat(MSGW.list || []).filter(function (x) { return x.id === uid; })[0];
   if (t.hasAttribute("data-upno") && up) { upDone(up.id, { action: "dismiss" }, "Dismissed").catch(function (er) { toast(er.message, true); }); return; }
   if (t.hasAttribute("data-uploc") && up) { upLocModal(up); return; }
   if (t.hasAttribute("data-upord") && up) { upAttachModal(up); return; }
@@ -246,4 +251,109 @@ document.addEventListener("keydown", function (e) {
   if (document.querySelector("#modal.on,#viewer.on,#ctxmenu")) return;
   var a = document.activeElement; if (a && a.closest && a.closest("#locwin") && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) { a.blur(); return; }
   locWinClose();
+});
+
+/* ── Messages: everything drivers sent with Message Office, one conversation per driver ──────────────────────────────
+   Opens from the driver activity panel (Messages, or Open Messages under "Needs your OK"). Left: drivers, newest first.
+   Right: that driver's messages, oldest at the top like a chat. Opening a driver marks their new messages read.
+   Each message: Attach To Order… and Save To Pick/Drop… (when it has photos or files, any time, more than once) and Delete. */
+function msgKey(u) { return u.emp || u.driver_name || "?"; }
+function msgThreads() {
+  var by = {}, out = [];
+  (MSGW.list || []).forEach(function (u) {
+    var k = msgKey(u), t = by[k];
+    if (!t) { t = by[k] = { key: k, name: u.driver_name || "A driver", truck: u.truck || "", items: [], unread: 0 }; out.push(t); }
+    t.items.push(u); if (u.status === "new") t.unread++;
+    t.name = u.driver_name || t.name; t.truck = u.truck || t.truck; t.last = u.created_at;
+  });
+  return out.sort(function (a, b) { return a.last < b.last ? 1 : a.last > b.last ? -1 : 0; });
+}
+function msgLoad() {
+  return api("driver-messages").then(function (list) {
+    MSGW.list = list || []; MSGW.err = ""; msgDraw();
+  }, function (e) { MSGW.err = e.message; msgDraw(); });
+}
+function msgOpen(key) {
+  MSGW.open = true; ACT_OPEN = false; repaintSeen();
+  if (key) MSGW.who = key;
+  MSGW.toEnd = true;
+  msgDraw(); msgLoad();
+}
+function msgClose() {
+  var w = $("#msgwin"); if (w) w.classList.remove("on");
+  MSGW.open = false;
+}
+// New messages in the open conversation are marked read (quietly: no toast, no reload).
+function msgMarkRead(t) {
+  var go = t.items.filter(function (u) { return u.status === "new" && !MSG_READING[u.id]; });
+  go.forEach(function (u) { MSG_READING[u.id] = 1; u.status = "done"; });
+  // One quiet call each, then one refresh at the end (not one per message).
+  Promise.all(go.map(function (u) {
+    return api("driver-upload/done", { id: u.id, action: "dismiss" }).catch(function () { /* stays new; tried again next time */ });
+  })).then(function () {
+    go.forEach(function (u) { delete MSG_READING[u.id]; });
+    if (!go.length) return;
+    DINBOX.uploads = DINBOX.uploads.filter(function (x) { return !go.some(function (g) { return g.id === x.id; }); }); DINBOX.sig = "";
+    repaintSeen(); inboxLoad();
+  });
+}
+function msgBubbleHtml(u) {
+  var o = u.order_id ? order(u.order_id) : null, files = u.files || [];
+  var meta = [esc(seenWhen(Date.parse(u.created_at)))].concat(o ? ["about <b>" + esc(orderNum(o)) + "</b>"] : []);
+  return '<div class="mw-msg' + (u.status === "new" ? " new" : "") + '"><div class="mw-meta">' + meta.join(" · ") + "</div>" +
+    (u.note ? '<div class="mw-text">' + esc(u.note) + "</div>" : "") +
+    (files.length ? '<div class="lf-grid">' + files.map(function (f) { return lfThumbHtml(f); }).join("") + "</div>" : "") +
+    (u.done_note && u.done_note !== "Dismissed" ? '<div class="mw-done">' + esc(u.done_note) + "</div>" : "") +
+    '<div class="ib-acts">' + (files.length ? '<button class="btn sm" data-uploc="' + u.id + '">Save To Pick/Drop…</button><button class="btn sm" data-upord="' + u.id + '">Attach To Order…</button>' : "") +
+    '<button class="btn sm bad" data-msgdel="' + u.id + '">Delete</button></div></div>';
+}
+function msgDraw() {
+  if (!MSGW.open) return;
+  var w = $("#msgwin");
+  if (!w) { w = document.createElement("aside"); w.id = "msgwin"; w.className = "locwin msgwin"; w.setAttribute("aria-label", "Driver messages"); document.body.appendChild(w); }
+  var threads = msgThreads(), t = threads.filter(function (x) { return x.key === MSGW.who; })[0] || threads[0] || null;
+  if (t) MSGW.who = t.key;
+  var keep = w.querySelector(".mw-thread"), atEnd = MSGW.toEnd || !keep || keep.scrollHeight - keep.scrollTop - keep.clientHeight < 40, top = keep ? keep.scrollTop : 0;
+  MSGW.toEnd = false;
+  w.innerHTML = '<div class="lw-top"><b>Messages</b><span style="flex:1"></span><button class="btn sm" data-msgclose>Close</button></div>' +
+    (MSGW.list === null ? '<div class="lw-body"><div class="lw-sec lw-muted">' + (MSGW.err ? esc(MSGW.err) : "Loading…") + "</div></div>"
+      : !threads.length ? '<div class="lw-body">' + emptyStateHtml("No messages yet.") + "</div>"
+      : '<div class="mw-body"><div class="mw-list">' + threads.map(function (x) {
+          var last = x.items[x.items.length - 1], prev = last.note || ((last.files || []).length ? ((last.files || []).length > 1 ? (last.files || []).length + " photos" : "A photo") : "");
+          return '<button class="mw-who' + (x === t ? " on" : "") + '" data-msgwho="' + esc(x.key) + '"><span class="mw-name"><b>' + esc(dFirst(x.name) || x.name) + "</b>" +
+            (x.truck ? ' <span class="trk">' + esc(x.truck) + "</span>" : "") + (x.unread ? '<span class="ib-n">' + x.unread + "</span>" : "") + "</span>" +
+            '<span class="mw-prev">' + esc(prev) + '</span><span class="mw-when">' + esc(seenWhen(Date.parse(x.last))) + "</span></button>";
+        }).join("") + "</div>" +
+        '<div class="mw-thread">' + t.items.map(msgBubbleHtml).join("") + "</div></div>");
+  w.classList.add("on");
+  var th = w.querySelector(".mw-thread"); if (th) th.scrollTop = atEnd ? th.scrollHeight : top;
+  lfFill(w);
+  if (t && t.unread) { msgMarkRead(t); }
+}
+function msgDelete(id) {
+  var u = (MSGW.list || []).filter(function (x) { return x.id === id; })[0]; if (!u) return;
+  var kept = /Attached|Saved/.test(u.done_note || "");          // its photos live on an order or a Pick/Drop site: leave the files
+  var paths = kept ? [] : (u.files || []).map(function (f) { return f.path; });
+  confirmModal("Delete this message from " + (dFirst(u.driver_name || "") || "the driver") + "?" + ((u.files || []).length ? kept ? " Its photos stay where you attached or saved them." : " Its photos are deleted too." : "") + " This can't be undone.", function () {
+    closeModal();
+    api("driver-upload/delete", { id: id, paths: paths }).then(function () {
+      MSGW.list = MSGW.list.filter(function (x) { return x.id !== id; });
+      DINBOX.uploads = DINBOX.uploads.filter(function (x) { return x.id !== id; }); DINBOX.sig = "";
+      repaintSeen(); msgDraw(); toast("Deleted");
+    }, function (er) { toast(er.message, true); });
+  }, "Delete Message");
+}
+document.addEventListener("click", function (e) {
+  if (e.target.closest("[data-msgopen]")) { msgOpen(); return; }
+  if (!e.target.closest("#msgwin")) return;
+  if (e.target.closest("[data-msgclose]")) { msgClose(); return; }
+  var who = e.target.closest("[data-msgwho]");
+  if (who) { MSGW.who = who.getAttribute("data-msgwho"); MSGW.toEnd = true; msgDraw(); return; }
+  var del = e.target.closest("[data-msgdel]");
+  if (del) msgDelete(del.getAttribute("data-msgdel"));
+});
+document.addEventListener("keydown", function (e) {
+  if (e.key !== "Escape" || !MSGW.open || LOCWIN.id) return;
+  if (document.querySelector("#modal.on,#viewer.on,#ctxmenu")) return;
+  msgClose();
 });

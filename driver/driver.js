@@ -233,11 +233,11 @@
             if (!r) { APP.empState = "unknown"; S.who = null; return; }
             APP.empState = "ok"; S.who = { role: "driver", truck: r.truck == null ? "" : String(r.truck), name: r.name, emp: emp, all: !!r.all_tabs };
             storeJson("dept12-who-cache", { emp: emp, who: S.who });
-            S.tab = S.who.truck ? S.who.truck : "cw"; store("dept12DriverTab", S.tab);
+            S.tab = "home"; store("dept12DriverTab", S.tab);   // "home" = their own tab, picked by homeTab() once the schedule is in
         }, function (e) {
             if (e && e.needLogin) return;
             var c = storeJson("dept12-who-cache");
-            if (e && e.network && c && c.emp === emp && c.who) { S.who = c.who; APP.empState = "ok"; S.tab = S.who.truck ? S.who.truck : "cw"; return; }   // no signal: the last answer for this number
+            if (e && e.network && c && c.emp === emp && c.who) { S.who = c.who; APP.empState = "ok"; S.tab = "home"; return; }   // no signal: the last answer for this number
             APP.empState = "error"; APP.err = e.message || String(e); S.who = null;
         });
     }
@@ -579,14 +579,21 @@
         if (tab === "pd") return !!S.who && APP_MODE && !!window.Dept12Places;   // the Pick/Drop List (places.js)
         return !!driverByTruck(tab) && !!S.who && (!!S.who.all || String(S.who.truck) === String(tab));
     }
+    // The tab a driver opens on: their own; with no truck tab, the first named driver tab they can open, else Current Week.
+    function homeTab() {
+        if (!S.who || isBagPlant()) return "cw";
+        if (driverByTruck(S.who.truck)) return String(S.who.truck);
+        var first = S.who.all ? fleet().filter(function (d) { return allowedTab(String(d.truck)); })[0] : null;
+        return first ? String(first.truck) : "cw";
+    }
 
     /* ── Header + tabs ────────────────────────────────────────────────────── */
     function renderHeader() {
         var whoEl = $("#hdr-who");   // the driver page has no name/truck in the header
         if (whoEl) whoEl.innerHTML = !S.who ? "" : isBagPlant() ? "<b>Current Week</b><span>Bag Orders · View Only</span>" :
             "<b>" + esc(dFirst(S.who.name)) + "</b><span>Truck " + esc(S.who.truck) + "</span>";
-        // The bag order color code sits in the header.
-        $("#hdr").innerHTML = S.who ? bagKeyHtml() : "";
+        // The bag order color code sits in the header, then Message Office (a note and / or photos to the office, places.js).
+        $("#hdr").innerHTML = S.who ? bagKeyHtml() + (allowedTab("pd") ? '<button class="btn sm" type="button" data-upload="">Message Office</button>' : "") : "";
     }
     function renderTabs() {
         var tabs = $("#tabs");
@@ -659,7 +666,6 @@
     function toolbarHtml(title) {
         return '<div class="toolbar cw-toolbar">' + (BAG_PLANT ? "" : "<h2>" + esc(title) + "</h2>") + tickerHtml() +
             '<span style="flex:1"></span>' + zoomHtml() +
-            (allowedTab("pd") ? '<button class="btn sm" type="button" data-upload="">Upload</button>' : "") +
             (S.source === "published" || S.source === "live" || S.source === "saved" ? '<span class="lbl" style="color:var(--good)">Dispatch updated ' + esc(dateTimeLabel(S.loadedAt)) + "</span>" : "") + "</div>";
     }
     function noticeHtml() { return noticeCore(); }
@@ -1176,6 +1182,7 @@
         }
         document.body.classList.toggle("drv-signed-out", NAME_PICKER && (!S.who || !S.payload));
         document.body.classList.toggle("drv-bagplant", isBagPlant());
+        if (S.payload && (S.tab === "home" || !allowedTab(S.tab))) S.tab = homeTab();
         renderHeader();
         renderTabs();
         // Until a published schedule is on screen, say why: loading, nothing published yet,
@@ -1201,7 +1208,7 @@
             $("#main").innerHTML = vLogin();
             return;
         }
-        if (!allowedTab(S.tab)) S.tab = S.who && driverByTruck(S.who.truck) ? String(S.who.truck) : "cw";
+        if (!allowedTab(S.tab)) S.tab = homeTab();
         if (S.tab === "pd") { $("#main").innerHTML = toolbarHtml("Pick/Drop List") + noticeHtml() + window.Dept12Places.listHtml(); window.Dept12Places.mounted(); return; }
         var d = S.tab === "cw" ? null : driverByTruck(S.tab);
         var prev = $("#main .grid-wrap, #main .drv-scroll"), top = prev ? prev.scrollTop : 0, left = prev ? prev.scrollLeft : 0;

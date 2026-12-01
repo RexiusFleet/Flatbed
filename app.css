@@ -2131,4 +2131,22 @@ body.rdx-dragging,body.rdx-dragging *{cursor:grabbing!important;user-select:none
 .lw-muted{font-size:var(--fs-body-sm);color:var(--ink-3)}
 .lw-add{display:flex;align-items:center;justify-content:center;min-height:36px;border:1.5px dashed var(--rule-2);border-radius:var(--r-sm);color:var(--ink-2);font-size:var(--fs-body-sm);font-weight:600;cursor:pointer}
 .lw-add:hover{border-color:var(--brand);color:var(--brand)}
+/* Messages window (driver Message Office): drivers on the left, the chosen driver's messages on the right */
+.msgwin{width:min(820px,100vw)}
+.mw-body{flex:1;min-height:0;display:grid;grid-template-columns:230px 1fr}
+.mw-list{overflow:auto;border-right:1px solid var(--rule);background:var(--panel)}
+.mw-who{display:grid;grid-template-columns:1fr auto;gap:2px 8px;width:100%;text-align:left;padding:10px 12px;border:0;border-bottom:1px solid var(--rule);background:none;color:var(--ink);font:inherit;font-size:var(--fs-body-sm);cursor:pointer}
+.mw-who:hover{background:var(--panel-2)}
+.mw-who.on{background:color-mix(in srgb,var(--brand) 12%,var(--panel))}
+.mw-name{display:flex;align-items:center;gap:6px;min-width:0}
+.mw-prev{grid-column:1/-1;color:var(--ink-3);font-size:var(--fs-label);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mw-when{grid-row:1;grid-column:2;color:var(--ink-3);font-size:var(--fs-label);white-space:nowrap}
+.mw-thread{overflow:auto;padding:14px;display:flex;flex-direction:column;gap:10px;background:var(--sunk)}
+.mw-msg{align-self:flex-start;max-width:min(460px,92%);background:var(--paper);border:1px solid var(--rule);border-radius:var(--r-lg);padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.mw-msg.new{border-color:color-mix(in srgb,var(--warn) 55%,transparent);border-left:3px solid var(--warn)}
+.mw-meta{font-size:var(--fs-label);color:var(--ink-3)}
+.mw-text{font-size:var(--fs-body);white-space:pre-wrap;overflow-wrap:anywhere}
+.mw-done{font-size:var(--fs-label);color:var(--good)}
+.mw-msg .ib-acts{justify-content:flex-start}
+@media (max-width:640px){.mw-body{grid-template-columns:1fr;grid-template-rows:auto 1fr}.mw-list{max-height:30vh;border-right:0;border-bottom:1px solid var(--rule)}}
 

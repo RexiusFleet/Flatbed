@@ -409,8 +409,7 @@ th.carriercol{background:var(--panel-2)}
 .plc-tbl{border-collapse:separate;border-spacing:0;width:100%;font-size:14px}
 .plc-tbl th{position:sticky;top:0;z-index:2;background:var(--panel-2);text-align:left;padding:7px 10px;font-size:var(--fs-label);border-bottom:1px solid var(--rule-2);white-space:nowrap}
 .plc-tbl td{padding:10px;border-bottom:1px solid var(--rule);white-space:nowrap}
-.plc-tbl td:first-child,.plc-tbl th:first-child{position:sticky;left:0;z-index:1;background:var(--paper);font-weight:600}
-.plc-tbl th:first-child{z-index:3;background:var(--panel-2)}
+.plc-tbl td:first-child{font-weight:600}
 .plc-tbl tr[data-place]{cursor:pointer}
 .plc-tbl tr[data-place]:hover td{background:var(--panel-2)}
 .plc-tbl tr.on td{background:color-mix(in srgb,var(--brand) 12%,var(--paper))}
@@ -433,6 +432,7 @@ th.carriercol{background:var(--panel-2)}
 .plc-row span:last-child{text-align:right;overflow-wrap:anywhere}
 .plc-btns{display:flex;gap:8px;padding:14px 16px;justify-content:flex-end;flex-wrap:wrap}
 .plc-btns .btn{min-height:44px;font-size:15px;padding:8px 16px}
+.plc-btns-del{padding-top:0;justify-content:flex-start}
 .plc-field{display:flex;flex-direction:column;gap:4px;margin-bottom:12px}
 .plc-field>span{font-size:var(--fs-label);font-weight:600;color:var(--ink-3)}
 .plc-field input,.plc-field select,.plc-field textarea{font:inherit;font-size:16px;padding:9px 10px;border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--paper);color:var(--ink)}
@@ -457,6 +457,11 @@ th.carriercol{background:var(--panel-2)}
 .plc-gal-t{flex:none;min-width:84px;height:64px;border-radius:var(--r-sm);border:2px solid transparent;background:#3a3f44;color:#ddd;font-size:var(--fs-label);padding:4px 8px;cursor:pointer}
 .plc-gal-t.on{border-color:#fff}
 .plc-up-thumb{position:relative}
+.plc-msg{justify-content:flex-start;overflow:auto}
+.plc-msg-box{width:min(560px,100%);margin:0}
+.plc-msg-box textarea{min-height:120px;resize:vertical}
+.plc-msg-btns{display:flex;flex-direction:column;align-items:center;gap:12px;width:100%}
+#hdr>.btn{flex:none}
 .plc-up-thumb em{display:flex;align-items:center;justify-content:center;width:100%;height:100%;font-style:normal;font-weight:700;color:var(--ink-2)}
 .plc-up-thumb .plc-x{top:2px;right:2px;width:20px;height:20px;font-size:13px}
 
