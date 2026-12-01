@@ -345,24 +345,32 @@ function openFiles(l, i) {
    while the page is open it asks for anything new (app_my_messages: only this driver's own conversation). A new message
    from the office pops up over the schedule; opening the chat marks the office's messages seen (the office sees "Seen").
    Photos and scans go up as before; past ones show as a label here (they are private to the office once sent). */
-var CHAT = { list: [], loaded: false, last: null, unread: 0, busy: false, el: null, st: null, pops: [] };
+var CHAT = { list: [], loaded: false, unread: 0, busy: false, el: null, st: null, pops: [] };
 function chatEmp() { return emp(); }
+// Each check brings the whole conversation (at most 200 messages, a few KB), so a message the office deleted goes away here too.
 function chatPoll(first) {
   if (!C || CHAT.busy || !chatEmp() || document.hidden) return;
   CHAT.busy = true;
   var emp0 = chatEmp();
-  if (CHAT.emp !== emp0) { CHAT.emp = emp0; CHAT.list = []; CHAT.loaded = false; CHAT.last = null; CHAT.unread = 0; chatPopsClear(); }    // someone else signed in
-  C.rpc("app_my_messages", { p_emp: emp0, p_after: CHAT.loaded ? CHAT.last : null }).then(function (rows) {
+  if (CHAT.emp !== emp0) { CHAT.emp = emp0; CHAT.list = []; CHAT.loaded = false; CHAT.unread = 0; chatPopsClear(); }    // someone else signed in
+  C.rpc("app_my_messages", { p_emp: emp0, p_after: null }).then(function (rows) {
     rows = rows || [];
     if (chatEmp() !== emp0) return;
-    var fresh = rows.filter(function (m) { return !CHAT.list.some(function (x) { return x.id === m.id; }); });
-    if (!CHAT.loaded) { CHAT.list = rows; CHAT.loaded = true; }
-    else CHAT.list = CHAT.list.concat(fresh);
-    // "Anything after this?" uses the server's times only (a message shown before it is saved has the tablet's clock).
-    rows.forEach(function (m) { if (!CHAT.last || Date.parse(m.created_at) > Date.parse(CHAT.last)) CHAT.last = m.created_at; });
+    var had = {}, now = Date.now();
+    CHAT.list.forEach(function (x) { had[x.id] = x; });
+    var fresh = CHAT.loaded ? rows.filter(function (m) { return !had[m.id]; }) : rows;
+    // Just sent from here and not in this answer yet (it was on its way): keep it a little while.
+    var pending = CHAT.list.filter(function (x) { return x.sentAt && now - x.sentAt < 15000 && !rows.some(function (m) { return m.id === x.id; }); });
+    var gone = CHAT.loaded && CHAT.list.some(function (x) { return !x.sentAt && !rows.some(function (m) { return m.id === x.id; }); });
+    CHAT.list = rows.concat(pending);
+    CHAT.loaded = true;
+    // Deleted by the office: its pop-up goes too.
+    [].forEach.call(document.querySelectorAll("[data-chatpop]"), function (el) {
+      if (!rows.some(function (m) { return m.id === el.getAttribute("data-chatpop"); })) el.remove();
+    });
     var office = (first ? CHAT.list : fresh).filter(function (m) { return m.sender === "office" && !m.seen_at; });
-    if (CHAT.el) { if (fresh.length || first) chatDrawThread(true); if (office.length) chatSeen(); }
-    else if (office.length) {
+    if (CHAT.el) { if (fresh.length || gone || first) chatDrawThread(fresh.length > 0 || first); if (office.length) chatSeen(); }
+    else {
       CHAT.unread = CHAT.list.filter(function (m) { return m.sender === "office" && !m.seen_at; }).length;
       chatBadge();
       office.slice(-2).forEach(chatPop);
@@ -385,7 +393,7 @@ function chatBadge() {
 function chatPop(m) {
   var host = document.querySelector("#chat-pops");
   if (!host) { host = document.createElement("div"); host.id = "chat-pops"; host.className = "chat-pops"; document.body.appendChild(host); }
-  var el = document.createElement("button"); el.type = "button"; el.className = "chat-pop"; el.setAttribute("data-chatpop", "");
+  var el = document.createElement("button"); el.type = "button"; el.className = "chat-pop"; el.setAttribute("data-chatpop", m.id);
   el.innerHTML = "<b>Office</b><span>" + esc(m.note || "Sent you a message") + "</span>";
   host.appendChild(el);
   while (host.children.length > 3) host.removeChild(host.firstChild);
@@ -457,7 +465,7 @@ function uploadOpen(orderId, title) {
         return C.rpc("app_office_upload", { p_emp: emp(), p_order_id: st.orderId, p_note: note, p_files: files, p_client_id: st.id });
       }).then(function (r) {
         // Shows in the thread straight away; the next check brings the saved copy (same id, so it is not shown twice).
-        CHAT.list.push({ id: r && r.id || st.id, sender: "driver", note: note, created_at: new Date().toISOString(),
+        CHAT.list.push({ id: r && r.id || st.id, sentAt: Date.now(), sender: "driver", note: note, created_at: new Date().toISOString(),
           files: st.files.map(function (f) { return { name: f.name, kind: f.kind }; }) });
         st.files.forEach(function (f) { if (f.url) URL.revokeObjectURL(f.url); });
         st.files = []; st.id = clientId(); st.busy = false; q("[data-pu-text]").value = ""; paint(); chatDrawThread(true);
