@@ -261,7 +261,7 @@ var HISTORY_LABELS = {
   "sync-delivery-dates": "Sync delivery dates", "driver": "Add driver",
   "truck": "Add truck", "assign-truck": "Assign truck",
   "truck/driver": "Change truck driver", "driver/employee-no": "Set employee number", "driver/phone": "Set driver phone", "driver/delete": "Delete driver", "location": "Add location",
-  "location-change/decide": "Decide a driver's Pick/Drop change", "driver-upload/done": "File a driver upload", "driver-upload/delete": "Delete a driver message", "location-file/add": "Add a location photo or file", "location-file/delete": "Delete a location photo or file",
+  "location-change/decide": "Decide a driver's Pick/Drop change", "driver-upload/done": "File a driver upload", "driver-upload/delete": "Delete a driver message", "driver-message/send": "Message a driver", "location-file/add": "Add a location photo or file", "location-file/delete": "Delete a location photo or file",
   "department": "Add department", "customer": "Add customer",
   "category": "Edit scheduler category", "sheet": "Change sheet",
   "sheet/cell": "Edit sheet cell", "grid/cell-fmt": "Format database cell",
@@ -781,13 +781,14 @@ var ROUTES = {
   "driver-inbox": function () {
     return Promise.all([
       rest("GET", "location_change_requests?status=eq.pending&order=created_at.desc&limit=200"),
-      rest("GET", "driver_uploads?status=eq.new&order=created_at.desc&limit=200"),
-      rest("GET", "driver_uploads?created_at=gte." + encodeURIComponent(new Date(Date.now() - 7 * 864e5).toISOString()) + "&order=created_at.desc&limit=200")
-    ]).then(function (r) { return { changes: r[0] || [], uploads: r[1] || [], recent: r[2] || [] }; },
+      rest("GET", "driver_uploads?status=eq.new&order=created_at.desc&limit=200")
+    ]).then(function (r) { return { changes: r[0] || [], uploads: r[1] || [] }; },
       function (e) { if (/location_change_requests|driver_uploads|does not exist|schema cache/i.test(e.message || "")) return { changes: [], uploads: [], missing: true }; throw e; });
   },
   "location-change/decide": viaRpc("api_location_change_decide"),
   "driver-upload/done": viaRpc("api_driver_upload_done"),
+  // The office writes to a driver (supabase/sql/2026-12-01_03): {emp, driver_name, truck, note, by, client_id}.
+  "driver-message/send": viaRpc("api_driver_message_send"),
   // The Messages window: every message a driver sent (Message Office), read or not, oldest first.
   "driver-messages": function () {
     return rest("GET", "driver_uploads?order=created_at.asc&limit=2000").catch(function (e) {

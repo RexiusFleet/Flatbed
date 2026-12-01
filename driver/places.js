@@ -340,37 +340,99 @@ function openFiles(l, i) {
 
 /* ── Upload: the same kind of window as Scan POD (Take Photo / Upload Photo), but photos stay as they are, in colour,
    and PDFs can be picked too. Done sends them to the office, tied to the load when it was opened from one. ── */
-// Message Office: a typed message and / or photos and scanned paperwork for the office. From the header (no load) or a load's Upload button (that order).
+/* ── Messages: this driver's private chat with the office ──────────────────────────────────────────────────────────
+   The header's Messages button (and a load's Upload button, which ties the message to that order) open it. Every 5 seconds
+   while the page is open it asks for anything new (app_my_messages: only this driver's own conversation). A new message
+   from the office pops up over the schedule; opening the chat marks the office's messages seen (the office sees "Seen").
+   Photos and scans go up as before; past ones show as a label here (they are private to the office once sent). */
+var CHAT = { list: [], loaded: false, last: null, unread: 0, busy: false, el: null, st: null, pops: [] };
+function chatEmp() { return emp(); }
+function chatPoll(first) {
+  if (!C || CHAT.busy || !chatEmp() || document.hidden) return;
+  CHAT.busy = true;
+  var emp0 = chatEmp();
+  if (CHAT.emp !== emp0) { CHAT.emp = emp0; CHAT.list = []; CHAT.loaded = false; CHAT.last = null; CHAT.unread = 0; chatPopsClear(); }    // someone else signed in
+  C.rpc("app_my_messages", { p_emp: emp0, p_after: CHAT.loaded ? CHAT.last : null }).then(function (rows) {
+    rows = rows || [];
+    if (chatEmp() !== emp0) return;
+    var fresh = rows.filter(function (m) { return !CHAT.list.some(function (x) { return x.id === m.id; }); });
+    if (!CHAT.loaded) { CHAT.list = rows; CHAT.loaded = true; }
+    else CHAT.list = CHAT.list.concat(fresh);
+    // "Anything after this?" uses the server's times only (a message shown before it is saved has the tablet's clock).
+    rows.forEach(function (m) { if (!CHAT.last || Date.parse(m.created_at) > Date.parse(CHAT.last)) CHAT.last = m.created_at; });
+    var office = (first ? CHAT.list : fresh).filter(function (m) { return m.sender === "office" && !m.seen_at; });
+    if (CHAT.el) { if (fresh.length || first) chatDrawThread(true); if (office.length) chatSeen(); }
+    else if (office.length) {
+      CHAT.unread = CHAT.list.filter(function (m) { return m.sender === "office" && !m.seen_at; }).length;
+      chatBadge();
+      office.slice(-2).forEach(chatPop);
+    }
+  }, function () { /* no signal: try again in 5 seconds */ }).then(function () { CHAT.busy = false; });
+}
+setInterval(function () { chatPoll(false); }, 5000);
+document.addEventListener("visibilitychange", function () { if (!document.hidden) chatPoll(false); });
+function chatSeen() {
+  CHAT.list.forEach(function (m) { if (m.sender === "office" && !m.seen_at) m.seen_at = new Date().toISOString(); });
+  CHAT.unread = 0; chatBadge(); chatPopsClear();
+  C.rpc("app_messages_seen", { p_emp: chatEmp() }).catch(function () { /* tried again next time it opens */ });
+}
+function chatUnread() { return CHAT.unread; }
+function chatBadge() {
+  var b = document.querySelector('#hdr [data-upload=""]'); if (!b) return;
+  b.innerHTML = "Messages" + (CHAT.unread ? ' <span class="chat-n">' + CHAT.unread + "</span>" : "");
+}
+// A new message from the office, over whatever is on screen. Tap it to open the chat.
+function chatPop(m) {
+  var host = document.querySelector("#chat-pops");
+  if (!host) { host = document.createElement("div"); host.id = "chat-pops"; host.className = "chat-pops"; document.body.appendChild(host); }
+  var el = document.createElement("button"); el.type = "button"; el.className = "chat-pop"; el.setAttribute("data-chatpop", "");
+  el.innerHTML = "<b>Office</b><span>" + esc(m.note || "Sent you a message") + "</span>";
+  host.appendChild(el);
+  while (host.children.length > 3) host.removeChild(host.firstChild);
+}
+function chatPopsClear() { var h = document.querySelector("#chat-pops"); if (h) h.innerHTML = ""; }
+function chatWhen(iso) {
+  var d = new Date(iso), t = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return d.toDateString() === new Date().toDateString() ? t : (d.getMonth() + 1) + "/" + d.getDate() + " " + t;
+}
+function chatBubble(m) {
+  var mine = m.sender !== "office", files = m.files || [];
+  var docs = files.filter(function (f) { return f.kind === "document"; }).length, pics = files.length - docs;
+  var att = [pics ? (pics > 1 ? pics + " photos" : "Photo") : "", docs ? (docs > 1 ? docs + " scans" : "Scan") : ""].filter(Boolean).join(" · ");
+  return '<div class="chat-b' + (mine ? " me" : "") + '">' + (m.note ? '<div class="chat-t">' + esc(m.note) + "</div>" : "") +
+    (att ? '<div class="chat-att">' + att + "</div>" : "") + '<div class="chat-m">' + (mine ? "" : "Office · ") + chatWhen(m.created_at) + "</div></div>";
+}
+function chatDrawThread(toEnd) {
+  if (!CHAT.el) return;
+  var th = CHAT.el.querySelector("[data-chat-thread]"), atEnd = toEnd || th.scrollHeight - th.scrollTop - th.clientHeight < 60;
+  th.innerHTML = !CHAT.loaded ? '<div class="chat-empty">Loading…</div>' : CHAT.list.length ? CHAT.list.map(chatBubble).join("") : '<div class="chat-empty">No messages yet.</div>';
+  if (atEnd) th.scrollTop = th.scrollHeight;
+}
 function uploadOpen(orderId, title) {
-  if (document.querySelector("#plc-up")) return;
-  var st = { id: clientId(), files: [], busy: false };
-  var el = document.createElement("div");
-  el.className = "scan"; el.id = "plc-up"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", "Message Office");
-  el.innerHTML = '<div class="scan-top"><button class="btn drv-hbtn" data-pu="cancel">Cancel</button>' +
-    '<div class="scan-title"><b>Message Office</b><span>' + esc(title || "") + "</span></div>" +
-    '<button class="btn pri drv-hbtn" data-pu="done" disabled>Send</button></div>' +
-    '<div class="scan-stage"><div class="scan-capture plc-msg">' +
-    '<label class="plc-field plc-msg-box"><span>Message</span><textarea data-pu-text rows="5" maxlength="1000" placeholder="Type a message for the office"></textarea></label>' +
-    '<div class="plc-msg-btns" data-pu-btns></div></div></div>' +
-    '<div class="scan-bar" data-pu-bar></div><div class="scan-pages" data-pu-pages></div>' +
+  if (CHAT.el) return;
+  var st = CHAT.st = { id: clientId(), files: [], busy: false, orderId: orderId || null };
+  var el = CHAT.el = document.createElement("div");
+  el.className = "scan chat"; el.id = "plc-up"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", "Messages");
+  el.innerHTML = '<div class="scan-top"><button class="btn drv-hbtn" data-pu="cancel">Close</button>' +
+    '<div class="scan-title"><b>Messages</b><span>' + esc(title || "") + "</span></div><span></span></div>" +
+    '<div class="chat-thread" data-chat-thread></div>' +
+    '<div class="scan-pages" data-pu-pages></div>' +
+    '<div class="chat-compose"><textarea data-pu-text rows="2" maxlength="1000" placeholder="Message"></textarea>' +
+    '<div class="chat-btns"><button class="btn" data-pu="camera">Take Photo</button>' + (window.Dept12Scanner ? '<button class="btn" data-pu="scan">Scan Document</button>' : "") +
+    '<span style="flex:1"></span><button class="btn pri drv-hbtn" data-pu="done" disabled>Send</button></div></div>' +
     '<input type="file" data-pu-cam accept="image/*" capture="environment" hidden>';
   document.body.appendChild(el);
   function q(s) { return el.querySelector(s); }
   function text() { return q("[data-pu-text]").value.trim(); }
-  function ready() { q("[data-pu=done]").disabled = st.busy || (!st.files.length && !text()); }
-  // Only the buttons and the photo strip are redrawn: the message box is never replaced, so typing is never lost.
+  function ready() { q("[data-pu=done]").disabled = st.busy || (!st.files.length && !text()); q("[data-pu=done]").textContent = st.busy ? "Sending…" : "Send"; }
   function paint() {
     ready();
-    q("[data-pu-text]").disabled = st.busy;
-    q("[data-pu-btns]").innerHTML = st.busy ? '<div class="scan-hint"><b>Sending…</b></div>'
-      : '<button class="btn scan-big" data-pu="camera">Take Photo</button>' + (window.Dept12Scanner ? '<button class="btn scan-big" data-pu="scan">Scan Document</button>' : "");
-    q("[data-pu-bar]").innerHTML = st.files.length ? '<span class="scan-tip">' + st.files.length + (st.files.length > 1 ? " items" : " item") + " attached.</span>" : "";
     q("[data-pu-pages]").innerHTML = st.files.map(function (f, i) {
       return '<span class="scan-thumb plc-up-thumb">' + (f.url ? '<img alt="" src="' + f.url + '">' : "<em>" + (f.pages ? f.pages + (f.pages > 1 ? " pages" : " page") : "PDF") + "</em>") + "<span>" + (i + 1) + "</span>" +
         '<button type="button" class="plc-x" data-purm="' + i + '" aria-label="Remove">×</button></span>';
     }).join("");
   }
-  function close() { st.files.forEach(function (f) { if (f.url) URL.revokeObjectURL(f.url); }); el.remove(); }
+  function close() { st.files.forEach(function (f) { if (f.url) URL.revokeObjectURL(f.url); }); el.remove(); CHAT.el = null; CHAT.st = null; }
   el.addEventListener("input", function (e) { if (e.target.matches("[data-pu-text]")) ready(); });
   el.addEventListener("change", function (e) {
     var inp = e.target.closest("[data-pu-cam]"); if (!inp) return;
@@ -390,20 +452,23 @@ function uploadOpen(orderId, title) {
     else if (k === "cancel") { if ((!st.files.length && !text()) || window.confirm("Close without sending?")) close(); }
     else if (k === "done") {
       var note = text(); if (!note && !st.files.length) return;
-      st.busy = true; paint();
+      st.busy = true; ready();
       uploadAll("inbox/" + st.id, st.files).then(function (files) {
-        return C.rpc("app_office_upload", { p_emp: emp(), p_order_id: orderId || null, p_note: note, p_files: files, p_client_id: st.id });
-      }).then(function () {
-        close();
-        C.toast("Sent to the office.");
+        return C.rpc("app_office_upload", { p_emp: emp(), p_order_id: st.orderId, p_note: note, p_files: files, p_client_id: st.id });
+      }).then(function (r) {
+        // Shows in the thread straight away; the next check brings the saved copy (same id, so it is not shown twice).
+        CHAT.list.push({ id: r && r.id || st.id, sender: "driver", note: note, created_at: new Date().toISOString(),
+          files: st.files.map(function (f) { return { name: f.name, kind: f.kind }; }) });
+        st.files.forEach(function (f) { if (f.url) URL.revokeObjectURL(f.url); });
+        st.files = []; st.id = clientId(); st.busy = false; q("[data-pu-text]").value = ""; paint(); chatDrawThread(true);
       }, function (err) {
-        st.busy = false; paint();
+        st.busy = false; ready();
         C.toast((err && err.network) || /fetch|network|load failed/i.test((err && err.message) || "") ? "No signal. Your message is still here; hit Send again when you have signal." : "Couldn't send: " + ((err && err.message) || "try again") + ".", true);
       });
     }
   });
-  paint();
-  setTimeout(function () { var t = q("[data-pu-text]"); if (t) t.focus(); }, 50);
+  paint(); chatDrawThread(true); chatSeen();
+  chatPoll(!CHAT.loaded);
 }
 function addFiles(list, into) {
   return [].slice.call(list || []).reduce(function (chain, file) {
@@ -416,6 +481,7 @@ document.addEventListener("click", function (e) {
   if (!C) return;
   var pl = e.target.closest("[data-place]");
   if (pl && !e.target.closest("#plc-panel")) { e.preventDefault(); openPlace(pl.getAttribute("data-place")); return; }
+  if (e.target.closest("[data-chatpop]")) { chatPopsClear(); uploadOpen(null, ""); return; }
   var ub = e.target.closest("[data-upload]");
   if (ub) { uploadOpen(ub.getAttribute("data-upload") || null, ub.getAttribute("data-upload-title") || ""); return; }
   var b = e.target.closest("[data-plc]");
@@ -472,6 +538,7 @@ window.Dept12Places = {
   arrowHtml: arrowHtml,
   load: load,
   openPlace: openPlace,
-  isEditing: function () { return !!P.edit || !!document.querySelector("#plc-up"); }
+  chatUnread: chatUnread,
+  isEditing: function () { return !!P.edit || !!CHAT.el; }
 };
 })();

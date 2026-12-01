@@ -16,6 +16,7 @@ var $$ = function (s) { return [].slice.call(document.querySelectorAll(s)); };
    used in compact app controls; not a general-purpose icon system. */
 var NAV_ICONS = {
   person: '<svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="3.3" r="1.9"/><path d="M4.2 7.6c.4-1.3 1.7-1.9 3.8-1.9s3.4.6 3.8 1.9"/><circle cx="8" cy="11.2" r="4"/><circle cx="8" cy="11.2" r=".9"/><path d="M4.1 10.4l2.9.6M11.9 10.4L9 11M8 12.1v3.1"/></svg>',
+  chat: '<svg width="19" height="19" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5h11a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H7l-3 2.5v-2.5H2.5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z"/><path d="M4.5 6.5h7M4.5 8.8h4.5"/></svg>',
   sync: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 8a6 6 0 0 1 10.2-4.2M14 8a6 6 0 0 1-10.2 4.2M12 2v3h-3M4 14v-3h3"/></svg>',
   calendar: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="12" height="11" rx="1.5"/><path d="M2 6.5h12M5 1.5v3M11 1.5v3"/></svg>',
   copy: '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="5" y="5" width="8" height="8" rx="1"/><path d="M3 11H2.5A1.5 1.5 0 0 1 1 9.5v-7A1.5 1.5 0 0 1 2.5 1h7A1.5 1.5 0 0 1 11 2.5V3"/></svg>',
@@ -3270,19 +3271,12 @@ function seenState(truck, kind, push) {
    Read marks live in Supabase (driver_activity_reads); until that SQL is run they are kept in this browser. */
 var ACT_ITEMS = [], ACT_READ = {}, ACT_OPEN = false, ACT_ANIM = false, ACT_DAYS = 7;
 // The menu lists the last 7 days (and anything still unread); Expand opens the whole history in its own window (ACTW).
+// Driver messages are not activity: they have their own Messages button and window (14-driver-inbox.js).
 var ACTW = { open: false, items: null, q: "", err: "" };
-// A driver's Message Office message as an activity item: "Joe sent you a message". A click opens that conversation.
-function msgActItems(list) {
-  return (list || []).map(function (u) {
-    var n = (u.files || []).length;
-    return { id: "msg-" + u.id, k: "msg", at: u.created_at, driver: u.driver_name, truck: u.truck, key: u.emp || u.driver_name || "?",
-             unread: u.status === "new", text: u.note || (n ? (n > 1 ? n + " attachments" : "1 attachment") : "") };
-  });
-}
-function actIsUnread(x) { return x.k === "msg" ? x.unread : !ACT_READ[x.id]; }
+
 try { JSON.parse(localStorage.getItem("actRead") || "[]").forEach(function (id) { ACT_READ[id] = true; }); } catch (e) { /* no storage */ }
 function actUnread() { return ACT_ITEMS.filter(function (x) { return !ACT_READ[x.id] && order(x.oid); }); }
-function msgUnreadCount() { return DINBOX.uploads.length; }
+function msgUnreadCount() { return DINBOX.uploads.length; }      // drivers' new messages (the Messages button's badge)
 function actMarkRead(ids) {
   ids = ids.filter(function (id) { return !ACT_READ[id]; });
   if (!ids.length) return;
@@ -3292,11 +3286,6 @@ function actMarkRead(ids) {
   repaintSeen();
 }
 function actRowHtml(x) {
-  if (x.k === "msg") {
-    return '<div class="act-row' + (x.unread ? " un" : "") + '" data-actmsg="' + esc(x.key) + '" tabindex="0"><span class="act-dot"></span><div>' +
-      '<div class="act-t"><b>' + esc(x.driver || "A driver") + "</b>" + (x.truck ? ' <span class="trk">' + esc(x.truck) + "</span>" : "") + " sent you a message</div>" +
-      '<div class="act-m">' + esc(seenWhen(Date.parse(x.at))) + "</div>" + (x.text ? '<div class="act-q">' + esc(x.text) + "</div>" : "") + "</div></div>";
-  }
   var o = order(x.oid); if (!o) return "";
   var ch = buildChip(o), un = !ACT_READ[x.id];
   var who = '<b>' + esc(x.driver || "A driver") + "</b>" + (x.truck ? ' <span class="trk">' + esc(x.truck) + "</span>" : "");
@@ -3308,20 +3297,20 @@ function actRowHtml(x) {
 }
 function seenHtml() {
   var push = lastPushMs(), drivers = DB.trucks.filter(function (t) { return t.driver_name; });
-  var nm = msgUnreadCount(), un = actUnread(), n = un.length + nm, pri = inboxCount();
+  var nm = msgUnreadCount(), un = actUnread(), n = un.length, pri = inboxCount();
   // A driver's Pick/Drop change or delete suggestion waiting for an OK turns the badge amber and is counted first.
   var bn = pri || n;
-  var h = '<span class="seen-wrap" id="seen-wrap"><button class="hbtn act-btn" id="seen-btn" aria-expanded="' + ACT_OPEN +
+  // Messages has its own button, left of the driver activity icon; its badge = drivers' new messages.
+  var h = '<span class="seen-wrap" id="seen-wrap"><button class="hbtn act-btn" data-msgopen aria-label="Messages' + (nm ? ", " + nm + " new" : "") + '" title="Messages">' + icon("chat") +
+    (nm ? '<span class="act-badge pri">' + (nm > 99 ? "99+" : nm) + "</span>" : "") + "</button>" +
+    '<button class="hbtn act-btn" id="seen-btn" aria-expanded="' + ACT_OPEN +
     '" aria-label="Driver activity' + (pri ? ", " + pri + " waiting for your OK" : "") + (n ? ", " + n + " unread" : "") + '" title="Driver activity">' + icon("person") +
     (bn ? '<span class="act-badge' + (pri ? " pri" : "") + '">' + (bn > 99 ? "99+" : bn) + "</span>" : "") + "</button>";
   if (ACT_OPEN) {
     var since = Date.now() - ACT_DAYS * 864e5;
-    var rows = ACT_ITEMS.concat(msgActItems(DINBOX.recent.concat(DINBOX.uploads.filter(function (u) { return !DINBOX.recent.some(function (r) { return r.id === u.id; }); }))))
-      .filter(function (x) { return (x.k === "msg" || order(x.oid)) && (actIsUnread(x) || Date.parse(x.at) >= since); })
-      .sort(function (a, b) { return a.at < b.at ? 1 : -1; }).slice(0, 300);
+    var rows = ACT_ITEMS.filter(function (x) { return order(x.oid) && (!ACT_READ[x.id] || Date.parse(x.at) >= since); }).slice(0, 300);
     h += '<div class="seen-pop act-pop' + (ACT_ANIM ? " pop-in" : "") + '" role="dialog" aria-label="Driver activity">' +
       '<div class="act-hd"><b>Driver activity</b><span style="flex:1"></span>' +
-      '<button class="btn sm" data-msgopen>Messages' + (nm ? ' <span class="ib-n">' + nm + "</span>" : "") + "</button>" +
       '<button class="btn sm" id="act-expand">Expand</button>' +
       '<button class="btn sm" id="act-all"' + (un.length ? "" : " disabled") + ">Mark All Read</button></div>" +
       inboxPopHtml() +
@@ -3436,20 +3425,20 @@ function pubPaint() {
 function actWinOpen() {
   ACTW.open = true; ACTW.items = null; ACTW.err = ""; ACT_OPEN = false; repaintSeen();
   actWinDraw();
-  Promise.all([api("driver/activity", { days: 3650 }), api("driver-messages")]).then(function (r) {
-    ACTW.items = actItemsFrom(r[0]).concat(msgActItems(r[1])).sort(function (a, b) { return a.at < b.at ? 1 : -1; });
+  api("driver/activity", { days: 3650 }).then(function (r) {
+    ACTW.items = actItemsFrom(r);
     actWinDraw();
   }, function (er) { ACTW.err = er.message; actWinDraw(); });
 }
 function actWinClose() { var w = $("#actwin"); if (w) w.classList.remove("on"); ACTW.open = false; }
 function actSearchText(x) {
   var o = x.oid ? order(x.oid) : null;
-  return [x.driver, x.truck, x.text, x.k === "msg" ? "message" : x.k === "scan" ? "scan scanned" : "note",
+  return [x.driver, x.truck, x.text, x.k === "scan" ? "scan scanned" : "note",
           o && o.rexius_order_no, o && o.broker_load_no, o && buildChip(o).title, seenWhen(Date.parse(x.at))].join(" ").toLowerCase();
 }
 function actWinRows() {
   var q = ACTW.q.trim().toLowerCase();
-  var rows = (ACTW.items || []).filter(function (x) { return (x.k === "msg" || order(x.oid)) && (!q || actSearchText(x).indexOf(q) >= 0); });
+  var rows = (ACTW.items || []).filter(function (x) { return order(x.oid) && (!q || actSearchText(x).indexOf(q) >= 0); });
   return rows.length ? rows.map(actRowHtml).join("") : emptyStateHtml(q ? "Nothing matches." : "No driver activity yet.");
 }
 function actWinDraw() {
@@ -3457,7 +3446,7 @@ function actWinDraw() {
   var w = $("#actwin");
   if (!w) { w = document.createElement("aside"); w.id = "actwin"; w.className = "locwin actwin"; w.setAttribute("aria-label", "Driver activity"); document.body.appendChild(w); }
   if (!w.querySelector("#actw-q")) {
-    w.innerHTML = '<div class="lw-top"><b>Driver Activity</b><span style="flex:1"></span><button class="btn sm" data-msgopen>Messages</button><button class="btn sm" data-actwclose>Close</button></div>' +
+    w.innerHTML = '<div class="lw-top"><b>Driver Activity</b><span style="flex:1"></span><button class="btn sm" data-actwclose>Close</button></div>' +
       '<div class="actw-search"><input id="actw-q" type="search" placeholder="Search driver, order #, customer, note" autocomplete="off"></div><div class="act-list actw-list"></div>';
   }
   w.querySelector("#actw-q").value = ACTW.q;
@@ -3469,10 +3458,8 @@ document.addEventListener("input", function (e) {
   ACTW.q = e.target.value;
   var l = $("#actwin .actw-list"); if (l && ACTW.items) l.innerHTML = actWinRows();
 });
-// A row in the menu or the Expand window: a note or scan opens its order (and is marked read); a message opens that conversation.
+// A row in the menu or the Expand window: a note or scan opens its order (and is marked read).
 function actOpenRow(t) {
-  var mk = t.getAttribute("data-actmsg");
-  if (mk !== null) { msgOpen(mk); return; }
   var id = t.getAttribute("data-act"), it = ACT_ITEMS.concat(ACTW.items || []).filter(function (x) { return x.id === id; })[0];
   if (!it || !order(it.oid)) return;
   actMarkRead([id]);
@@ -3484,7 +3471,7 @@ function actOpenRow(t) {
 document.addEventListener("click", function (e) {
   if (!e.target.closest("#actwin")) return;
   if (e.target.closest("[data-actwclose]")) { actWinClose(); return; }
-  var r = e.target.closest("[data-act],[data-actmsg]"); if (r) actOpenRow(r);
+  var r = e.target.closest("[data-act]"); if (r) actOpenRow(r);
 });
 document.addEventListener("keydown", function (e) {
   if (e.key !== "Escape" || !ACTW.open || MSGW.open || LOCWIN.id) return;
@@ -3506,7 +3493,7 @@ document.addEventListener("click", function (e) {
   if (!e.target.closest(".act-pop")) return;
   if (e.target.closest("#act-expand")) { actWinOpen(); return; }
   if (e.target.closest("#act-all")) { actMarkRead(actUnread().map(function (x) { return x.id; })); return; }
-  var r = e.target.closest("[data-act],[data-actmsg]");
+  var r = e.target.closest("[data-act]");
   if (r) actOpenRow(r);
 });
 /* Scheduler bar: the numbers pinned on Reports, for the year of whatever day is at the top of the board, behind a Numbers toggle.
@@ -13505,7 +13492,7 @@ document.addEventListener("keydown", function (e) {
    Both show under "Needs your OK" at the top of the driver activity panel (header, top right). A change also shows in that
    location's window (Database → Pick/Drop List → the Open column), where the location's photos and files live too.
    Approving writes only the parts left ticked. */
-var DINBOX = { changes: [], uploads: [], recent: [], at: 0, busy: false, sig: "" };     // recent: messages from the last 7 days, read or not
+var DINBOX = { changes: [], uploads: [], at: 0, busy: false, sig: "", known: null };     // known: driver message ids already seen by this page (pop-ups)
 var LOCWIN = { id: null, files: null };
 var MSGW = { open: false, list: null, who: null, err: "" };     // the Messages window
 var MSG_READING = {};                                           // message ids being marked read
@@ -13517,9 +13504,9 @@ function inboxLoad() {
   if (DINBOX.busy || !DB || typeof api !== "function") return Promise.resolve();
   DINBOX.busy = true;
   return api("driver-inbox").then(function (r) {
-    DINBOX.changes = r.changes || []; DINBOX.uploads = r.uploads || []; DINBOX.recent = r.recent || []; DINBOX.at = Date.now();
-    var sig = DINBOX.changes.map(function (x) { return x.id; }).join(",") + "|" + DINBOX.uploads.map(function (x) { return x.id; }).join(",") +
-      "|" + DINBOX.recent.map(function (x) { return x.id + x.status; }).join(",");
+    DINBOX.changes = r.changes || []; DINBOX.uploads = (r.uploads || []).filter(function (u) { return u.sender !== "office"; }); DINBOX.at = Date.now();
+    msgPopNew();
+    var sig = DINBOX.changes.map(function (x) { return x.id; }).join(",") + "|" + DINBOX.uploads.map(function (x) { return x.id; }).join(",");
     if (sig === DINBOX.sig) return;
     DINBOX.sig = sig;
     try { repaintSeen(); } catch (e) { /* header not drawn yet */ }
@@ -13530,7 +13517,7 @@ function inboxLoad() {
     .then(function () { DINBOX.busy = false; });
 }
 setTimeout(inboxLoad, 2500);
-setInterval(function () { if (!document.hidden) inboxLoad(); }, 30000);
+setInterval(function () { if (!document.hidden) inboxLoad(); }, 5000);      // every 5 seconds, so a driver's message shows up like a text
 document.addEventListener("visibilitychange", function () { if (!document.hidden) inboxLoad(); });
 
 function locRow(id) { return (DB && DB.locations || []).filter(function (l) { return l.id === id; })[0] || null; }
@@ -13759,17 +13746,22 @@ function msgThreads() {
   var by = {}, out = [];
   (MSGW.list || []).forEach(function (u) {
     var k = msgKey(u), t = by[k];
-    if (!t) { t = by[k] = { key: k, name: u.driver_name || "A driver", truck: u.truck || "", items: [], unread: 0 }; out.push(t); }
-    t.items.push(u); if (u.status === "new") t.unread++;
-    t.name = u.driver_name || t.name; t.truck = u.truck || t.truck; t.last = u.created_at;
+    if (!t) { t = by[k] = { key: k, emp: u.emp || "", name: u.driver_name || "", truck: u.truck || "", items: [], unread: 0 }; out.push(t); }
+    t.items.push(u); if (u.status === "new" && u.sender !== "office") t.unread++;
+    if (u.sender !== "office" || !t.name) { t.name = u.driver_name || t.name; t.truck = u.truck || t.truck; }
+    t.last = u.created_at;
   });
   return out.sort(function (a, b) { return a.last < b.last ? 1 : a.last > b.last ? -1 : 0; });
 }
 function msgLoad() {
-  return api("driver-messages").then(function (list) {
-    MSGW.list = list || []; MSGW.err = ""; msgDraw();
-  }, function (e) { MSGW.err = e.message; msgDraw(); });
+  if (MSGW.loading) return MSGW.loading;
+  return (MSGW.loading = api("driver-messages").then(function (list) {
+    var sig = (list || []).map(function (u) { return u.id + (u.status || "") + (u.seen_at || "") + (u.done_note || ""); }).join(",");
+    MSGW.list = list || []; MSGW.err = "";
+    if (sig !== MSGW.sig || !$("#msgwin .mw-thread")) { MSGW.sig = sig; msgDraw(); }
+  }, function (e) { MSGW.err = e.message; msgDraw(); }).then(function () { MSGW.loading = null; }));
 }
+setInterval(function () { if (MSGW.open && !document.hidden) msgLoad(); }, 5000);
 function msgOpen(key) {
   MSGW.open = true; ACT_OPEN = false; repaintSeen();
   if (key) MSGW.who = key;
@@ -13782,11 +13774,9 @@ function msgClose() {
 }
 // New messages in the open conversation are marked read (quietly: no toast, no reload).
 function msgMarkRead(t) {
-  var go = t.items.filter(function (u) { return u.status === "new" && !MSG_READING[u.id]; });
+  var go = t.items.filter(function (u) { return u.status === "new" && u.sender !== "office" && !MSG_READING[u.id]; });
   go.forEach(function (u) { MSG_READING[u.id] = 1; u.status = "done"; });
-  DINBOX.recent.forEach(function (x) { if (go.some(function (g) { return g.id === x.id; })) x.status = "done"; });
-  (ACTW.items || []).forEach(function (x) { if (go.some(function (g) { return "msg-" + g.id === x.id; })) x.unread = false; });
-  if (go.length && ACTW.open) actWinDraw();
+  msgPopDrop(go.map(function (u) { return u.id; }));
   // One quiet call each, then one refresh at the end (not one per message).
   Promise.all(go.map(function (u) {
     return api("driver-upload/done", { id: u.id, action: "dismiss" }).catch(function () { /* stays new; tried again next time */ });
@@ -13797,7 +13787,13 @@ function msgMarkRead(t) {
     repaintSeen(); inboxLoad();
   });
 }
-function msgBubbleHtml(u) {
+function msgBubbleHtml(u, lastOffice) {
+  if (u.sender === "office") {
+    return '<div class="mw-msg me"><div class="mw-meta">' + esc(u.office_by || "Office") + " · " + esc(seenWhen(Date.parse(u.created_at))) + "</div>" +
+      '<div class="mw-text">' + esc(u.note || "") + "</div>" +
+      (u.id === lastOffice ? '<div class="mw-seen">' + (u.seen_at ? "Seen " + esc(seenWhen(Date.parse(u.seen_at))) : u.pending ? "Sending…" : "Sent") + "</div>" : "") +
+      (u.pending ? "" : '<div class="ib-acts"><button class="btn sm bad" data-msgdel="' + u.id + '">Delete</button></div>') + "</div>";
+  }
   var o = u.order_id ? order(u.order_id) : null, files = u.files || [];
   var meta = [esc(seenWhen(Date.parse(u.created_at)))].concat(o ? ["about <b>" + esc(orderNum(o)) + "</b>"] : []);
   return '<div class="mw-msg' + (u.status === "new" ? " new" : "") + '"><div class="mw-meta">' + meta.join(" · ") + "</div>" +
@@ -13813,22 +13809,74 @@ function msgDraw() {
   if (!w) { w = document.createElement("aside"); w.id = "msgwin"; w.className = "locwin msgwin"; w.setAttribute("aria-label", "Driver messages"); document.body.appendChild(w); }
   var threads = msgThreads(), t = threads.filter(function (x) { return x.key === MSGW.who; })[0] || threads[0] || null;
   if (t) MSGW.who = t.key;
-  var keep = w.querySelector(".mw-thread"), atEnd = MSGW.toEnd || !keep || keep.scrollHeight - keep.scrollTop - keep.clientHeight < 40, top = keep ? keep.scrollTop : 0;
-  MSGW.toEnd = false;
-  w.innerHTML = '<div class="lw-top"><b>Messages</b><span style="flex:1"></span><button class="btn sm" data-msgclose>Close</button></div>' +
-    (MSGW.list === null ? '<div class="lw-body"><div class="lw-sec lw-muted">' + (MSGW.err ? esc(MSGW.err) : "Loading…") + "</div></div>"
-      : !threads.length ? '<div class="lw-body">' + emptyStateHtml("No messages yet.") + "</div>"
-      : '<div class="mw-body"><div class="mw-list">' + threads.map(function (x) {
-          var last = x.items[x.items.length - 1], prev = last.note || ((last.files || []).length ? ((last.files || []).length > 1 ? (last.files || []).length + " photos" : "A photo") : "");
-          return '<button class="mw-who' + (x === t ? " on" : "") + '" data-msgwho="' + esc(x.key) + '"><span class="mw-name"><b>' + esc(dFirst(x.name) || x.name) + "</b>" +
-            (x.truck ? ' <span class="trk">' + esc(x.truck) + "</span>" : "") + (x.unread ? '<span class="ib-n">' + x.unread + "</span>" : "") + "</span>" +
-            '<span class="mw-prev">' + esc(prev) + '</span><span class="mw-when">' + esc(seenWhen(Date.parse(x.last))) + "</span></button>";
-        }).join("") + "</div>" +
-        '<div class="mw-thread">' + t.items.map(msgBubbleHtml).join("") + "</div></div>");
   w.classList.add("on");
-  var th = w.querySelector(".mw-thread"); if (th) th.scrollTop = atEnd ? th.scrollHeight : top;
+  if (MSGW.list === null || !threads.length) {
+    w.innerHTML = '<div class="lw-top"><b>Messages</b><span style="flex:1"></span><button class="btn sm" data-msgclose>Close</button></div><div class="lw-body">' +
+      (MSGW.list === null ? '<div class="lw-sec lw-muted">' + (MSGW.err ? esc(MSGW.err) : "Loading…") + "</div>" : emptyStateHtml("No messages yet.")) + "</div>";
+    return;
+  }
+  if (!w.querySelector(".mw-body")) {
+    w.innerHTML = '<div class="lw-top"><b>Messages</b><span style="flex:1"></span><button class="btn sm" data-msgclose>Close</button></div>' +
+      '<div class="mw-body"><div class="mw-list"></div><div class="mw-pane"><div class="mw-thread"></div>' +
+      '<div class="mw-compose"><textarea id="mw-reply" rows="2" maxlength="1000" placeholder="Message"></textarea><button class="btn pri" id="mw-send">Send</button></div></div></div>';
+  }
+  w.querySelector(".mw-list").innerHTML = threads.map(function (x) {
+    var last = x.items[x.items.length - 1], n = (last.files || []).length;
+    var prev = (last.sender === "office" ? "You: " : "") + (last.note || (n ? (n > 1 ? n + " attachments" : "1 attachment") : ""));
+    return '<button class="mw-who' + (x === t ? " on" : "") + '" data-msgwho="' + esc(x.key) + '"><span class="mw-name"><b>' + esc(dFirst(x.name) || x.name || "Driver") + "</b>" +
+      (x.truck ? ' <span class="trk">' + esc(x.truck) + "</span>" : "") + (x.unread ? '<span class="ib-n">' + x.unread + "</span>" : "") + "</span>" +
+      '<span class="mw-prev">' + esc(prev) + '</span><span class="mw-when">' + esc(seenWhen(Date.parse(x.last))) + "</span></button>";
+  }).join("");
+  var th = w.querySelector(".mw-thread"), atEnd = MSGW.toEnd || th.scrollHeight - th.scrollTop - th.clientHeight < 40, top = th.scrollTop;
+  MSGW.toEnd = false;
+  var lastOffice = (t.items.filter(function (u) { return u.sender === "office"; }).slice(-1)[0] || {}).id;
+  th.innerHTML = t.items.map(function (u) { return msgBubbleHtml(u, lastOffice); }).join("");
+  th.scrollTop = atEnd ? th.scrollHeight : top;
   lfFill(w);
-  if (t && t.unread) { msgMarkRead(t); }
+  if (t.unread) msgMarkRead(t);
+}
+// The office writes back. It shows at once ("Sending…"), then the refresh brings the saved copy.
+function msgSend() {
+  var box = $("#mw-reply"), note = box ? box.value.trim() : "", t = msgThreads().filter(function (x) { return x.key === MSGW.who; })[0];
+  if (!note || !t) return;
+  if (!t.emp) { toast("This driver has no employee number, so they can't get messages.", true); return; }
+  var cid = "office-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  var by = String((LOCAL_AUTH.user && LOCAL_AUTH.user.username) || "Office").split("@")[0];      // who wrote it (shown on the dashboard only)
+  var tmp = { id: cid, sender: "office", emp: t.emp, driver_name: t.name, truck: t.truck, note: note, office_by: by, created_at: new Date().toISOString(), pending: true };
+  MSGW.list.push(tmp); box.value = ""; MSGW.toEnd = true; MSGW.sig = ""; msgDraw();
+  api("driver-message/send", { emp: t.emp, driver_name: t.name, truck: t.truck, note: note, by: by, client_id: cid }).then(function () {
+    MSGW.sig = ""; return msgLoad();
+  }, function (er) {
+    MSGW.list = MSGW.list.filter(function (x) { return x !== tmp; }); MSGW.sig = ""; msgDraw();
+    var b2 = $("#mw-reply"); if (b2 && !b2.value) b2.value = note;
+    toast(er.message, true);
+  });
+}
+/* Pop-ups: a driver's new message shows in the corner like a text (name, truck, the message). Click it to open that conversation.
+   Nothing pops for what was already there when the page opened. */
+function msgPopNew() {
+  var ids = DINBOX.uploads.map(function (u) { return u.id; });
+  if (DINBOX.known === null) { DINBOX.known = {}; ids.forEach(function (id) { DINBOX.known[id] = 1; }); return; }
+  DINBOX.uploads.filter(function (u) { return !DINBOX.known[u.id]; }).forEach(function (u) {
+    DINBOX.known[u.id] = 1;
+    var open = MSGW.open && MSGW.who === msgKey(u);
+    if (!open) msgPop(u);
+  });
+  if (MSGW.open) msgLoad();
+}
+function msgPop(u) {
+  var host = $("#msg-pops");
+  if (!host) { host = document.createElement("div"); host.id = "msg-pops"; host.className = "msg-pops"; document.body.appendChild(host); }
+  var n = (u.files || []).length, el = document.createElement("div");
+  el.className = "msg-pop"; el.setAttribute("data-msgpop", u.id); el.setAttribute("data-msgkey", msgKey(u));
+  el.innerHTML = '<button type="button" class="msg-pop-open"><b>' + esc(dFirst(u.driver_name || "") || "A driver") + "</b>" + (u.truck ? ' <span class="trk">' + esc(u.truck) + "</span>" : "") +
+    "<span>" + esc(u.note || (n ? (n > 1 ? n + " attachments" : "1 attachment") : "Sent you a message")) + "</span></button>" +
+    '<button type="button" class="msg-pop-x" aria-label="Close">×</button>';
+  host.appendChild(el);
+  while (host.children.length > 4) host.removeChild(host.firstChild);
+}
+function msgPopDrop(ids) {
+  ids.forEach(function (id) { var el = document.querySelector('[data-msgpop="' + id + '"]'); if (el) el.remove(); });
 }
 function msgDelete(id) {
   var u = (MSGW.list || []).filter(function (x) { return x.id === id; })[0]; if (!u) return;
@@ -13845,14 +13893,18 @@ function msgDelete(id) {
 }
 document.addEventListener("click", function (e) {
   if (e.target.closest("[data-msgopen]")) { msgOpen(); return; }
+  var pop = e.target.closest("[data-msgpop]");
+  if (pop) { var key = pop.getAttribute("data-msgkey"); pop.remove(); if (!e.target.closest(".msg-pop-x")) msgOpen(key); return; }
   if (!e.target.closest("#msgwin")) return;
+  if (e.target.closest("#mw-send")) { msgSend(); return; }
   if (e.target.closest("[data-msgclose]")) { msgClose(); return; }
   var who = e.target.closest("[data-msgwho]");
-  if (who) { MSGW.who = who.getAttribute("data-msgwho"); MSGW.toEnd = true; msgDraw(); return; }
+  if (who) { if (MSGW.who !== who.getAttribute("data-msgwho")) { var rb = $("#mw-reply"); if (rb) rb.value = ""; } MSGW.who = who.getAttribute("data-msgwho"); MSGW.toEnd = true; msgDraw(); return; }
   var del = e.target.closest("[data-msgdel]");
   if (del) msgDelete(del.getAttribute("data-msgdel"));
 });
 document.addEventListener("keydown", function (e) {
+  if (e.key === "Enter" && !e.shiftKey && e.target.id === "mw-reply") { e.preventDefault(); msgSend(); return; }     // Enter sends, Shift+Enter starts a new line
   if (e.key !== "Escape" || !MSGW.open || LOCWIN.id) return;
   if (document.querySelector("#modal.on,#viewer.on,#ctxmenu")) return;
   msgClose();

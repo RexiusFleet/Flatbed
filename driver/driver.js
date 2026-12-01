@@ -592,8 +592,9 @@
         var whoEl = $("#hdr-who");   // the driver page has no name/truck in the header
         if (whoEl) whoEl.innerHTML = !S.who ? "" : isBagPlant() ? "<b>Current Week</b><span>Bag Orders · View Only</span>" :
             "<b>" + esc(dFirst(S.who.name)) + "</b><span>Truck " + esc(S.who.truck) + "</span>";
-        // The bag order color code sits in the header, then Message Office (a note and / or photos to the office, places.js).
-        $("#hdr").innerHTML = S.who ? bagKeyHtml() + (allowedTab("pd") ? '<button class="btn sm" type="button" data-upload="">Message Office</button>' : "") : "";
+        // The bag order color code sits in the header, then Messages (this driver's chat with the office, places.js) with its unread count.
+        var nChat = allowedTab("pd") && window.Dept12Places ? window.Dept12Places.chatUnread() : 0;
+        $("#hdr").innerHTML = S.who ? bagKeyHtml() + (allowedTab("pd") ? '<button class="btn sm" type="button" data-upload="">Messages' + (nChat ? ' <span class="chat-n">' + nChat + "</span>" : "") + "</button>" : "") : "";
     }
     function renderTabs() {
         var tabs = $("#tabs");
