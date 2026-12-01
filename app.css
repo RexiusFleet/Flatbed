@@ -1808,7 +1808,7 @@ details[open]::details-content{block-size:auto}
 .trf-dot.due{background:var(--bad)}
 .trf-big{font-size:var(--fs-body-lg);font-weight:650}
 .trf-sub{font-size:var(--fs-body-sm);color:var(--ink-2)}
-.trf-card{padding:0;overflow:hidden;margin-bottom:12px}
+.trf-card{padding:0;overflow:hidden;overflow-x:auto;-webkit-overflow-scrolling:touch;margin-bottom:12px}   /* a narrow screen scrolls the table sideways instead of cutting columns off */
 .trf-tbl{width:100%;border-collapse:collapse;font-size:var(--fs-body-sm)}
 .trf-tbl th{text-align:right;font-family:var(--mono);font-size:var(--fs-caption);letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2);font-weight:600;padding:9px 14px;background:var(--panel-2);border-bottom:1px solid var(--rule-2)}
 .trf-tbl th:first-child,.trf-tbl td:first-child{text-align:left}
