@@ -1000,13 +1000,9 @@
                 : '<span class="pdfchip" title="Sent to the office">' + PDF_ICON + '<span class="nm">' + esc(sc.name) + "</span></span>";
         }).join("");
     }
-    function noteBtn(key, big) {
-        return S.noteKey !== key ? '<button class="' + (big ? "btn" : "btn sm") + '" data-note="' + esc(key) + '">Add Note</button>' : "";
-    }
     function scanBtn(key, big) {
-        return '<button class="' + (big ? "btn" : "btn sm") + '" data-scan="' + esc(key) + '" title="Scan the POD / BOL">Scan POD</button>' +
-            // Upload: photos or files for the office about this load (places.js), next to the scan.
-            (allowedTab("pd") && S.loadOrder[key] ? '<button class="' + (big ? "btn" : "btn sm") + '" type="button" data-upload="' + esc(S.loadOrder[key]) + '" data-upload-title="' + esc(S.chipTitle[key] || "") + '">Upload</button>' : "");
+        // Scan only: paperwork goes through the scanner (Add Note and Upload were taken off the load; Messages is in the header).
+        return '<button class="' + (big ? "btn" : "btn sm") + '" data-scan="' + esc(key) + '" title="Scan the POD / BOL">Scan POD</button>';
     }
     // Maps: a picture of the store (PNG in the storeimages folder) for bag orders, and the Pickup's and Drop's
     // pictures (Pick/Drop List -> Map) for internal freight. A button shows only when there is a picture link.
@@ -1134,7 +1130,7 @@
                     '<div class="mono">' + esc(r.po_number || "") + "</div>" +
                     '<div class="mono">' + esc(r.delivery_number || "") + "</div>" +
                     '<div class="mono">' + esc(loadNo(key)) + "</div>" +
-                    '<div><div class="pod-btns">' + noteBtn(key) + "</div>" + notesHtml(key) + "</div>";
+                    '<div>' + notesHtml(key) + "</div>";
             });
             h += "</div></section></div>";
         });
@@ -1159,7 +1155,7 @@
                 h += '<div class="drv-card"><div class="load-txt' + (r.color ? "" : " unfilled") + '" style="' + fillStyle(r.color) + '">' + storeMapBtn(key) + tabChipHtml(key, r) + "</div>" +
                     (r.notes ? '<div class="dvx-note dvx-note-card-line"><span class="dvx-note-tag">Note</span>' + esc(r.notes) + "</div>" : "") +
                     (fields.length ? "<dl>" + fields.map(function (f) { return "<dt>" + f[0] + "</dt><dd>" + esc(f[1]) + "</dd>"; }).join("") + "</dl>" : "") +
-                    '<div class="links">' + scanBtn(key) + '<span class="sp"></span>' + noteBtn(key) + "</div>" +
+                    '<div class="links">' + scanBtn(key) + "</div>" +
                     '<div class="drv-card-notes">' + (filesHtml(key) ? '<div class="scan-row">' + filesHtml(key) + "</div>" : "") + notesHtml(key) + "</div></div>";
             });
             if (!any) h += '<div class="drv-empty">Nothing scheduled</div>';
