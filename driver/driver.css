@@ -396,10 +396,6 @@ th.carriercol{background:var(--panel-2)}
 }
 
 /* Pick/Drop List, a location's details, photos and Send To Office (places.js) */
-.loc-more{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;margin-left:6px;vertical-align:middle;border-radius:50%;
-  border:1px solid var(--rule-2);background:var(--panel);color:var(--ink-2);font-size:16px;line-height:1;cursor:pointer;padding:0;flex:none}
-.loc-more:hover,.loc-more:focus-visible{border-color:var(--brand);color:var(--brand);outline:none}
-.loc-more.store{float:right;margin:0 0 4px 8px}
 .plc-list{display:flex;flex-direction:column;flex:1;min-height:0}
 .plc-tools{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--rule)}
 .plc-tools input{flex:1;max-width:440px;font-size:16px;padding:8px 11px;border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--paper);color:var(--ink)}

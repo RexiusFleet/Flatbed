@@ -776,9 +776,23 @@ select.cell-i{cursor:pointer}
 .modal-body{padding:14px 18px;display:flex;flex-direction:column;gap:9px}
 .mf{display:flex;flex-direction:column;gap:3px}
 .mf>span{font-size:var(--fs-label);color:var(--ink-2)}
-.mf>input,.mf>select{background:var(--paper);border:1px solid var(--rule-2);border-radius:var(--r-md);padding:6px 9px;font-size:var(--fs-body-sm);color:var(--ink)}
+.mf>input,.mf>select{background:var(--paper);border:1px solid var(--rule-2);border-radius:var(--r-md);padding:6px 9px;font-size:var(--fs-body-sm);color:var(--ink);
+  box-sizing:border-box;width:100%;min-width:0;min-height:32px;line-height:1.3;font-family:inherit}
+/* Popup dropdowns match the text boxes beside them: same height, the arrow inset like Settings' font picker (no native chrome). */
+.mf>select{appearance:none;-webkit-appearance:none;padding-right:30px;cursor:pointer;
+  background-image:linear-gradient(45deg,transparent 50%,var(--ink-3) 50%),linear-gradient(135deg,var(--ink-3) 50%,transparent 50%);
+  background-position:calc(100% - 15px) calc(50% + 1px),calc(100% - 10px) calc(50% + 1px);background-size:5px 5px,5px 5px;background-repeat:no-repeat}
+/* Short fields side by side in a popup (City / State / ZIP, Dock Hours / Appointment); one column on a phone. */
+.mf-row{display:grid;grid-template-columns:repeat(var(--mf-cols,2),minmax(0,1fr));gap:9px}
+.mf-row.csz{grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr)}
+.mf-sec{font-size:var(--fs-label);color:var(--ink-2);margin-top:6px;border-top:1px solid var(--rule);padding-top:8px}
+@media(max-width:520px){.mf-row,.mf-row.csz{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:980px){.mf>input,.mf>select{font-size:var(--fs-h3)}}            /* iOS: >=16px avoids zoom-on-focus */
+@media(pointer:coarse){.mf>input,.mf>select{min-height:40px}}
 .mf>input:focus,.mf>select:focus{outline:none;border-color:var(--focus)}
 .mf.chk{flex-direction:row;align-items:center;gap:7px}
+.mf.addr-wrap{position:relative}
+.addr-sug{position:absolute;left:0;right:0;top:100%;z-index:5;margin-top:2px;background:var(--panel);border:1px solid var(--rule);border-radius:var(--r-md);box-shadow:0 6px 20px rgba(0,0,0,.28);max-height:240px;overflow:auto}
 .mf.chk>input{width:auto}
 .modal-ft{padding:12px 18px;border-top:1px solid var(--rule);display:flex;justify-content:flex-end;gap:8px}
 /* Drawer Pickup / Drop: one search box per stop, + Add Pick / + Add Drop. */
@@ -925,6 +939,7 @@ tr.selrow td{background:var(--focus-soft)}
 .loc-opt .c{display:block;color:var(--ink-3);font-size:var(--fs-label);line-height:1.35;margin-top:1px}
 .loc-opt b{font-weight:650}
 .loc-opt.create{color:var(--brand);font-weight:600}
+.loc-opt.create .c{font-weight:400;overflow-wrap:anywhere}
 tr.row-dead{opacity:.45}
 tr.row-dead .cell-i{color:var(--ink-3)}
 

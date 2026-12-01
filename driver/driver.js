@@ -485,8 +485,6 @@
         return a && (a.from || a.to || a.date) ? apptText(a, day) : "";
     }
     function apptTag(text) { return text ? ' <span class="appt">APPT ' + esc(text) + "</span>" : ""; }
-    // The small › after a pick, drop or store: opens that Pick/Drop location (dock hours, phone, photos, edit). places.js.
-    function locMore(id, cls) { return id && allowedTab("pd") ? window.Dept12Places.arrowHtml(id, cls) : ""; }
     // The extra picks and drops of a multi-stop route (published with the load); null for a normal pick and drop.
     function routeStops(o, key) { return o && o.route_mode === "custom" && S.stopsByKey && S.stopsByKey[key] && S.stopsByKey[key].length ? S.stopsByKey[key] : null; }
     function hasAppt(o) {
@@ -509,23 +507,23 @@
                 var nP = stops.filter(function (x) { return x.stop_type === "pickup"; }).length, nD = stops.length - nP, cp = 0, cd = 0;
                 stops.forEach(function (x) {
                     var isP = x.stop_type === "pickup", n = isP ? ++cp : ++cd, tot = isP ? nP : nD;
-                    lines.push("", "<b>" + (isP ? "PICK" : "DROP") + (tot > 1 ? " " + n : "") + ":</b> " + esc(stopLine(x.name, x.address, x.city, x.state)) + apptTag(x.notes) + locMore(x.location_id));
+                    lines.push("", "<b>" + (isP ? "PICK" : "DROP") + (tot > 1 ? " " + n : "") + ":</b> " + esc(stopLine(x.name, x.address, x.city, x.state)) + apptTag(x.notes));
                 });
                 return lsHtml(lines);
             }
             var pick = stopLine(o.pickup_name, o.pickup_address, o.pickup_city, o.pickup_state);
             var drop = stopLine(o.delivery_name, o.delivery_address, o.delivery_city, o.delivery_state);
-            return lsHtml(lines.concat(["<b>PICK:</b> " + esc(pick) + apptTag(apptLabel(o, "pick", day)) + locMore(o.pickup_location_id),
-            "<b>DROP:</b> " + esc(drop) + apptTag(apptLabel(o, "drop", day)) + locMore(o.delivery_location_id)]));
+            return lsHtml(lines.concat(["<b>PICK:</b> " + esc(pick) + apptTag(apptLabel(o, "pick", day)),
+            "<b>DROP:</b> " + esc(drop) + apptTag(apptLabel(o, "drop", day))]));
         }
         // Internal freight: its Pickup and Drop (when either is set) under the load info, printed like an external load's.
         if (o && o.is_transfer && (o.pickup_name || o.delivery_name)) {
-            return loadTextHtml(r.chip) + '<div style="margin-top:6px">' + lsHtml(["<b>PICK:</b> " + esc(stopLine(o.pickup_name, o.pickup_address, o.pickup_city, o.pickup_state)) + locMore(o.pickup_location_id),
-                "<b>DROP:</b> " + esc(stopLine(o.delivery_name, o.delivery_address, o.delivery_city, o.delivery_state)) + locMore(o.delivery_location_id)]) + "</div>";
+            return loadTextHtml(r.chip) + '<div style="margin-top:6px">' + lsHtml(["<b>PICK:</b> " + esc(stopLine(o.pickup_name, o.pickup_address, o.pickup_city, o.pickup_state)),
+                "<b>DROP:</b> " + esc(stopLine(o.delivery_name, o.delivery_address, o.delivery_city, o.delivery_state))]) + "</div>";
         }
         // Bag orders: the same EARLY / ANYTIME and FORKLIFT boxes as Current Week.
         var fl = o && o.kind === "internal" && !o.is_transfer ? flagsHtml(bagFlags(o)) : "";
-        return locMore(fl ? o.customer_location_id : null, "store") + loadTextHtml(r.chip) + (fl ? '<div style="margin-top:6px">' + fl + "</div>" : "");
+        return loadTextHtml(r.chip) + (fl ? '<div style="margin-top:6px">' + fl + "</div>" : "");
     }
     function ordNo(o) { return o && o.rexius_order_no || ""; }
     function rexiusOrderNo(key) { return ordNo(orderForKey(key)); }

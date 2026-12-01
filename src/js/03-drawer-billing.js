@@ -387,8 +387,8 @@ function renderLocSuggest(inp, force) {
   }).join("");
   var exact = matches.some(function (l) { return (l.name || "").toLowerCase() === qv; });
   if (qv && !exact)
-    html += '<div class="loc-opt create" data-loccreate="' + esc(inp.value.trim()) + '">+ Add New Location: &ldquo;' +
-      esc(inp.value.trim()) + "&rdquo;</div>";
+    html += '<div class="loc-opt create" data-loccreate="' + esc(inp.value.trim()) + '">+ Add New Location<span class="c">' +
+      esc(inp.value.trim()) + "</span></div>";
   panel.innerHTML = html;
   panel.style.display = html ? "block" : "none";
   // getBoundingClientRect() forces a synchronous layout — on a 1000+ row

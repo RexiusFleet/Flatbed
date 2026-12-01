@@ -4,7 +4,6 @@
  *   Dept12Places.init(ctx)    driver.js hands over what this needs (rpc, sign-in token, who is signed in, toast …)
  *   Dept12Places.listHtml()   the Pick/Drop List tab: every location A to Z, searchable
  *   Dept12Places.mounted()    after the tab is drawn (puts the search box and the scroll back)
- *   Dept12Places.arrowHtml(id)  the small › on a load's pick / drop / store line
  *
  * A location opens in a panel on the right (it stays open while the schedule redraws). From there: Photos & Docs, and
  * Edit Info Or Add Photos. To the driver an edit is simply saved: their new values show at once with a "Pending" tag.
@@ -114,10 +113,6 @@ document.addEventListener("input", function (e) {
 });
 document.addEventListener("scroll", function (e) { if (e.target && e.target.classList && e.target.classList.contains("plc-scroll")) P.scroll = e.target.scrollTop; }, true);
 
-/* ── The small › on a load ── */
-function arrowHtml(id, cls) {
-  return '<button type="button" class="loc-more' + (cls ? " " + cls : "") + '" data-place="' + esc(id) + '" aria-label="Dock hours, phone, photos and more" title="Dock hours, phone, photos and more">›</button>';
-}
 
 /* ── The location panel (outside the schedule, so a redraw never closes it or wipes what is being typed) ── */
 function panel() {
@@ -543,7 +538,6 @@ window.Dept12Places = {
   init: function (ctx) { C = ctx; },
   listHtml: listHtml,
   mounted: mounted,
-  arrowHtml: arrowHtml,
   load: load,
   openPlace: openPlace,
   chatUnread: chatUnread,

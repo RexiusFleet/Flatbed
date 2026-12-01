@@ -787,6 +787,8 @@ var ROUTES = {
   },
   "location-change/decide": viaRpc("api_location_change_decide"),
   "driver-upload/done": viaRpc("api_driver_upload_done"),
+  // Address autofill for a new Pick/Drop location: OpenRouteService through the Supabase function "ors" (it holds the key).
+  "address/lookup": function (d) { return edgeFunction("ors", { action: "autocomplete", text: d.text }); },
   // The office writes to a driver (supabase/sql/2026-12-01_03): {emp, driver_name, truck, note, by, client_id}.
   "driver-message/send": viaRpc("api_driver_message_send"),
   // The Messages window: every message a driver sent (Message Office), read or not, oldest first.
@@ -888,7 +890,7 @@ var ROUTES = {
 var API_WRITES = { seq: 0, open: 0 };
 // Routes that only read. A failed read leaves nothing on screen that did not stick, and never holds up the live-update check.
 var READ_ROUTES = { "bootstrap": 1, "bootstrap/poll": 1, "history": 1, "history/preview": 1, "driver/employee-nos": 1, "driver/former": 1,
-  "driver/activity": 1, "driver-inbox": 1, "driver-messages": 1, "location-files": 1, "location-file/url": 1, "ticker/get": 1, "motive/days-list": 1, "transfer/list": 1, "transfer/lines": 1, "saved-report/list": 1 };
+  "driver/activity": 1, "driver-inbox": 1, "driver-messages": 1, "address/lookup": 1, "location-files": 1, "location-file/url": 1, "ticker/get": 1, "motive/days-list": 1, "transfer/list": 1, "transfer/lines": 1, "saved-report/list": 1 };
 // The single entry point app.js uses (unchanged signature from the Python era).
 function api(path, body) {
   var qi = path.indexOf("?"), route = qi < 0 ? path : path.slice(0, qi), q = {};

@@ -622,7 +622,7 @@ document.addEventListener("click", function (e) {
     [].forEach.call(document.querySelectorAll("#modal [data-cf]"), function (f) {
       ld[f.dataset.cf] = f.type === "checkbox" ? f.checked : f.value;
     });
-    if (!ld.name || !ld.name.trim()) { toast("Company name is required", true); return; }
+    if (!ld.name || !ld.name.trim()) { toast("Company Name is required", true); return; }
     var locTarget = MODAL_LOC_TARGET, stopTarget = null, newLocId = null; MODAL_LOC_TARGET = null;
     // A drawer stop box ("stop:…") finishes through the route save instead.
     if (locTarget && /^stop:/.test(locTarget.field)) { stopTarget = locTarget; locTarget = null; }

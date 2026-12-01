@@ -262,6 +262,7 @@ function confirmModal(message, onYes, confirmLabel, primary, dismissLabel) {
 document.addEventListener("keydown", function (e) {
   if (e.key !== "Enter" || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.target && e.target.tagName === "TEXTAREA") return;
+  if (addrSugOpen() && ADDR.on >= 0) return;          // Enter picks the highlighted address (addrAutofill), it doesn't save yet
   // Enter on a focused button, link or dropdown is that control's own key (Enter on Cancel cancels; it never confirms).
   if (e.target && e.target.closest && e.target.closest("button,select,a")) return;
   var modal = document.querySelector("#modal.on"); if (!modal) return;
@@ -311,6 +312,7 @@ document.addEventListener("keydown", function (e) {
     closeProfileMenu();
     return;
   }
+  if (addrSugOpen()) { e.preventDefault(); e.stopPropagation(); document.querySelector(".addr-sug").hidden = true; ADDR.list = []; ADDR.on = -1; return; }   // the address list closes first
   var modal = document.querySelector("#modal.on");
   if (modal) {
     e.preventDefault(); e.stopPropagation();
@@ -373,10 +375,10 @@ function mfield(name, label, type, opts) {
    remaining item #1) — a new row can be filled in fully at creation instead of
    forcing a second pass in the grid. Reuses mfield(); a select column's
    options are plain strings so map each to a [value,label] pair. */
-function customFieldsHtml(grid) {
-  var cols = gridCols(grid);
+function customFieldsHtml(grid, skip) {
+  var cols = gridCols(grid).filter(function (c) { return !skip || skip.indexOf(c.key) < 0; });
   if (!cols.length) return "";
-  return '<p style="font-size:var(--fs-label);color:var(--ink-2);margin:6px 0 0;border-top:1px solid var(--rule);padding-top:8px">Custom fields</p>' + cols.map(function (c) {
+  return '<p class="mf-sec">Custom Fields</p>' + cols.map(function (c) {
     var type = ["number", "date", "select", "checkbox"].indexOf(c.type) >= 0 ? c.type : "text";
     var opts = type === "select" ? { options: [["", "—"]].concat((c.options || []).map(function (o) { return [o, o]; })) } : {};
     return mfield(c.key, c.label, type, opts);
@@ -479,20 +481,71 @@ function parseLocationText(text) {
 function addLocationModal(typedText, target) {
   MODAL_LOC_TARGET = target || null;
   var f = parseLocationText(typedText);
-  var body = mfield("name", "Company name", "text", { value: f.name }) +
+  // Appointment (Yes / No, a Pick/Drop List dropdown column) sits beside Dock Hours, not under a separate heading.
+  var appt = gridCols("pickdrop").filter(function (c) { return c.key === "c_appointment"; })[0];
+  var apptHtml = appt ? mfield(appt.key, appt.label, appt.type === "select" ? "select" : "text",
+    appt.type === "select" ? { options: [["", "—"]].concat((appt.options || []).map(function (o) { return [o, o]; })) } : {}) : "";
+  var dock = mfield("appointment_note", fieldLabel("pickdrop", "appointment_note", "Dock Hours"), "text");
+  var body = mfield("name", "Company Name", "text", { value: f.name }) +
     mfield("address", "Address", "text", { value: f.address }) +
-    mfield("city", "City", "text", { value: f.city }) + mfield("state", "State", "text", { value: f.state }) +
-    mfield("postal_code", "ZIP", "text", { value: f.zip }) +
+    '<div class="mf-row csz">' + mfield("city", "City", "text", { value: f.city }) + mfield("state", "State", "text", { value: f.state }) +
+    mfield("postal_code", "ZIP", "text", { value: f.zip }) + "</div>" +
     mfield("phone", "Phone", "text") +
-    mfield("appointment_note", fieldLabel("pickdrop", "appointment_note", "Dock hours"), "text") +
-    mfield("notes", "Notes", "text") + customFieldsHtml("pickdrop");
-  openModal('<div class="modal-hd"><h2>Add pick/drop location</h2></div>' +
+    (apptHtml ? '<div class="mf-row">' + dock + apptHtml + "</div>" : dock) +
+    mfield("notes", "Notes", "text") + customFieldsHtml("pickdrop", ["c_appointment"]);
+  openModal('<div class="modal-hd"><h2>Add Pick/Drop Location</h2></div>' +
     '<div class="modal-body">' + body + "</div>" +
     '<div class="modal-ft"><button class="btn" id="modal-cancel">Cancel</button>' +
     '<button class="btn pri" id="modal-save-loc">Add Location</button></div>');
   // Put the cursor on the first box still empty so you can just keep typing.
   var first = ["name", "address", "city", "state", "postal_code"].filter(function (k) { return !f[k === "postal_code" ? "zip" : k]; })[0] || "name";
-  setTimeout(function () { var el = document.querySelector('#modal [data-cf="' + first + '"]'); if (el) el.focus(); }, 0);
+  setTimeout(function () { var el = document.querySelector('#modal [data-cf="' + first + '"]'); if (el) el.focus(); addrAutofill(); }, 0);
+}
+/* Address autofill (Add Location only: a place already on the Pick/Drop List never looks anything up). Typing in Address asks
+   OpenRouteService (through the Supabase function "ors", which keeps the key) for matching addresses; picking one fills
+   Address, City, State and ZIP. The name is never touched. If the lookup isn't there or fails, the box works as before. */
+var ADDR = { t: 0, seq: 0, list: [], on: -1 };
+function addrSugOpen() { var b = document.querySelector("#modal.on .addr-sug"); return !!(b && !b.hidden); }
+function addrAutofill() {
+  var inp = document.querySelector('#modal [data-cf="address"]'); if (!inp || inp.dataset.af) return;
+  inp.dataset.af = "1"; inp.setAttribute("autocomplete", "off");
+  var box = document.createElement("div"); box.className = "addr-sug"; box.hidden = true;
+  inp.parentNode.classList.add("addr-wrap"); inp.parentNode.appendChild(box);
+  var val = function (k) { var el = document.querySelector('#modal [data-cf="' + k + '"]'); return el ? el.value.trim() : ""; };
+  var hide = function () { box.hidden = true; ADDR.list = []; ADDR.on = -1; };
+  var paint = function () {
+    box.hidden = !ADDR.list.length;
+    box.innerHTML = ADDR.list.map(function (p, i) {
+      return '<div class="loc-opt' + (i === ADDR.on ? " on" : "") + '" data-addr="' + i + '"><b>' + esc(p.street || p.name) + '</b><span class="c">' +
+        esc([p.city, [p.state, p.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ")) + "</span></div>";
+    }).join("");
+  };
+  var pick = function (i) {
+    var p = ADDR.list[i]; if (!p) return;
+    var set = function (k, v) { var el = document.querySelector('#modal [data-cf="' + k + '"]'); if (el && v) el.value = v; };
+    set("address", p.street || p.name); set("city", p.city); set("state", p.state); set("postal_code", p.zip);
+    hide();
+    var next = document.querySelector('#modal [data-cf="phone"]'); if (next) next.focus();
+  };
+  inp.addEventListener("input", function () {
+    clearTimeout(ADDR.t);
+    var q = inp.value.trim();
+    if (q.length < 4 || !/\d/.test(q)) { hide(); return; }          // wait for a street number and a few letters
+    ADDR.t = setTimeout(function () {
+      var my = ++ADDR.seq, text = [q, val("city"), val("state")].filter(Boolean).join(", ");
+      api("address/lookup", { text: text }).then(function (r) {
+        if (my !== ADDR.seq || document.activeElement !== inp) return;
+        ADDR.list = ((r && r.results) || []).filter(function (p) { return p.street || p.city; }).slice(0, 6); ADDR.on = -1; paint();
+      }, function () { if (my === ADDR.seq) hide(); });
+    }, 350);
+  });
+  inp.addEventListener("keydown", function (e) {
+    if (box.hidden) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); ADDR.on = (ADDR.on + (e.key === "ArrowDown" ? 1 : ADDR.list.length - 1)) % ADDR.list.length; paint(); }
+    else if (e.key === "Enter" && ADDR.on >= 0) { e.preventDefault(); e.stopPropagation(); pick(ADDR.on); }
+  });
+  inp.addEventListener("blur", function () { setTimeout(hide, 150); });
+  box.addEventListener("mousedown", function (e) { var o = e.target.closest("[data-addr]"); if (o) { e.preventDefault(); pick(+o.getAttribute("data-addr")); } });
 }
 
 /* Add-truck popup (D57) — a fill-out window like the other Database grids,
