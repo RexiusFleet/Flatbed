@@ -792,6 +792,9 @@ select.cell-i{cursor:pointer}
 .mf>input:focus,.mf>select:focus{outline:none;border-color:var(--focus)}
 .mf.chk{flex-direction:row;align-items:center;gap:7px}
 .mf.addr-wrap{position:relative}
+/* Add Location: the Search box (name or address) sits above the boxes it fills, set off by a line. */
+.mf-find{padding-bottom:12px;margin-bottom:3px;border-bottom:1px solid var(--rule)}
+.mf-find.addr-wrap .addr-sug{top:calc(100% - 12px)}
 .addr-sug{position:absolute;left:0;right:0;top:100%;z-index:5;margin-top:2px;background:var(--panel);border:1px solid var(--rule);border-radius:var(--r-md);box-shadow:0 6px 20px rgba(0,0,0,.28);max-height:240px;overflow:auto}
 .mf.chk>input{width:auto}
 .modal-ft{padding:12px 18px;border-top:1px solid var(--rule);display:flex;justify-content:flex-end;gap:8px}

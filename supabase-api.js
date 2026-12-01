@@ -788,7 +788,7 @@ var ROUTES = {
   "location-change/decide": viaRpc("api_location_change_decide"),
   "driver-upload/done": viaRpc("api_driver_upload_done"),
   // Address autofill for a new Pick/Drop location: OpenRouteService through the Supabase function "ors" (it holds the key).
-  "address/lookup": function (d) { return edgeFunction("ors", { action: "autocomplete", text: d.text }); },
+  "address/lookup": function (d) { return edgeFunction("ors", { action: "find", text: d.text }); },
   // The office writes to a driver (supabase/sql/2026-12-01_03): {emp, driver_name, truck, note, by, client_id}.
   "driver-message/send": viaRpc("api_driver_message_send"),
   // The Messages window: every message a driver sent (Message Office), read or not, oldest first.

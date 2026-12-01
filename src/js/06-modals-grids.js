@@ -312,7 +312,7 @@ document.addEventListener("keydown", function (e) {
     closeProfileMenu();
     return;
   }
-  if (addrSugOpen()) { e.preventDefault(); e.stopPropagation(); document.querySelector(".addr-sug").hidden = true; ADDR.list = []; ADDR.on = -1; return; }   // the address list closes first
+  if (addrSugOpen()) { e.preventDefault(); e.stopPropagation(); [].forEach.call(document.querySelectorAll(".addr-sug"), function (b) { b.hidden = true; }); ADDR.list = []; ADDR.on = -1; return; }   // the address list closes first
   var modal = document.querySelector("#modal.on");
   if (modal) {
     e.preventDefault(); e.stopPropagation();
@@ -486,7 +486,10 @@ function addLocationModal(typedText, target) {
   var apptHtml = appt ? mfield(appt.key, appt.label, appt.type === "select" ? "select" : "text",
     appt.type === "select" ? { options: [["", "—"]].concat((appt.options || []).map(function (o) { return [o, o]; })) } : {}) : "";
   var dock = mfield("appointment_note", fieldLabel("pickdrop", "appointment_note", "Dock Hours"), "text");
-  var body = mfield("name", "Company Name", "text", { value: f.name }) +
+  // Search (name or address) fills the boxes below; opened from a load, it starts with what was typed there.
+  var find = '<label class="mf mf-find"><span>Search</span><input data-addrfind type="text" placeholder="Business name or address" value="' +
+    esc(String(typedText || "").trim()) + '"></label>';
+  var body = find + mfield("name", "Company Name", "text", { value: f.name }) +
     mfield("address", "Address", "text", { value: f.address }) +
     '<div class="mf-row csz">' + mfield("city", "City", "text", { value: f.city }) + mfield("state", "State", "text", { value: f.state }) +
     mfield("postal_code", "ZIP", "text", { value: f.zip }) + "</div>" +
@@ -498,49 +501,76 @@ function addLocationModal(typedText, target) {
     '<div class="modal-ft"><button class="btn" id="modal-cancel">Cancel</button>' +
     '<button class="btn pri" id="modal-save-loc">Add Location</button></div>');
   // Put the cursor on the first box still empty so you can just keep typing.
-  var first = ["name", "address", "city", "state", "postal_code"].filter(function (k) { return !f[k === "postal_code" ? "zip" : k]; })[0] || "name";
-  setTimeout(function () { var el = document.querySelector('#modal [data-cf="' + first + '"]'); if (el) el.focus(); addrAutofill(); }, 0);
+  // The cursor starts in Search (opened from a load it already shows matches for the typed name); a pasted full address
+  // that already filled the boxes goes straight to the first one still empty.
+  var first = f.address ? (["name", "address", "city", "state", "postal_code"].filter(function (k) { return !f[k === "postal_code" ? "zip" : k]; })[0] || "phone") : "";
+  setTimeout(function () {
+    addrAutofill();
+    var el = first ? document.querySelector('#modal [data-cf="' + first + '"]') : document.querySelector("#modal [data-addrfind]");
+    if (el) { el.focus(); if (!first && el.value) el.setSelectionRange(el.value.length, el.value.length); }
+  }, 0);
 }
-/* Address autofill (Add Location only: a place already on the Pick/Drop List never looks anything up). Typing in Address asks
-   OpenRouteService (through the Supabase function "ors", which keeps the key) for matching addresses; picking one fills
-   Address, City, State and ZIP. The name is never touched. If the lookup isn't there or fails, the box works as before. */
+/* Find a place (Add Location only: a place already on the Pick/Drop List never looks anything up). Two boxes ask
+   OpenRouteService (through the Supabase function "ors", which keeps the key), action "find":
+   - "Search" at the top takes a business name or an address ("Bi-Mart Springfield", "1275 Bailey Hill Rd"); picking a
+     result fills Company Name (only if it's still empty), Address, City, State and ZIP.
+   - Address suggests addresses once it has a street number; picking one fills Address, City, State and ZIP.
+   ORS knows addresses and bigger businesses well, small mills and yards often not: then type the address.
+   If the lookup isn't there or fails, the boxes work as before. */
 var ADDR = { t: 0, seq: 0, list: [], on: -1 };
-function addrSugOpen() { var b = document.querySelector("#modal.on .addr-sug"); return !!(b && !b.hidden); }
+function addrSugOpen() { var b = [].filter.call(document.querySelectorAll("#modal.on .addr-sug"), function (x) { return !x.hidden; })[0]; return !!b; }
 function addrAutofill() {
-  var inp = document.querySelector('#modal [data-cf="address"]'); if (!inp || inp.dataset.af) return;
+  addrAttach(document.querySelector("#modal [data-addrfind]"), "find");
+  addrAttach(document.querySelector('#modal [data-cf="address"]'), "address");
+}
+function addrAttach(inp, mode) {
+  if (!inp || inp.dataset.af) return;
   inp.dataset.af = "1"; inp.setAttribute("autocomplete", "off");
   var box = document.createElement("div"); box.className = "addr-sug"; box.hidden = true;
   inp.parentNode.classList.add("addr-wrap"); inp.parentNode.appendChild(box);
-  var val = function (k) { var el = document.querySelector('#modal [data-cf="' + k + '"]'); return el ? el.value.trim() : ""; };
-  var hide = function () { box.hidden = true; ADDR.list = []; ADDR.on = -1; };
+  var field = function (k) { return document.querySelector('#modal [data-cf="' + k + '"]'); };
+  var val = function (k) { var el = field(k); return el ? el.value.trim() : ""; };
+  var hide = function () { box.hidden = true; if (ADDR.box === box) { ADDR.list = []; ADDR.on = -1; } };
+  var line2 = function (p) { return [p.city, [p.state, p.zip].filter(Boolean).join(" ")].filter(Boolean).join(", "); };
   var paint = function () {
     box.hidden = !ADDR.list.length;
     box.innerHTML = ADDR.list.map(function (p, i) {
-      return '<div class="loc-opt' + (i === ADDR.on ? " on" : "") + '" data-addr="' + i + '"><b>' + esc(p.street || p.name) + '</b><span class="c">' +
-        esc([p.city, [p.state, p.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ")) + "</span></div>";
+      var venue = mode === "find" && p.kind === "venue" && p.name;
+      return '<div class="loc-opt' + (i === ADDR.on ? " on" : "") + '" data-addr="' + i + '"><b>' + esc(venue ? p.name : (p.street || p.name)) +
+        '</b><span class="c">' + esc(venue ? [p.street, line2(p)].filter(Boolean).join(", ") : line2(p)) + "</span></div>";
     }).join("");
   };
   var pick = function (i) {
     var p = ADDR.list[i]; if (!p) return;
-    var set = function (k, v) { var el = document.querySelector('#modal [data-cf="' + k + '"]'); if (el && v) el.value = v; };
-    set("address", p.street || p.name); set("city", p.city); set("state", p.state); set("postal_code", p.zip);
+    var set = function (k, v) { var el = field(k); if (el) el.value = v || ""; };
+    if (mode === "find" && p.kind === "venue" && p.name && !val("name")) set("name", p.name);
+    set("address", p.street); set("city", p.city); set("state", p.state); set("postal_code", p.zip);
     hide();
-    var next = document.querySelector('#modal [data-cf="phone"]'); if (next) next.focus();
+    var next = field(val("name") ? "phone" : "name"); if (next) next.focus();
   };
-  inp.addEventListener("input", function () {
+  var run = function () {
     clearTimeout(ADDR.t);
     var q = inp.value.trim();
-    if (q.length < 4 || !/\d/.test(q)) { hide(); return; }          // wait for a street number and a few letters
+    // Address waits for a street number and a few letters; Search for 3 letters of anything.
+    if (mode === "address" ? (q.length < 4 || !/\d/.test(q)) : q.length < 3) { hide(); return; }
     ADDR.t = setTimeout(function () {
-      var my = ++ADDR.seq, text = [q, val("city"), val("state")].filter(Boolean).join(", ");
+      var my = ++ADDR.seq, text = mode === "address" ? [q, val("city"), val("state")].filter(Boolean).join(", ") : q;
       api("address/lookup", { text: text }).then(function (r) {
         if (my !== ADDR.seq || document.activeElement !== inp) return;
-        ADDR.list = ((r && r.results) || []).filter(function (p) { return p.street || p.city; }).slice(0, 6); ADDR.on = -1; paint();
+        ADDR.box = box;
+        ADDR.list = ((r && r.results) || []).filter(function (p) {
+          return mode === "address" ? p.street && p.kind !== "venue" : (p.street || p.city);
+        });
+        // A place with a street address first: some businesses come back with only a county.
+        ADDR.list = ADDR.list.filter(function (p) { return p.street; }).concat(ADDR.list.filter(function (p) { return !p.street; })).slice(0, mode === "address" ? 6 : 8);
+        ADDR.on = -1; paint();
       }, function () { if (my === ADDR.seq) hide(); });
     }, 350);
-  });
+  };
+  inp.addEventListener("input", run);
+  inp.addEventListener("focus", function () { if (box.hidden && inp.value.trim()) run(); });
   inp.addEventListener("keydown", function (e) {
-    if (box.hidden) return;
+    if (box.hidden || ADDR.box !== box) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); ADDR.on = (ADDR.on + (e.key === "ArrowDown" ? 1 : ADDR.list.length - 1)) % ADDR.list.length; paint(); }
     else if (e.key === "Enter" && ADDR.on >= 0) { e.preventDefault(); e.stopPropagation(); pick(ADDR.on); }
   });
