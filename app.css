@@ -1075,8 +1075,9 @@ body.pre-auth #bodywrap{grid-template-columns:minmax(0,1fr)}
   border:1px solid var(--rule-2);border-radius:var(--r-lg);box-shadow:var(--e2);padding:10px 12px;display:flex;flex-direction:column;gap:8px}
 .act-pop{max-height:calc(100vh - 80px);overflow:auto}
 .act-hd{display:flex;align-items:center;justify-content:space-between;font-size:var(--fs-body-sm)}
-.act-filters{display:flex;gap:6px}
-.act-list{display:flex;flex-direction:column;max-height:300px;overflow:auto;border:1px solid var(--rule);border-radius:var(--r-md)}
+.act-hd .btn+.btn{margin-left:6px}
+.act-pad{padding:10px}
+.act-list{display:flex;flex-direction:column;max-height:360px;overflow:auto;border:1px solid var(--rule);border-radius:var(--r-md)}
 .act-row{display:flex;gap:8px;padding:8px 10px;border-top:1px solid var(--rule);cursor:pointer;opacity:.6}
 .act-row:first-child{border-top:0}
 .act-row:hover,.act-row:focus-visible{background:var(--panel-2);opacity:1;outline:0}
@@ -2132,7 +2133,12 @@ body.rdx-dragging,body.rdx-dragging *{cursor:grabbing!important;user-select:none
 .lw-add{display:flex;align-items:center;justify-content:center;min-height:36px;border:1.5px dashed var(--rule-2);border-radius:var(--r-sm);color:var(--ink-2);font-size:var(--fs-body-sm);font-weight:600;cursor:pointer}
 .lw-add:hover{border-color:var(--brand);color:var(--brand)}
 /* Messages window (driver Message Office): drivers on the left, the chosen driver's messages on the right */
-.msgwin{width:min(820px,100vw)}
+.msgwin{width:min(820px,100vw);z-index:72}
+.actwin{width:min(560px,100vw);z-index:71}
+.actw-search{padding:10px 12px;border-bottom:1px solid var(--rule)}
+.actw-search input{width:100%;box-sizing:border-box;font:inherit;font-size:var(--fs-body);padding:7px 10px;border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--paper);color:var(--ink)}
+.actw-search input:focus{outline:none;border-color:var(--focus)}
+.actw-list{flex:1;max-height:none;border:0;border-radius:0}
 .mw-body{flex:1;min-height:0;display:grid;grid-template-columns:230px 1fr}
 .mw-list{overflow:auto;border-right:1px solid var(--rule);background:var(--panel)}
 .mw-who{display:grid;grid-template-columns:1fr auto;gap:2px 8px;width:100%;text-align:left;padding:10px 12px;border:0;border-bottom:1px solid var(--rule);background:none;color:var(--ink);font:inherit;font-size:var(--fs-body-sm);cursor:pointer}

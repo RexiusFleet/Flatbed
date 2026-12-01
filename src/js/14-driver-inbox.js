@@ -5,20 +5,21 @@
    Both show under "Needs your OK" at the top of the driver activity panel (header, top right). A change also shows in that
    location's window (Database → Pick/Drop List → the Open column), where the location's photos and files live too.
    Approving writes only the parts left ticked. */
-var DINBOX = { changes: [], uploads: [], at: 0, busy: false, sig: "" };
+var DINBOX = { changes: [], uploads: [], recent: [], at: 0, busy: false, sig: "" };     // recent: messages from the last 7 days, read or not
 var LOCWIN = { id: null, files: null };
 var MSGW = { open: false, list: null, who: null, err: "" };     // the Messages window
 var MSG_READING = {};                                           // message ids being marked read
 var LFURL = {};                                    // stored path → { url, at }: signed links last 5 minutes
 var CHG_FIELDS = [["phone", "Phone"], ["dock_hours", "Dock Hours"], ["appointment", "Appointment"], ["note", "Add To Notes"]];
 
-function inboxCount() { return DINBOX.changes.length + DINBOX.uploads.length; }
+function inboxCount() { return DINBOX.changes.length; }      // messages count on the Messages button instead
 function inboxLoad() {
   if (DINBOX.busy || !DB || typeof api !== "function") return Promise.resolve();
   DINBOX.busy = true;
   return api("driver-inbox").then(function (r) {
-    DINBOX.changes = r.changes || []; DINBOX.uploads = r.uploads || []; DINBOX.at = Date.now();
-    var sig = DINBOX.changes.map(function (x) { return x.id; }).join(",") + "|" + DINBOX.uploads.map(function (x) { return x.id; }).join(",");
+    DINBOX.changes = r.changes || []; DINBOX.uploads = r.uploads || []; DINBOX.recent = r.recent || []; DINBOX.at = Date.now();
+    var sig = DINBOX.changes.map(function (x) { return x.id; }).join(",") + "|" + DINBOX.uploads.map(function (x) { return x.id; }).join(",") +
+      "|" + DINBOX.recent.map(function (x) { return x.id + x.status; }).join(",");
     if (sig === DINBOX.sig) return;
     DINBOX.sig = sig;
     try { repaintSeen(); } catch (e) { /* header not drawn yet */ }
@@ -81,12 +82,8 @@ function chgCardHtml(q, inPanel) {
 function inboxPopHtml() {
   if (!inboxCount()) return "";
   requestAnimationFrame(function () { lfFill($("#seen-wrap")); });
-  var who = [], nu = DINBOX.uploads.length;
-  DINBOX.uploads.forEach(function (u) { var n = dFirst(u.driver_name || "") || "A driver"; if (who.indexOf(n) < 0) who.push(n); });
   return '<div class="ib-hdline">Needs your OK <span class="ib-n">' + inboxCount() + "</span></div>" +
-    DINBOX.changes.map(function (q) { return chgCardHtml(q, true); }).join("") +
-    (nu ? '<div class="ib-card"><div class="ib-hd"><span><b>' + nu + (nu > 1 ? " new messages" : " new message") + "</b> from " + esc(who.join(", ")) + "</span></div>" +
-      '<div class="ib-acts"><button class="btn pri sm" data-msgopen>Open Messages</button></div></div>' : "");
+    DINBOX.changes.map(function (q) { return chgCardHtml(q, true); }).join("");
 }
 
 /* ── Actions ── */
@@ -287,6 +284,9 @@ function msgClose() {
 function msgMarkRead(t) {
   var go = t.items.filter(function (u) { return u.status === "new" && !MSG_READING[u.id]; });
   go.forEach(function (u) { MSG_READING[u.id] = 1; u.status = "done"; });
+  DINBOX.recent.forEach(function (x) { if (go.some(function (g) { return g.id === x.id; })) x.status = "done"; });
+  (ACTW.items || []).forEach(function (x) { if (go.some(function (g) { return "msg-" + g.id === x.id; })) x.unread = false; });
+  if (go.length && ACTW.open) actWinDraw();
   // One quiet call each, then one refresh at the end (not one per message).
   Promise.all(go.map(function (u) {
     return api("driver-upload/done", { id: u.id, action: "dismiss" }).catch(function () { /* stays new; tried again next time */ });

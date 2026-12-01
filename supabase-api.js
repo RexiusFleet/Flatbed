@@ -781,8 +781,9 @@ var ROUTES = {
   "driver-inbox": function () {
     return Promise.all([
       rest("GET", "location_change_requests?status=eq.pending&order=created_at.desc&limit=200"),
-      rest("GET", "driver_uploads?status=eq.new&order=created_at.desc&limit=200")
-    ]).then(function (r) { return { changes: r[0] || [], uploads: r[1] || [] }; },
+      rest("GET", "driver_uploads?status=eq.new&order=created_at.desc&limit=200"),
+      rest("GET", "driver_uploads?created_at=gte." + encodeURIComponent(new Date(Date.now() - 7 * 864e5).toISOString()) + "&order=created_at.desc&limit=200")
+    ]).then(function (r) { return { changes: r[0] || [], uploads: r[1] || [], recent: r[2] || [] }; },
       function (e) { if (/location_change_requests|driver_uploads|does not exist|schema cache/i.test(e.message || "")) return { changes: [], uploads: [], missing: true }; throw e; });
   },
   "location-change/decide": viaRpc("api_location_change_decide"),

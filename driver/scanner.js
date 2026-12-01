@@ -1,6 +1,7 @@
 /* Flatbed Schedule — POD / BOL scanner.
  *
- *   Dept12Scanner.open({ title, onDone(pdfBlob, pageCount) })
+ *   Dept12Scanner.open({ title, onDone(pdfBlob, pageCount), heading, noLibrary })
+ *   heading: the window's name (default "Scan POD / BOL"); noLibrary: camera only, no Upload Photo.
  *
  * Take a photo (or upload ones already taken) → the page is found, straightened
  * and cleaned into a black-and-white scan automatically → Done → one PDF,
@@ -402,12 +403,12 @@ var ST = null;   // { title, onDone, pages:[{out, thumb}], step }
 function open(opts) {
   close();
   loadPdfLib().catch(function () {});   // tried again at Done
-  ST = { title: opts.title || "", onDone: opts.onDone, pages: [], step: "capture" };
+  ST = { title: opts.title || "", onDone: opts.onDone, pages: [], step: "capture", heading: opts.heading || "Scan POD / BOL", noLibrary: !!opts.noLibrary };
   var el = document.createElement("div");
   el.className = "scan"; el.id = "scan"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true");
-  el.setAttribute("aria-label", "Scan POD / BOL");
+  el.setAttribute("aria-label", ST.heading);
   el.innerHTML = '<div class="scan-top"><button class="btn drv-hbtn" data-sc="cancel">Cancel</button>' +
-    '<div class="scan-title"><b>Scan POD / BOL</b><span>' + esc(ST.title) + "</span></div>" +
+    '<div class="scan-title"><b>' + esc(ST.heading) + "</b><span>" + esc(ST.title) + "</span></div>" +
     '<button class="btn pri drv-hbtn" data-sc="done" disabled>Done</button></div>' +
     '<div class="scan-stage" id="scan-stage"></div><div class="scan-bar" id="scan-bar"></div><div class="scan-pages" id="scan-pages"></div>' +
     '<input type="file" id="scan-cam" accept="image/*" capture="environment" hidden>' +
@@ -422,10 +423,10 @@ function paint() {
   var stage = $("#scan-stage"), bar = $("#scan-bar");
   $("#scan [data-sc=done]").disabled = !ST.pages.length || ST.step === "busy";
   if (ST.step === "capture") {
-    stage.innerHTML = '<div class="scan-capture"><div class="scan-hint"><b>' + (ST.pages.length ? "Page " + (ST.pages.length + 1) : "Scan the POD / BOL") + "</b>" +
+    stage.innerHTML = '<div class="scan-capture"><div class="scan-hint"><b>' + (ST.pages.length ? "Page " + (ST.pages.length + 1) : ST.heading === "Scan POD / BOL" ? "Scan the POD / BOL" : ST.heading) + "</b>" +
       "Lay it flat and get the whole page in the picture.</div>" +
       '<button class="btn pri scan-big" data-sc="camera">Take Photo</button>' +
-      '<button class="btn scan-big" data-sc="library">Upload Photo</button></div>';
+      (ST.noLibrary ? "" : '<button class="btn scan-big" data-sc="library">Upload Photo</button>') + "</div>";
     bar.innerHTML = ST.pages.length ? '<span class="scan-tip">' + ST.pages.length + " page" + (ST.pages.length > 1 ? "s" : "") +
       " ready. Hit Done, or add another page.</span>" : "";
   } else if (ST.step === "busy") {

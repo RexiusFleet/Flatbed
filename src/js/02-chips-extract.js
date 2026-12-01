@@ -152,6 +152,14 @@ var DRIVER_NOTES = {}, DRIVER_VIEWS = {}, DRIVER_SCAN_IDS = {}, LAST_PUBLISH_MS 
 // Which load a driver scan bills with: the load it was scanned on unless
 // dispatch moved it (bill_order_id) or took it out of billing (null).
 function scanBillOrder(r) { return r.bill_order_id === undefined ? r.order_id : r.bill_order_id; }
+// Driver notes and scans as one newest-first list (the activity menu and its Date Range view).
+function actItemsFrom(res) {
+  return (res.notes || []).map(function (n) {
+    return { id: n.id, k: "note", at: n.created_at, driver: n.driver_name, truck: n.truck_number, oid: n.order_id, text: n.body };
+  }).concat((res.scans || []).filter(function (x) { return x.order_id; }).map(function (x) {
+    return { id: x.id, k: "scan", at: x.created_at, driver: x.driver, truck: x.truck, oid: x.order_id, pages: x.pages || 1 };
+  })).sort(function (a, b) { return a.at < b.at ? 1 : -1; });
+}
 function loadDriverActivity() {
   if (typeof api !== "function" || !DB || !DB.orders) return Promise.resolve();
   return api("driver/activity").then(function (res) {
@@ -172,11 +180,7 @@ function loadDriverActivity() {
     LAST_PUBLISH_MS = res.last_publish ? Date.parse(res.last_publish) || 0 : 0;
     DRIVER_SCAN_IDS = {};
     scans.forEach(function (x) { DRIVER_SCAN_IDS[x.id] = true; });
-    ACT_ITEMS = notes.map(function (n) {
-      return { id: n.id, k: "note", at: n.created_at, driver: n.driver_name, truck: n.truck_number, oid: n.order_id, text: n.body };
-    }).concat(scans.filter(function (x) { return x.order_id; }).map(function (x) {
-      return { id: x.id, k: "scan", at: x.created_at, driver: x.driver, truck: x.truck, oid: x.order_id, pages: x.pages || 1 };
-    })).sort(function (a, b) { return a.at < b.at ? 1 : -1; });
+    ACT_ITEMS = actItemsFrom(res);
     (res.read || []).forEach(function (id) { ACT_READ[id] = true; });
     PROTO_SCAN_RECS = scans.filter(function (x) { return x.order_id; }).map(function (x) {
       return { id: x.id, order_id: x.order_id, at: x.created_at, pages: x.pages || 1, driver: x.driver, truck: x.truck,

@@ -340,21 +340,20 @@ function openFiles(l, i) {
 
 /* ── Upload: the same kind of window as Scan POD (Take Photo / Upload Photo), but photos stay as they are, in colour,
    and PDFs can be picked too. Done sends them to the office, tied to the load when it was opened from one. ── */
-// Message Office: a typed message and / or photos and files for the office. From the header (no load) or a load's Upload button (that order).
+// Message Office: a typed message and / or photos and scanned paperwork for the office. From the header (no load) or a load's Upload button (that order).
 function uploadOpen(orderId, title) {
   if (document.querySelector("#plc-up")) return;
   var st = { id: clientId(), files: [], busy: false };
   var el = document.createElement("div");
   el.className = "scan"; el.id = "plc-up"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", "Message Office");
   el.innerHTML = '<div class="scan-top"><button class="btn drv-hbtn" data-pu="cancel">Cancel</button>' +
-    '<div class="scan-title"><b>Message Office</b><span>' + esc(title || "A message, photos or files for the office") + "</span></div>" +
+    '<div class="scan-title"><b>Message Office</b><span>' + esc(title || "") + "</span></div>" +
     '<button class="btn pri drv-hbtn" data-pu="done" disabled>Send</button></div>' +
     '<div class="scan-stage"><div class="scan-capture plc-msg">' +
     '<label class="plc-field plc-msg-box"><span>Message</span><textarea data-pu-text rows="5" maxlength="1000" placeholder="Type a message for the office"></textarea></label>' +
     '<div class="plc-msg-btns" data-pu-btns></div></div></div>' +
     '<div class="scan-bar" data-pu-bar></div><div class="scan-pages" data-pu-pages></div>' +
-    '<input type="file" data-pu-cam accept="image/*" capture="environment" hidden>' +
-    '<input type="file" data-pu-lib accept="image/*,application/pdf" multiple hidden>';
+    '<input type="file" data-pu-cam accept="image/*" capture="environment" hidden>';
   document.body.appendChild(el);
   function q(s) { return el.querySelector(s); }
   function text() { return q("[data-pu-text]").value.trim(); }
@@ -364,17 +363,17 @@ function uploadOpen(orderId, title) {
     ready();
     q("[data-pu-text]").disabled = st.busy;
     q("[data-pu-btns]").innerHTML = st.busy ? '<div class="scan-hint"><b>Sending…</b></div>'
-      : '<button class="btn scan-big" data-pu="camera">Take Photo</button><button class="btn scan-big" data-pu="library">Add Photo Or File</button>';
+      : '<button class="btn scan-big" data-pu="camera">Take Photo</button>' + (window.Dept12Scanner ? '<button class="btn scan-big" data-pu="scan">Scan Document</button>' : "");
     q("[data-pu-bar]").innerHTML = st.files.length ? '<span class="scan-tip">' + st.files.length + (st.files.length > 1 ? " items" : " item") + " attached.</span>" : "";
     q("[data-pu-pages]").innerHTML = st.files.map(function (f, i) {
-      return '<span class="scan-thumb plc-up-thumb">' + (f.url ? '<img alt="" src="' + f.url + '">' : "<em>PDF</em>") + "<span>" + (i + 1) + "</span>" +
+      return '<span class="scan-thumb plc-up-thumb">' + (f.url ? '<img alt="" src="' + f.url + '">' : "<em>" + (f.pages ? f.pages + (f.pages > 1 ? " pages" : " page") : "PDF") + "</em>") + "<span>" + (i + 1) + "</span>" +
         '<button type="button" class="plc-x" data-purm="' + i + '" aria-label="Remove">×</button></span>';
     }).join("");
   }
   function close() { st.files.forEach(function (f) { if (f.url) URL.revokeObjectURL(f.url); }); el.remove(); }
   el.addEventListener("input", function (e) { if (e.target.matches("[data-pu-text]")) ready(); });
   el.addEventListener("change", function (e) {
-    var inp = e.target.closest("[data-pu-cam],[data-pu-lib]"); if (!inp) return;
+    var inp = e.target.closest("[data-pu-cam]"); if (!inp) return;
     addFiles(inp.files, st.files).then(function () { inp.value = ""; paint(); });
   });
   el.addEventListener("click", function (e) {
@@ -383,7 +382,11 @@ function uploadOpen(orderId, title) {
     var b = e.target.closest("[data-pu]"); if (!b || b.disabled) return;
     var k = b.getAttribute("data-pu");
     if (k === "camera") q("[data-pu-cam]").click();
-    else if (k === "library") q("[data-pu-lib]").click();
+    // Paperwork goes through the scanner (straightened, cleaned, one PDF), camera only.
+    else if (k === "scan") window.Dept12Scanner.open({ heading: "Scan Document", title: title || "", noLibrary: true, onDone: function (pdf, pages) {
+      var n = st.files.filter(function (f) { return f.kind === "document"; }).length + 1;
+      st.files.push({ blob: pdf, name: "Scan" + n + ".pdf", mime: "application/pdf", kind: "document", pages: pages }); paint();
+    } });
     else if (k === "cancel") { if ((!st.files.length && !text()) || window.confirm("Close without sending?")) close(); }
     else if (k === "done") {
       var note = text(); if (!note && !st.files.length) return;
