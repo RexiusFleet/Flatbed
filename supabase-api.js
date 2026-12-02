@@ -953,7 +953,7 @@ function renderLoginGate() {
   document.body.classList.add("pre-auth");
   main.innerHTML = '<div class="login-gate"><div class="login-card">' +
     '<div class="brand" aria-label="Dept 12 Flatbed Trucking">' +
-    '<span class="brand-mark"><img src="rexius-logo.png" alt="Rexius"></span>' +
+    '<span class="brand-mark"><img src="rexius-logo.svg" alt="Rexius"></span>' +
     '<span class="brand-copy"><b>Dept 12</b><span>Flatbed Trucking</span></span></div>' +
     '<h2>Sign in</h2>' +
     '<p>Sign in with your Dept 12 account.</p>' +
