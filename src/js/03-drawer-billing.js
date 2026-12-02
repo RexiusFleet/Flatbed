@@ -894,7 +894,7 @@ function setDrawerHtml(h) {
     var el = d.querySelectorAll(keep.sel)[keep.i];
     if (el) {
       if (keep.typed != null) el.value = keep.typed;          // unsaved typing wins; it saves when you leave the box, as before
-      el.focus({ preventScroll: true });
+      quietFocus(el);
       if (anchorY != null) { var b2 = d.querySelector(".dw-body"), dy = el.getBoundingClientRect().top - anchorY; if (b2 && Math.abs(dy) > 1) b2.scrollTop += dy; }
       if (keep.typed != null) Object.keys(keep.ds).forEach(function (k) { el.dataset[k] = keep.ds[k]; });
       else if (keep.ds.undoPrev != null && el.value === keep.ds.undoPrev) el.dataset.undoPrev = keep.ds.undoPrev;

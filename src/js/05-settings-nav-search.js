@@ -281,6 +281,13 @@ function stageSyncUp() {
   Promise.all(ops).catch(function (e) { toast("Couldn't save Staging: " + (e && e.message || "try again"), true); })
     .then(function () { STAGE.writes--; });
 }
+function railCompare(a, b) {
+  var oa = order(a), ob = order(b);
+  var da = oa && oa.order_date ? String(oa.order_date).slice(0, 10) : "", db = ob && ob.order_date ? String(ob.order_date).slice(0, 10) : "";
+  if (da !== db) return !da ? 1 : !db ? -1 : da < db ? -1 : 1;
+  var ta = oa ? buildChip(oa).title || "" : "", tb = ob ? buildChip(ob).title || "" : "";
+  return ta.localeCompare(tb, undefined, { numeric: true, sensitivity: "base" });
+}
 function renderRail() {
   var list = STAGED.filter(function (id) {
     if (!Q) return true;
@@ -294,6 +301,8 @@ function renderRail() {
     var o = order(id); if (!o) return;
     groups[o.is_transfer ? 2 : isExt(o) ? 0 : 1][1].push(id);
   });
+  // Each group: oldest order date first; the same day A to Z by the name on the chip; no order date last.
+  groups.forEach(function (g) { g[1].sort(railCompare); });
   $("#rail").innerHTML = list.length ? groups.filter(function (g) { return g[1].length; }).map(function (g) {
     var shut = !!RAIL_SHUT[g[0]];
     // Click the label to fold the group away; a folded group shows just how many are inside.
@@ -771,7 +780,7 @@ function render() {
     var fEl = main.querySelectorAll(keepFocus.sel)[keepFocus.i];
     if (fEl) {
       if (keepFocus.typed != null) fEl.value = keepFocus.typed;
-      fEl.focus({ preventScroll: true });
+      quietFocus(fEl);
       if (keepFocus.typed != null) Object.keys(keepFocus.ds).forEach(function (k) { fEl.dataset[k] = keepFocus.ds[k]; });
       if (keepFocus.pos && keepFocus.pos[0] != null) { try { fEl.setSelectionRange(keepFocus.pos[0], keepFocus.pos[1]); } catch (x) {} }
     }

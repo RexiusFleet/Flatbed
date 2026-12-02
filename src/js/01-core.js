@@ -485,25 +485,16 @@ function closeMobileNav() {
   renderSideNav();
 }
 var LAST_DATABASE_SUB = null;
-/* A closed-out order never "needs placement" again, but this used to only
-   check placement/staging — found live (2026-09-18) as a real stray count:
-   a billed external order with no load ever attached still counted toward
-   unExt forever, since billed_date/stage were never consulted, showing "1"
-   in the nav badge with no matching row for Nate to actually go place.
-   `needsPlacement` excludes cancelled orders across all three kinds (D93 —
-   a cancelled order is detached from scheduling for good); each kind's own
-   "done" field matches its own tracker's live/collapsed-group split
-   (`vOrders`/`vInternal`/`vInternalFreight`, 04-views.js): billed_date for
-   External, delivery_date for Bag Orders and Internal Freight. */
-function needsPlacement(o, pm) {
-  return o.stage !== "cancelled" && !pm[o.id] && STAGED.indexOf(o.id) < 0;
-}
+/* The badge beside Bag Orders, Internal Freight and External Orders: how many ACTIVE orders that page has, whether they still
+   need placing, sit in Staging or are on the Scheduler. An order stops counting once it's done: delivered (Bag Orders,
+   Internal Freight), delivered or billed (External), or cancelled. (It used to count only orders still to be placed, so a load
+   dropped out of the count the moment it was staged or scheduled.) */
+function orderActive(o) { return o.stage !== "cancelled" && !o.delivery_date && !(o.kind === "external" && !o.is_transfer && o.billed_date); }
 function navUnplacedCounts() {
-  var pm = placement(); // built once (D222) — needsPlacement takes it in, not a fresh scan per order
   return {
-    unInt: orders().filter(function (o) { return o.kind === "internal" && !o.delivery_date && needsPlacement(o, pm); }).length,
-    unXfer: orders().filter(function (o) { return o.is_transfer && !o.delivery_date && needsPlacement(o, pm); }).length,
-    unExt: orders().filter(function (o) { return o.kind === "external" && !o.is_transfer && !o.billed_date && needsPlacement(o, pm); }).length
+    unInt: orders().filter(function (o) { return o.kind === "internal" && !o.is_transfer && orderActive(o); }).length,
+    unXfer: orders().filter(function (o) { return o.is_transfer && orderActive(o); }).length,
+    unExt: orders().filter(function (o) { return o.kind === "external" && !o.is_transfer && orderActive(o); }).length
   };
 }
 function navOrderCountFor(subKey, counts) {

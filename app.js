@@ -491,25 +491,16 @@ function closeMobileNav() {
   renderSideNav();
 }
 var LAST_DATABASE_SUB = null;
-/* A closed-out order never "needs placement" again, but this used to only
-   check placement/staging — found live (2026-09-18) as a real stray count:
-   a billed external order with no load ever attached still counted toward
-   unExt forever, since billed_date/stage were never consulted, showing "1"
-   in the nav badge with no matching row for Nate to actually go place.
-   `needsPlacement` excludes cancelled orders across all three kinds (D93 —
-   a cancelled order is detached from scheduling for good); each kind's own
-   "done" field matches its own tracker's live/collapsed-group split
-   (`vOrders`/`vInternal`/`vInternalFreight`, 04-views.js): billed_date for
-   External, delivery_date for Bag Orders and Internal Freight. */
-function needsPlacement(o, pm) {
-  return o.stage !== "cancelled" && !pm[o.id] && STAGED.indexOf(o.id) < 0;
-}
+/* The badge beside Bag Orders, Internal Freight and External Orders: how many ACTIVE orders that page has, whether they still
+   need placing, sit in Staging or are on the Scheduler. An order stops counting once it's done: delivered (Bag Orders,
+   Internal Freight), delivered or billed (External), or cancelled. (It used to count only orders still to be placed, so a load
+   dropped out of the count the moment it was staged or scheduled.) */
+function orderActive(o) { return o.stage !== "cancelled" && !o.delivery_date && !(o.kind === "external" && !o.is_transfer && o.billed_date); }
 function navUnplacedCounts() {
-  var pm = placement(); // built once (D222) — needsPlacement takes it in, not a fresh scan per order
   return {
-    unInt: orders().filter(function (o) { return o.kind === "internal" && !o.delivery_date && needsPlacement(o, pm); }).length,
-    unXfer: orders().filter(function (o) { return o.is_transfer && !o.delivery_date && needsPlacement(o, pm); }).length,
-    unExt: orders().filter(function (o) { return o.kind === "external" && !o.is_transfer && !o.billed_date && needsPlacement(o, pm); }).length
+    unInt: orders().filter(function (o) { return o.kind === "internal" && !o.is_transfer && orderActive(o); }).length,
+    unXfer: orders().filter(function (o) { return o.is_transfer && orderActive(o); }).length,
+    unExt: orders().filter(function (o) { return o.kind === "external" && !o.is_transfer && orderActive(o); }).length
   };
 }
 function navOrderCountFor(subKey, counts) {
@@ -2836,7 +2827,7 @@ function setDrawerHtml(h) {
     var el = d.querySelectorAll(keep.sel)[keep.i];
     if (el) {
       if (keep.typed != null) el.value = keep.typed;          // unsaved typing wins; it saves when you leave the box, as before
-      el.focus({ preventScroll: true });
+      quietFocus(el);
       if (anchorY != null) { var b2 = d.querySelector(".dw-body"), dy = el.getBoundingClientRect().top - anchorY; if (b2 && Math.abs(dy) > 1) b2.scrollTop += dy; }
       if (keep.typed != null) Object.keys(keep.ds).forEach(function (k) { el.dataset[k] = keep.ds[k]; });
       else if (keep.ds.undoPrev != null && el.value === keep.ds.undoPrev) el.dataset.undoPrev = keep.ds.undoPrev;
@@ -6678,6 +6669,13 @@ function stageSyncUp() {
   Promise.all(ops).catch(function (e) { toast("Couldn't save Staging: " + (e && e.message || "try again"), true); })
     .then(function () { STAGE.writes--; });
 }
+function railCompare(a, b) {
+  var oa = order(a), ob = order(b);
+  var da = oa && oa.order_date ? String(oa.order_date).slice(0, 10) : "", db = ob && ob.order_date ? String(ob.order_date).slice(0, 10) : "";
+  if (da !== db) return !da ? 1 : !db ? -1 : da < db ? -1 : 1;
+  var ta = oa ? buildChip(oa).title || "" : "", tb = ob ? buildChip(ob).title || "" : "";
+  return ta.localeCompare(tb, undefined, { numeric: true, sensitivity: "base" });
+}
 function renderRail() {
   var list = STAGED.filter(function (id) {
     if (!Q) return true;
@@ -6691,6 +6689,8 @@ function renderRail() {
     var o = order(id); if (!o) return;
     groups[o.is_transfer ? 2 : isExt(o) ? 0 : 1][1].push(id);
   });
+  // Each group: oldest order date first; the same day A to Z by the name on the chip; no order date last.
+  groups.forEach(function (g) { g[1].sort(railCompare); });
   $("#rail").innerHTML = list.length ? groups.filter(function (g) { return g[1].length; }).map(function (g) {
     var shut = !!RAIL_SHUT[g[0]];
     // Click the label to fold the group away; a folded group shows just how many are inside.
@@ -7168,7 +7168,7 @@ function render() {
     var fEl = main.querySelectorAll(keepFocus.sel)[keepFocus.i];
     if (fEl) {
       if (keepFocus.typed != null) fEl.value = keepFocus.typed;
-      fEl.focus({ preventScroll: true });
+      quietFocus(fEl);
       if (keepFocus.typed != null) Object.keys(keepFocus.ds).forEach(function (k) { fEl.dataset[k] = keepFocus.ds[k]; });
       if (keepFocus.pos && keepFocus.pos[0] != null) { try { fEl.setSelectionRange(keepFocus.pos[0], keepFocus.pos[1]); } catch (x) {} }
     }
@@ -11445,11 +11445,16 @@ document.addEventListener("change", function (e) {
   var body = { id: oid }; body[field] = null;
   api("order/update", body).then(function (row) { patchOrderLocal(oid, row); }).then(reload).catch(function (err) { toast(err.message, true); });
 });
+/* A redraw (after a save, a reload, the other dispatcher's change) puts the cursor back in the box you were in. That must not
+   open its list again: right after picking a place the box still has the cursor, and the save's redraw used to pop the list
+   back up as if you'd clicked in. Only you clicking or tabbing into the box opens it. */
+var QUIET_FOCUS = false;
+function quietFocus(el) { QUIET_FOCUS = true; try { el.focus({ preventScroll: true }); } finally { QUIET_FOCUS = false; } }
 document.addEventListener("focus", function (e) {
   var inp = e.target.closest && e.target.closest("[data-loccombo]");
-  if (inp && inp.value.trim()) renderLocSuggest(inp, true);
+  if (inp && inp.value.trim() && !QUIET_FOCUS) renderLocSuggest(inp, true);
   var pinp = e.target.closest && e.target.closest("[data-partycombo]");
-  if (pinp && pinp.value.trim()) renderPartySuggest(pinp, true);
+  if (pinp && pinp.value.trim() && !QUIET_FOCUS) renderPartySuggest(pinp, true);
   var undoInput = e.target.closest && e.target.closest("[data-of],[data-fr],[data-frorder],input[data-cust],[data-carrier],[data-transferdept]");
   if (undoInput) {
     undoInput.dataset.undoPrev = undoInput.value;

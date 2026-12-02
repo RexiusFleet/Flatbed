@@ -1574,11 +1574,16 @@ document.addEventListener("change", function (e) {
   var body = { id: oid }; body[field] = null;
   api("order/update", body).then(function (row) { patchOrderLocal(oid, row); }).then(reload).catch(function (err) { toast(err.message, true); });
 });
+/* A redraw (after a save, a reload, the other dispatcher's change) puts the cursor back in the box you were in. That must not
+   open its list again: right after picking a place the box still has the cursor, and the save's redraw used to pop the list
+   back up as if you'd clicked in. Only you clicking or tabbing into the box opens it. */
+var QUIET_FOCUS = false;
+function quietFocus(el) { QUIET_FOCUS = true; try { el.focus({ preventScroll: true }); } finally { QUIET_FOCUS = false; } }
 document.addEventListener("focus", function (e) {
   var inp = e.target.closest && e.target.closest("[data-loccombo]");
-  if (inp && inp.value.trim()) renderLocSuggest(inp, true);
+  if (inp && inp.value.trim() && !QUIET_FOCUS) renderLocSuggest(inp, true);
   var pinp = e.target.closest && e.target.closest("[data-partycombo]");
-  if (pinp && pinp.value.trim()) renderPartySuggest(pinp, true);
+  if (pinp && pinp.value.trim() && !QUIET_FOCUS) renderPartySuggest(pinp, true);
   var undoInput = e.target.closest && e.target.closest("[data-of],[data-fr],[data-frorder],input[data-cust],[data-carrier],[data-transferdept]");
   if (undoInput) {
     undoInput.dataset.undoPrev = undoInput.value;
