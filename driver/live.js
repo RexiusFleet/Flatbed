@@ -21,7 +21,8 @@
     };
     ws.onmessage = function (m) {
       var d; try { d = JSON.parse(m.data); } catch (e) { return; }
-      if (d.event === "broadcast" && d.payload && d.payload.event === "published" && C.check) C.check();
+      // A ping that lands while the page is still loading the last one is skipped by the check: look again a moment later.
+      if (d.event === "broadcast" && d.payload && d.payload.event === "published" && C.check) { C.check(); setTimeout(function () { C.check(); }, 5000); }
     };
     ws.onclose = function () { clearInterval(beat); ws = null; later(); };
     ws.onerror = function () { try { ws.close(); } catch (e) { /* onclose reconnects */ } };
