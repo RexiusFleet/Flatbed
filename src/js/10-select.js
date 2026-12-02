@@ -39,8 +39,10 @@ function boxTds(wrap, x1, y1, x2, y2) {
   });
 }
 function rectTds(wrap, a, b) {
+  // 1px inside the two cells' outer edges: a neighbour that only touches the edge is not part of the range (Shift+click used
+  // to take an extra row and column on every side, so Delete / paste hit cells you never picked).
   var ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
-  return boxTds(wrap, Math.min(ra.left, rb.left), Math.min(ra.top, rb.top), Math.max(ra.right, rb.right), Math.max(ra.bottom, rb.bottom));
+  return boxTds(wrap, Math.min(ra.left, rb.left) + 1, Math.min(ra.top, rb.top) + 1, Math.max(ra.right, rb.right) - 1, Math.max(ra.bottom, rb.bottom) - 1);
 }
 /* Pointer-based marquee — one code path for mouse, trackpad, and touch. No
    pointer capture (see header); document-level move/up listeners catch the drag

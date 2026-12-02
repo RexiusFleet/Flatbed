@@ -230,8 +230,15 @@ var RELOADING = 0;
 document.addEventListener("dragstart", function () { LIVE.drag = true; }, true);
 document.addEventListener("dragend", function () { LIVE.drag = false; }, true);
 document.addEventListener("drop", function () { setTimeout(function () { LIVE.drag = false; }, 0); }, true);
+/* When you last clicked or typed: a box or dropdown you're working in is not redrawn under you (a redraw closes an open
+   dropdown and drops the cursor, and the arrow keys then switch pages). Updates wait until you've been idle in it 20s. */
+var LIVE_TOUCH = 0;
+document.addEventListener("pointerdown", function () { LIVE_TOUCH = Date.now(); }, true);
+document.addEventListener("keydown", function () { LIVE_TOUCH = Date.now(); }, true);
 function liveBusy() {
   var a = document.activeElement;
+  if (a && a.tagName === "SELECT") return true;
+  if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && !/^(checkbox|radio|button|submit)$/.test(a.type) && Date.now() - LIVE_TOUCH < 20000) return true;
   // A text box with something typed in it that isn't saved yet is off limits; one you only clicked into is not.
   if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.type !== "checkbox" && a.type !== "radio" && a.type !== "button" && a.type !== "submit" &&
       (a.value !== a.defaultValue || a.classList.contains("cell-input"))) return true;

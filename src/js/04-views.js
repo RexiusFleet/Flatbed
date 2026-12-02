@@ -619,6 +619,15 @@ document.addEventListener("keydown", function (e) {
   if (document.querySelector("#modal.on,#viewer.on,#drawer.on,#ctxmenu")) return;
   actWinClose();
 });
+function actPopClose() {
+  var apop = document.querySelector(".act-pop"); if (!ACT_OPEN) return;
+  if (apop) { apop.classList.add("closing"); setTimeout(function () { ACT_OPEN = false; repaintSeen(); }, 130); } else { ACT_OPEN = false; repaintSeen(); }
+}
+// Escape closes the Driver activity popover (one layer at a time: a popup or viewer on top closes first).
+document.addEventListener("keydown", function (e) {
+  if (e.key !== "Escape" || !ACT_OPEN || document.querySelector("#modal.on,#viewer.on")) return;
+  e.preventDefault(); e.stopPropagation(); actPopClose();
+}, true);
 function repaintSeen() {
   var w = $("#seen-wrap"); if (!w) return;
   var l = w.querySelector(".act-list"), top = l ? l.scrollTop : 0;
@@ -631,7 +640,7 @@ document.addEventListener("click", function (e) {
     if (apop) { apop.classList.add("closing"); setTimeout(function () { ACT_OPEN = false; repaintSeen(); }, 130); return; }
     ACT_OPEN = !ACT_OPEN; ACT_ANIM = ACT_OPEN; repaintSeen(); ACT_ANIM = false; return;
   }
-  if (!e.target.closest(".act-pop")) return;
+  if (!e.target.closest(".act-pop")) { if (ACT_OPEN) actPopClose(); return; }   // a click anywhere else closes it
   if (e.target.closest("#act-expand")) { actWinOpen(); return; }
   if (e.target.closest("#act-all")) { actMarkRead(actUnread().map(function (x) { return x.id; })); return; }
   var r = e.target.closest("[data-act]");
@@ -3117,6 +3126,10 @@ function ncOpen() {
     '<div class="modal-body nc-body"><p class="mrv-lead">Delivered bag orders and internal freight with no cost yet, so they aren\'t in any transfer. Type the miles and the cost follows the Internal Rate, or type the cost. Save, and they show as due on Internal Transfers.</p><div id="nc-list"></div></div>' +
     '<div class="modal-ft"><span class="nc-ct" id="nc-ct"></span><span style="flex:1"></span><button class="btn" id="modal-cancel">Close</button><button class="btn pri" id="nc-save">Save</button></div>');
   $("#modal").classList.add("wide-modal", "nc-modal");
+  MODAL_DIRTY = function () {
+    var n = Object.keys(NC.edit).filter(function (id) { var e = NC.edit[id]; return (e.m != null && e.m > 0) || (e.c != null && e.c > 0); }).length;
+    return n ? "Close without saving the miles / costs you typed for " + n + " order" + (n === 1 ? "" : "s") + "?" : "";
+  };
   ncPaint();
 }
 function ncPaint() {

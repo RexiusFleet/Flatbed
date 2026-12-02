@@ -570,7 +570,9 @@ function loadWithColumns() {
     var orders = d && d.orders;
     if (!orders || !orders.length) return d;
     return Promise.all(EXTRA_COLS.map(function (c, i) {
-      if (!c.always && c.has(orders[0])) return null;
+      // Every order must have these, not just the first: a changed order that came back from the "since" load has none of
+      // them, and showed Rate / Backhaul / appointments blank (a later route edit then saved the blanks for real).
+      if (!c.always && orders.every(c.has)) return null;
       return early ? early[i] : extraRows(c.q);
     })).then(function (res) { res.forEach(function (rows, i) { if (rows) EXTRA_COLS[i].apply(orders, rows); }); return d; });
   });

@@ -1,6 +1,11 @@
 /* ═══ 06-modals-grids ═══ */
 /* ── Modal + Add-customer popup (D46) ────────────────────────────────────── */
+/* A popup holding typing that isn't saved yet can set MODAL_DIRTY (a function returning a question, or "" when nothing is
+   unsaved). Closing it by Escape, Cancel/Close or a click outside then asks first; Save closes it as before. */
+var MODAL_DIRTY = null;
+function modalDismissOk() { var q = MODAL_DIRTY && MODAL_DIRTY(); return !q || window.confirm(q); }
 function openModal(html) {
+  MODAL_DIRTY = null;
   var m = $("#modal");
   if (!m) { m = document.createElement("div"); m.id = "modal"; document.body.appendChild(m); }
   delete m.dataset.keyConfirming; m.classList.remove("route-modal", "wide-modal", "sync-modal", "rpt-modal");
@@ -334,7 +339,7 @@ document.addEventListener("keydown", function (e) {
   if (modal) {
     e.preventDefault(); e.stopPropagation();
     var cancel = modal.querySelector("#modal-cancel,#afr-cancel,#dtype-cancel");
-    if (cancel) cancel.click(); else closeModal();
+    if (cancel) cancel.click(); else if (modalDismissOk()) closeModal();
     return;
   }
   var viewer = document.querySelector("#viewer.on");
@@ -504,8 +509,7 @@ function addLocationModal(typedText, target) {
     appt.type === "select" ? { options: [["", "—"]].concat((appt.options || []).map(function (o) { return [o, o]; })) } : {}) : "";
   var dock = mfield("appointment_note", fieldLabel("pickdrop", "appointment_note", "Dock Hours"), "text");
   // Search (name or address) fills the boxes below; opened from a load, it starts with what was typed there.
-  var find = '<label class="mf mf-find"><span>Search</span><input data-addrfind type="text" placeholder="Business name or address" value="' +
-    esc(String(typedText || "").trim()) + '"></label>';
+  var find = '<label class="mf mf-find"><span>Search</span><input data-addrfind type="text" placeholder="Business name or address"></label>';
   var body = find + mfield("name", "Company Name", "text", { value: f.name }) +
     mfield("address", "Address", "text", { value: f.address }) +
     '<div class="mf-row csz">' + mfield("city", "City", "text", { value: f.city }) + mfield("state", "State", "text", { value: f.state }) +
@@ -518,27 +522,26 @@ function addLocationModal(typedText, target) {
     '<div class="modal-ft"><button class="btn" id="modal-cancel">Cancel</button>' +
     '<button class="btn pri" id="modal-save-loc">Add Location</button></div>');
   // Put the cursor on the first box still empty so you can just keep typing.
-  // The cursor starts in Search (opened from a load it already shows matches for the typed name); a pasted full address
-  // that already filled the boxes goes straight to the first one still empty.
-  var first = f.address ? (["name", "address", "city", "state", "postal_code"].filter(function (k) { return !f[k === "postal_code" ? "zip" : k]; })[0] || "phone") : "";
+  // The cursor starts in Company Name (opened from a load, it already holds the typed name: carry on to Address), or in the
+  // first box still empty. Search is there to save typing, but nothing pops up unless you type in it (Nate).
+  var first = ["name", "address", "city", "state", "postal_code"].filter(function (k) { return !f[k === "postal_code" ? "zip" : k]; })[0] || "phone";
   setTimeout(function () {
     addrAutofill();
-    var el = first ? document.querySelector('#modal [data-cf="' + first + '"]') : document.querySelector("#modal [data-addrfind]");
-    if (el) { el.focus(); if (!first && el.value) el.setSelectionRange(el.value.length, el.value.length); }
+    var el = document.querySelector('#modal [data-cf="' + first + '"]');
+    if (el) el.focus();
   }, 0);
 }
 /* Find a place (Add Location only: a place already on the Pick/Drop List never looks anything up). Two boxes ask
    OpenRouteService (through the Supabase function "ors", which keeps the key), action "find":
    - "Search" at the top takes a business name or an address ("Bi-Mart Springfield", "1275 Bailey Hill Rd"); picking a
      result fills Company Name (only if it's still empty), Address, City, State and ZIP.
-   - Address suggests addresses once it has a street number; picking one fills Address, City, State and ZIP.
+   - Address is a plain box (no list); Search is the only box that looks anything up, and only when you type in it.
    ORS knows addresses and bigger businesses well, small mills and yards often not: then type the address.
    If the lookup isn't there or fails, the boxes work as before. */
 var ADDR = { t: 0, seq: 0, list: [], on: -1 };
 function addrSugOpen() { var b = [].filter.call(document.querySelectorAll("#modal.on .addr-sug"), function (x) { return !x.hidden; })[0]; return !!b; }
 function addrAutofill() {
-  addrAttach(document.querySelector("#modal [data-addrfind]"), "find");
-  addrAttach(document.querySelector('#modal [data-cf="address"]'), "address");
+  addrAttach(document.querySelector("#modal [data-addrfind]"), "find");     // only Search suggests; Address is a plain box
 }
 function addrAttach(inp, mode) {
   if (!inp || inp.dataset.af) return;
@@ -585,7 +588,6 @@ function addrAttach(inp, mode) {
     }, 350);
   };
   inp.addEventListener("input", run);
-  inp.addEventListener("focus", function () { if (box.hidden && inp.value.trim()) run(); });
   inp.addEventListener("keydown", function (e) {
     if (box.hidden || ADDR.box !== box) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); ADDR.on = (ADDR.on + (e.key === "ArrowDown" ? 1 : ADDR.list.length - 1)) % ADDR.list.length; paint(); }
@@ -1249,11 +1251,16 @@ function deleteSelection() {
   var els = (typeof SELSET !== "undefined" && SELSET.length) ? SELSET.slice() : (SEL ? [SEL] : []);
   var ops = els.map(clearCellOp).filter(Boolean);
   if (!ops.length) return;
+  // Loads in the selection are unscheduled (back to Staging): say so, so it never happens silently.
+  var loadN = els.filter(function (td) { var k = td && td.dataset && td.dataset.key, cv = k && CELLS[k]; return !!(cv && cv.oid); }).length;
+  var label = loadN ? "unschedule " + loadN + " load" + (loadN > 1 ? "s" : "") + (ops.length > loadN ? " and clear " + (ops.length - loadN) + " cell" + (ops.length - loadN > 1 ? "s" : "") : "")
+    : "clear " + ops.length + " cell" + (ops.length > 1 ? "s" : "");
   function execute() {
     Promise.all(ops.map(function (o) { return o.do(); })).then(function () {
-      histPush("clear " + ops.length + " cell" + (ops.length > 1 ? "s" : ""),
+      histPush(label,
         function () { return Promise.all(ops.map(function (o) { return o.undo(); })); },
         function () { return Promise.all(ops.map(function (o) { return o.do(); })); });
+      if (loadN) toast("Unscheduled " + loadN + " load" + (loadN > 1 ? "s" : "") + " (back in Staging). Undo with Cmd+Z.");
     }).catch(function (e) { toast(e.message, true); });
   }
   var cut = histCutoff();
@@ -2143,6 +2150,9 @@ document.addEventListener("pointerdown", function (e) {
     e.preventDefault();
     var lo = Math.min(BILL_LAST, a), hi = Math.max(BILL_LAST, a), st = rows[BILL_LAST].querySelector("[data-group]").checked;
     rows.forEach(function (r, i) { if (i >= lo && i <= hi) billSet(r, st); });
+    // The browser's own click would then flip the row you shift-clicked back (A..D ended up A..C): swallow it.
+    var eat = function (ev) { ev.stopPropagation(); ev.preventDefault(); document.removeEventListener("click", eat, true); };
+    document.addEventListener("click", eat, true); setTimeout(function () { document.removeEventListener("click", eat, true); }, 400);
     return;
   }
   if (e.target.closest("button,a,select,textarea,.bill-x,[data-open],input:not([data-group])")) return;   // those keep their own clicks

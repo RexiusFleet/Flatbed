@@ -428,7 +428,17 @@ th.carriercol{background:var(--panel-2)}
 .plc-row span:last-child{text-align:right;overflow-wrap:anywhere}
 .plc-btns{display:flex;gap:8px;padding:14px 16px;justify-content:flex-end;flex-wrap:wrap}
 .plc-btns .btn{min-height:44px;font-size:15px;padding:8px 16px}
-.plc-btns-del{padding-top:0;justify-content:flex-start}
+/* The place panel's everyday buttons: Edit full width on top, Map and Photos side by side under it (one fills the row
+   alone). Forms (Suggest Delete) get two equal halves. Suggest Delete itself is its own full-width section pinned to the
+   bottom of the panel, away from the everyday buttons. Same on phone and iPad: the panel is never wider than 440px. */
+.plc-body{display:flex;flex-direction:column}
+.plc-body>*{flex:none}
+.plc-btns-main .btn,.plc-btns-pair .btn{flex:1 1 calc(50% - 4px)}
+.plc-btns-main .btn.pri{flex-basis:100%;order:-1}
+.plc-del{margin-top:auto;padding:14px 16px calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--rule);display:flex;flex-direction:column;gap:6px;align-items:stretch}
+.plc-del .btn{min-height:44px;font-size:15px;width:100%}
+.plc-del p{margin:0;color:var(--ink-3);font-size:var(--fs-label);text-align:center}
+.plc-del .plc-tag{align-self:center}
 .plc-field{display:flex;flex-direction:column;gap:4px;margin-bottom:12px}
 .plc-field>span{font-size:var(--fs-label);font-weight:600;color:var(--ink-3)}
 .plc-field input,.plc-field select,.plc-field textarea{font:inherit;font-size:16px;padding:9px 10px;border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--paper);color:var(--ink)}

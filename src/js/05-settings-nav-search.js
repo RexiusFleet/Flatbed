@@ -691,6 +691,8 @@ function render() {
   else if (sd && sd.key) selQ = 'td[data-key="' + CSS.escape(sd.key) + '"]';
   var railEl = $("#rail"), railTop = railEl ? railEl.scrollTop : 0;
   var navEl = $("#sidenav-body"), navTop = navEl ? navEl.scrollTop : 0;
+  // Same view drawn again: the box or dropdown you were in gets the cursor back, with anything typed (same as the side window).
+  var keepFocus = keepScroll && typeof drawerFocusKey === "function" ? drawerFocusKey(document.activeElement, main) : null;
   LAST_VIEW_KEY = viewKey;
   if (!keepScroll) requestAnimationFrame(function () { [].forEach.call(main.querySelectorAll(".grid-wrap, .rpt-page"), function (el) { el.classList.add("page-in"); }); });
   main.innerHTML = ""; applyZoom();
@@ -764,6 +766,15 @@ function render() {
     SEL = again || null;
     if (again) { again.classList.add("sel"); if (typeof positionFillHandle === "function") positionFillHandle(); }
     renderFmtBar();
+  }
+  if (keepFocus) {
+    var fEl = main.querySelectorAll(keepFocus.sel)[keepFocus.i];
+    if (fEl) {
+      if (keepFocus.typed != null) fEl.value = keepFocus.typed;
+      fEl.focus({ preventScroll: true });
+      if (keepFocus.typed != null) Object.keys(keepFocus.ds).forEach(function (k) { fEl.dataset[k] = keepFocus.ds[k]; });
+      if (keepFocus.pos && keepFocus.pos[0] != null) { try { fEl.setSelectionRange(keepFocus.pos[0], keepFocus.pos[1]); } catch (x) {} }
+    }
   }
 }
 var LAST_VIEW_KEY = null, SCHED_KEEP = false, DRIVER_BOOTED = false;
@@ -862,13 +873,25 @@ function searchResults(qraw) {
     });
   }
   if (q.length < 2) return out.slice(0, 14);
+  /* Records (customers, brokers, places, drivers, trucks) are listed before orders, best match first (the name itself,
+     then names starting with it), so "rosboro" shows Rosboro the customer and its places, not just 14 of its orders.
+     Picking one opens that row, selected, instead of the top of the list. */
+  var recs = [], ords = [];
+  function rank(name) { var n = String(name || "").toLowerCase(); return n === q ? 0 : n.indexOf(q) === 0 ? 1 : 2; }
+  function goRow(sub, table, id) {
+    SEC = "database"; SUB = sub; SEL = null; render();
+    setTimeout(function () {
+      var td = document.querySelector('#main td[data-table="' + table + '"][data-id="' + id + '"]');
+      if (td) { selectCell(td); td.scrollIntoView({ block: "center", inline: "nearest" }); }
+    }, 60);
+  }
   function has() { for (var i = 0; i < arguments.length; i++) {
     var v = arguments[i]; if (v != null && String(v).toLowerCase().indexOf(q) >= 0) return true; } return false; }
   DB.orders.forEach(function (o) {
     var cust = o.customer_party_id && party(o.customer_party_id), brok = o.broker_party_id && party(o.broker_party_id);
     if (has(o.rexius_order_no, o.broker_load_no, o.transfer_no, o.po_number, o.delivery_number, o.notes,
             cust && cust.name, brok && brok.name)) {
-      out.push({ type: o.is_transfer ? "Internal Freight" : o.kind === "internal" ? "Internal" : "Order",
+      ords.push({ type: o.is_transfer ? "Internal Freight" : o.kind === "internal" ? "Internal" : "Order",
         label: (o.rexius_order_no || o.broker_load_no || o.transfer_no || "no #") + " · " + buildChip(o).title,
         sub: [o.po_number && "PO " + o.po_number, o.broker_load_no && "load " + o.broker_load_no,
               o.delivery_number && "del " + o.delivery_number].filter(Boolean).join(" · "),
@@ -880,34 +903,38 @@ function searchResults(qraw) {
     var isBroker = p.is_broker && !p.broker_archived_at;
     if (!isCust && !isBroker && !p.is_carrier) return;
     if (has(p.name, p.ap_email, p.manager_name, p.rexius_customer_no, p.notes)) {
-      out.push({ type: isCust ? "Customer" : isBroker ? "Broker" : "Carrier", label: p.name,
+      recs.push({ type: isCust ? "Customer" : isBroker ? "Broker" : "Carrier", label: p.name, r: rank(p.name),
         sub: p.rexius_customer_no ? "Rexius #" + p.rexius_customer_no : (p.ap_email || p.manager_name || ""),
-        run: function () { SEC = "database"; SUB = isCust ? "bagger" : "brokers"; SEL = null; render(); } });
+        run: function () { goRow(isCust ? "bagger" : "brokers", "parties", p.id); } });
     }
   });
   DB.locations.forEach(function (l) {
     var owner = l.party_id ? party(l.party_id) : null;
     if (owner && owner.is_customer && owner.customer_archived_at) return;
     if (has(l.name, l.city, l.address)) {
-      out.push({ type: "Location", label: l.name, sub: [l.city, l.state].filter(Boolean).join(", "),
-        run: function () { SEC = "database"; SUB = l.party_id ? "bagger" : "pickdrop"; SEL = null; render(); } });
+      recs.push({ type: "Location", label: l.name, r: rank(l.name), sub: [l.city, l.state].filter(Boolean).join(", "),
+        run: function () { goRow(l.party_id ? "bagger" : "pickdrop", "locations", l.id); } });
     }
   });
   DB.drivers.forEach(function (d) {
-    if (has(d.full_name)) out.push({ type: "Driver", label: d.full_name, sub: "",
-      run: function () { SEC = "database"; SUB = "fleet"; SEL = null; render(); } });
+    if (has(d.full_name)) recs.push({ type: "Driver", label: d.full_name, sub: "", r: rank(d.full_name),
+      run: function () { goRow("fleet", "drivers", d.id); } });
   });
   DB.trucks.forEach(function (t) {
-    if (has(t.number)) out.push({ type: "Truck", label: "Truck " + t.number, sub: t.eq || "",
-      run: function () { SEC = "database"; SUB = "fleet"; SEL = null; render(); } });
+    if (has(t.number, "truck " + t.number)) recs.push({ type: "Truck", label: "Truck " + t.number, sub: t.eq || "", r: rank(t.number) && rank("truck " + t.number),
+      run: function () { goRow("fleet", "trucks", t.id); } });
   });
-  return out.slice(0, 14);
+  recs.sort(function (a, b) { return a.r - b.r; });
+  var room = 14 - out.length, recN = Math.min(recs.length, Math.max(6, room - ords.length));
+  out = out.concat(recs.slice(0, recN), ords).slice(0, 14);
+  if (!out.length) out.push({ type: "", label: "No matches", sub: "", none: true, run: function () {} });
+  return out;
 }
 function paintSearch() {
   var panel = $("#gsearch-results");
   if (!GS_RESULTS.length) { panel.style.display = "none"; panel.innerHTML = ""; return; }
   panel.innerHTML = GS_RESULTS.map(function (r, i) {
-    return '<div class="gs-opt' + (i === GS_SEL ? " on" : "") + '" data-gsi="' + i + '">' +
+    return '<div class="gs-opt' + (r.none ? " none" : i === GS_SEL ? " on" : "") + '" data-gsi="' + i + '">' +
       '<span class="gs-ty">' + esc(r.type) + "</span>" +
       '<span class="gs-lb">' + esc(r.label) + "</span>" +
       (r.sub ? '<span class="gs-sb">' + esc(r.sub) + "</span>" : "") + "</div>";

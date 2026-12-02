@@ -179,7 +179,7 @@ document.addEventListener("click", function (e) {
   /* Modal backdrop click closes it. #modal now sits above #scrim (D46 z-index
      bug: the scrim covered the card and ate every click), so clicking the dim
      area around the card lands on #modal itself, not the scrim. */
-  if (e.target.id === "modal") { if (pressedOn(e.target)) closeModal(); return; }
+  if (e.target.id === "modal") { if (pressedOn(e.target) && modalDismissOk()) closeModal(); return; }
   /* A chip click opens the drawer, from anywhere it appears — Scheduler,
      Current Week, Driver Tabs, or the staging rail (D137 follow-up: every
      view onto a load is now click-to-edit-consistent, not just the two
@@ -255,7 +255,7 @@ document.addEventListener("click", function (e) {
     "#navtoggle,[data-navto],[data-navsec],[data-navcycle],[data-bill-done],[data-bill-dl],[data-reopen-bill]," +
     "#bill-dl-sel,#bill-done-sel,#bill-combine-sel");
   if (!t) return;
-  if (t.id === "scrim") { if (pressedOn(t)) { closeDrawer(); closeModal(); } return; }
+  if (t.id === "scrim") { if (pressedOn(t) && (!$("#modal.on") || modalDismissOk())) { closeDrawer(); closeModal(); } return; }
   if (t.id === "nav-scrim") { if (pressedOn(t)) closeMobileNav(); return; }
   if (t.dataset.routeEdit) { openOrder(t.dataset.routeEdit); return; }   // the route is edited in the side window
   if (t.id === "dw-close") { closeDrawer(); return; }
@@ -603,7 +603,7 @@ document.addEventListener("click", function (e) {
     }).catch(function (err) { toast(err.message, true); });
     return;
   }
-  if (t.id === "modal-cancel") { closeModal(); return; }
+  if (t.id === "modal-cancel") { if (modalDismissOk()) closeModal(); return; }
   if (t.id === "modal-save") {
     var cd = { kind: t.dataset.custkind };
     [].forEach.call(document.querySelectorAll("#modal [data-cf]"), function (f) {
@@ -629,6 +629,7 @@ document.addEventListener("click", function (e) {
       ld[f.dataset.cf] = f.type === "checkbox" ? f.checked : f.value;
     });
     if (!ld.name || !ld.name.trim()) { toast("Company Name is required", true); return; }
+    if (ld.state && /^\s*[a-z]{2}\s*$/i.test(ld.state)) ld.state = ld.state.trim().toUpperCase();   // "or" -> "OR"
     var locTarget = MODAL_LOC_TARGET, stopTarget = null, newLocId = null; MODAL_LOC_TARGET = null;
     // A drawer stop box ("stop:…") finishes through the route save instead.
     if (locTarget && /^stop:/.test(locTarget.field)) { stopTarget = locTarget; locTarget = null; }
@@ -1264,6 +1265,7 @@ document.addEventListener("blur", function (e) {
   // always — the real ISO lives in data-last-iso.
   var isSmart = i.dataset.smartdate !== undefined;
   var next = isSmart ? (i.dataset.lastIso || "") : i.value;
+  if (!isSmart && !next.trim()) next = "";        // only spaces: saved as empty, not " "
   var prev = isSmart ? (i.dataset.undoPrevIso || "") : (i.dataset.undoPrev == null ? "" : i.dataset.undoPrev);
   var field = i.dataset.of;
   var saveOid = DRAWER_OID, v = {}; v.id = saveOid; v[field] = next;
@@ -1284,6 +1286,10 @@ document.addEventListener("blur", function (e) {
   var saveOid = DRAWER_OID, v = { order_id: saveOid }; v[i.dataset.fr] = i.value;
   var prev = i.dataset.undoPrev == null ? "" : i.dataset.undoPrev, next = i.value, field = i.dataset.fr;
   if (String(prev) === String(next)) return;
+  // Miles and Transfer $ can't go below zero: say so plainly (the database used to answer with a raw error).
+  if (/^\s*-/.test(next) && Number(String(next).replace(/[^0-9.-]/g, "")) < 0) {
+    toast((field === "freight_amount" ? "Transfer $" : "Miles") + " can't be negative.", true); i.value = prev; return;
+  }
   queueDrawerSave(function () { return api("freight", v); }).then(reload).then(function () {
     refreshOrderDrawerAfterSave(saveOid);
     histPush("edit " + (field === "freight_amount" ? "transfer cost" : field),
@@ -1636,3 +1642,34 @@ document.addEventListener("click", function (e) {
     $("#gsearch-results").style.display = "none";
   if (!(e.target.closest && e.target.closest("#profile-menu,#profile-btn"))) closeProfileMenu();
 });
+/* Phone numbers and Rexius order numbers type themselves into shape: dashes are added as you type (541-555-1234,
+   07-1226-0004), and the iPad / phone shows the number keypad. Anything with letters ("ext 12", "Main 541...") or more
+   digits than a normal number is left exactly as typed, and deleting or editing mid-number never fights you. */
+function numFieldKind(el) {
+  if (!el || !/^(INPUT|TEXTAREA)$/.test(el.tagName)) return null;
+  if (el.type && !/^(text|tel|search)$/.test(el.type) && el.tagName === "INPUT") return null;
+  var td = el.classList.contains("cell-input") ? el.closest("td[data-field]") : null;
+  var f = el.dataset.cf || el.dataset.field || el.dataset.of || (td && td.dataset.field) || "";
+  if (el.hasAttribute("data-empphone") || /phone/i.test(f)) return "phone";
+  if (f === "rexius_order_no" || el.id === "no-bag-num") return "order";
+  return null;
+}
+function numFieldShape(kind, v) {
+  if (/[a-z]/i.test(v)) return null;
+  var d = v.replace(/\D/g, "");
+  if (!d || d.length > 10) return null;
+  var a = kind === "phone" ? 3 : 2, b = kind === "phone" ? 6 : 6;
+  return d.slice(0, a) + (d.length > a ? "-" + d.slice(a, b) : "") + (d.length > b ? "-" + d.slice(b) : "");
+}
+document.addEventListener("focusin", function (e) {
+  var k = numFieldKind(e.target); if (!k) return;
+  if (!e.target.hasAttribute("inputmode")) e.target.setAttribute("inputmode", k === "phone" ? "tel" : "numeric");
+}, true);
+document.addEventListener("input", function (e) {
+  var el = e.target, k = numFieldKind(el); if (!k) return;
+  if (e.inputType && !/^insert/.test(e.inputType)) return;          // Backspace / Delete: leave it alone
+  if (e.data === "-" || e.data === " ") return;                       // you typed the dash yourself: keep it
+  if (el.selectionStart !== el.value.length) return;                  // typing in the middle: leave it alone
+  var shaped = numFieldShape(k, el.value);
+  if (shaped != null && shaped !== el.value) { el.value = shaped; try { el.setSelectionRange(shaped.length, shaped.length); } catch (x) {} }
+}, true);

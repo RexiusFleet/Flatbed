@@ -146,17 +146,19 @@ function drawPanel() {
     (onTab() ? "" : '<button class="btn" type="button" data-plc="list">See In Pick/Drop List</button>') + "</div>";
   if (!l) { el.innerHTML = top + '<div class="plc-sec">' + (P.loading ? "Loading…" : "This location is not on the list.") + "</div>"; return; }
   if (P.edit) { el.innerHTML = top + editHtml(l); return; }      // l is the driver's view: they edit what they see
-  if (P.del) { el.innerHTML = top + delHtml(l); return; }
   var n = (l.files || []).length;
   el.innerHTML = top + '<div class="plc-body"><div class="plc-hd"><h3>' + esc(l.name) + "</h3><p>" + esc([l.address, [l.city, l.state].filter(Boolean).join(" ")].filter(Boolean).join(", ")) + "</p></div>" +
     '<div class="plc-sec">' + row("Phone", l.phone, l.pend && l.pend.phone) + row("Dock Hours", l.dock_hours, l.pend && l.pend.dock_hours) +
     row("Appointment", l.appointment, l.pend && l.pend.appointment) + row("Notes", l.notes, l.pend && l.pend.notes) +
     (l.pend && l.pend.files ? row("Photos", l.pend.files + " added", true) : "") + "</div>" +
-    '<div class="plc-btns">' + (mapUrl(l) ? '<button class="btn" type="button" data-plc="map">' + (l.store ? "Store Map" : "Map") + "</button>" : "") +
+    '<div class="plc-btns plc-btns-main">' + (mapUrl(l) ? '<button class="btn" type="button" data-plc="map">' + (l.store ? "Store Map" : "Map") + "</button>" : "") +
     '<button class="btn" type="button" data-plc="files"' + (n ? "" : " disabled") + ">Photos &amp; Docs" + (n ? " (" + n + ")" : "") + "</button>" +
     '<button class="btn pri" type="button" data-plc="edit">Edit Info Or Add Photos</button></div>' +
-    '<div class="plc-btns plc-btns-del">' + (l.pend && l.pend.del ? '<span class="plc-tag wait">Delete Suggested</span>'
-      : '<button class="btn bad" type="button" data-plc="del">Suggest Delete</button>') + "</div></div>";
+    // Suggest Delete sits on its own at the bottom of the panel, full width, apart from the everyday buttons.
+    // One tap sends it: no reason, no second screen (Nate). Nothing is deleted until the office says so.
+    '<div class="plc-del">' + (l.pend && l.pend.del ? '<span class="plc-tag wait">Delete Sent To Office</span>'
+      : '<button class="btn bad" type="button" data-plc="del"' + (P.del ? " disabled" : "") + ">" + (P.del ? "Sending…" : "Delete") + "</button>" +
+        "<p>Closed, moved or a duplicate? This goes to the office; nothing is deleted until they OK it.</p>") + "</div></div>";
 }
 
 /* ── Map: the location's picture link (Pick/Drop List -> Map, the same link as Bagger Customers -> Store Map) ──
@@ -180,25 +182,17 @@ function openMap(l) {
   document.body.style.overflow = "hidden";
 }
 
-/* ── Suggest Delete: nothing is deleted; the office gets it under "Needs your OK" and decides ── */
-function delHtml(l) {
-  var d = P.del;
-  return '<div class="plc-body"><div class="plc-hd"><h3>Suggest Deleting ' + esc(l.name) + "</h3><p>It stays on the list. The office gets your suggestion and decides.</p></div>" +
-    '<div class="plc-sec"><label class="plc-field"><span>Why (optional)</span><textarea data-pdr rows="3" placeholder="Closed, moved, a duplicate…">' + esc(d.reason) + "</textarea></label></div>" +
-    '<div class="plc-btns"><button class="btn" type="button" data-plc="delcancel">Cancel</button><button class="btn pri" type="button" data-plc="delsend"' + (d.busy ? " disabled" : "") + ">" +
-    (d.busy ? "Sending…" : "Send Suggestion") + "</button></div></div>";
-}
+/* ── Delete: one tap sends "this site should be deleted" to the office (Needs your OK). Nothing is deleted here. ── */
 function sendDel() {
   var l0 = byId(P.open), d = P.del; if (!l0 || !d || d.busy) return;
-  var ta = document.querySelector("#plc-panel [data-pdr]"); if (ta) d.reason = ta.value;
   d.busy = true; drawPanel();
-  C.rpc("app_location_change", { p_emp: emp(), p_location_id: l0.id, p_changes: { delete: true, reason: d.reason.trim() }, p_files: [], p_client_id: d.id }).then(function () {
+  C.rpc("app_location_change", { p_emp: emp(), p_location_id: l0.id, p_changes: { delete: true }, p_files: [], p_client_id: d.id }).then(function () {
     var m = l0.mine_pending && MY[l0.id] ? MY[l0.id] : {};
     m.del = true; MY[l0.id] = m; saveMine();
     P.del = null; l0.mine_pending = true; drawPanel(); refreshRows();
     C.toast("Sent to the office.");
   }, function (err) {
-    d.busy = false; drawPanel();
+    P.del = null; drawPanel();
     C.toast((err && err.network) || /fetch|network|load failed/i.test((err && err.message) || "") ? "No signal. Send it again when you have signal." : "Couldn't send: " + ((err && err.message) || "try again") + ".", true);
   });
 }
@@ -222,7 +216,7 @@ function editHtml(l) {
     '<label class="plc-field"><span>Add a note</span><textarea data-pe="note" rows="3" placeholder="Something the next driver should know">' + esc(e.note) + "</textarea></label></div>" +
     '<div class="plc-sec"><span class="lbl">Add photos or documents</span>' + picksHtml(e.files) +
     '<label class="plc-add">+ Take Photo Or Choose File<input type="file" accept="image/*,application/pdf" multiple data-pfile="edit" hidden></label></div>' +
-    '<div class="plc-btns"><button class="btn" type="button" data-plc="cancel">Cancel</button><button class="btn pri" type="button" data-plc="send"' + (e.busy ? " disabled" : "") + ">" + (e.busy ? "Saving…" : "Save") + "</button></div></div>";
+    '<div class="plc-btns plc-btns-pair"><button class="btn" type="button" data-plc="cancel">Cancel</button><button class="btn pri" type="button" data-plc="send"' + (e.busy ? " disabled" : "") + ">" + (e.busy ? "Saving…" : "Save") + "</button></div></div>";
 }
 function picksHtml(files) {
   return files.length ? '<div class="plc-thumbs">' + files.map(function (f, i) {
@@ -496,9 +490,7 @@ document.addEventListener("click", function (e) {
     else if (k === "map" && l) openMap(view(l));
     else if (k === "edit" && l) { var lv = view(l); P.edit = { id: clientId(), phone: lv.phone || "", dock_hours: lv.dock_hours || "", appointment: lv.appointment || "", note: "", files: [] }; drawPanel(); }
     else if (k === "cancel") { dropPicks(); P.edit = null; drawPanel(); }
-    else if (k === "del" && l) { P.del = { id: clientId(), reason: "", busy: false }; drawPanel(); }
-    else if (k === "delcancel") { P.del = null; drawPanel(); }
-    else if (k === "delsend") sendDel();
+    else if (k === "del" && l && !P.del) { P.del = { id: clientId(), busy: false }; sendDel(); }
     else if (k === "send") sendEdit();
     return;
   }
