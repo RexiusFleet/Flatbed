@@ -899,12 +899,11 @@ function dvPhone(o, locId) { var ph = locId ? stopPhone(o, locId) : ""; return p
 function dvChip(o, v, truck, day) {
   if (!o) return { html: v && v.text ? esc(v.text) : "", color: v && v.fmt && v.fmt.fill || (v && v.cat) || null };
   if (o.is_transfer) {
-    var dept = departmentById(o.transfer_department_id);
     // the Pickup and Drop (when either is set) print the same way as on an external load
     var pd = o.pickup_location_id || o.delivery_location_id ? "\n\n<b>PICK:</b> " + esc(dvPlace(locById(o.pickup_location_id))) + dvPhone(o, o.pickup_location_id) +
       "\n\n<b>DROP:</b> " + esc(dvPlace(locById(o.delivery_location_id))) + dvPhone(o, o.delivery_location_id) : "";
     return { html: esc([o.notes, o.driver_note].filter(Boolean).join("\n") || "(no load info)") + pd,
-             color: dept && isHex(dept.color) ? dept.color : null };
+             color: transferChipColor(o) || null };
   }
   if (isExt(o)) {
     var tag = function (t) { return t ? ' <span class="appt">APPT ' + esc(t) + "</span>" : ""; };

@@ -320,6 +320,7 @@ function scopeFor(route, d) {
   if (s) return s;
   if (/^order\/(update|cancel|delete)$/.test(route)) return ["orders", orderSub(d.id)];
   if (route === "order/copy" || route === "freight") return ["orders", orderSub(d.order_id)];
+  if (route === "row/custom" && d.table === "orders") return ["orders", orderSub(d.id)];
   if (/^(row|row\/custom|grid\/cell-fmt)$/.test(route)) return ["database", tableSub(d.table, d.id)];
   if (/^(grid\/row|grid\/row\/delete|database\/archive|grid\/row\/reorder)$/.test(route)) return ["database", gridSub(d.grid || "")];
   if (route === "record") return ["database", "custom:" + d.entity_id];
@@ -558,6 +559,13 @@ var EXTRA_COLS = [
   { always: true, q: "orders?select=id,autofill&autofill=not.is.null",
     apply: function (orders, rows) { var byId = {}; rows.forEach(function (r) { byId[r.id] = r.autofill; });
       orders.forEach(function (o) { o.autofill = byId[o.id] || null; }); } },
+  // An Internal Freight load's own color (custom.color; the rest of custom isn't loaded): read on every load, like Staging
+  { always: true, q: "orders?select=id,custom->>color&is_transfer=eq.true&custom->>color=like.%23*",     // "#…" only: the 2026 sheet import kept its cell colors there as FFRRGGBB
+    apply: function (orders, rows) { var byId = {}; rows.forEach(function (r) { byId[r.id] = r.color; });
+      orders.forEach(function (o) {
+        if (byId[o.id]) o.custom = Object.assign({}, o.custom || {}, { color: byId[o.id] });
+        else if (o.custom && o.custom.color) { o.custom = Object.assign({}, o.custom); delete o.custom.color; }
+      }); } },
   { has: function (o) { return "miles_confirmed_at" in o; },
     q: "orders?select=id,miles_confirmed_at&miles_confirmed_at=not.is.null",
     apply: function (orders, rows) { var byId = {}; rows.forEach(function (r) { byId[r.id] = r.miles_confirmed_at; });
@@ -730,7 +738,13 @@ var ROUTES = {
     var capture = function (fn, args) {
       return rpc(fn, args).then(function (r) {
         if (fn === "driver_week_dates") dates = r;
-        if (fn === "driver_week_data") raw = r;
+        if (fn === "driver_week_data") {
+          raw = r;
+          // An Internal Freight load with its own color (custom.color, set in the dashboard) shows that color, not its department's.
+          var own = {};
+          (dbNow().orders || []).forEach(function (o) { var c = o.is_transfer && o.custom && o.custom.color; if (c && /^#[0-9a-f]{6}$/i.test(c)) own[o.id] = c; });
+          ((r && r.orders) || []).forEach(function (o) { if (own[o.id]) o.transfer_department_color = own[o.id]; });
+        }
         return r;
       });
     };

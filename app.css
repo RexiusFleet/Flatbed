@@ -2220,3 +2220,6 @@ body.rdx-dragging,body.rdx-dragging *{cursor:grabbing!important;user-select:none
 .route-tbl td.rt-phone .cell-i{font-variant-numeric:tabular-nums}
 /* Internal Freight side window: the IF number as the first line of Transfer details. */
 .dw-if-no{font-size:var(--fs-body-lg);padding:4px 0}
+/* Internal Freight side window: the load's color swatch (its own, or its department's). */
+.xfer-color .xfer-swatch{width:auto;min-width:160px;height:30px;min-height:30px;border:1px solid var(--rule-2);border-radius:var(--r-sm);padding:0 12px;
+  font-family:inherit;font-size:var(--fs-body-sm);font-weight:600;background:var(--panel);color:var(--ink)}

@@ -568,6 +568,12 @@ function openTransferOrder(o) {
       return '<option value="' + dpt.id + '"' + (dpt.id === o.transfer_department_id ? " selected" : "") + ">" +
         esc(dpt.name) + "</option>";
     }).join("") + "</select>" +
+    // The chip color: the department's unless this load has its own.
+    '<label>Color</label><div class="xfer-color">' + (function () {
+      var own = transferOwnColor(o), c = transferChipColor(o);
+      return '<button class="colorchip xfer-swatch" type="button" data-xfercolor="' + o.id + '" title="Pick a color for this load" style="' +
+        (c ? "background:" + c + ";color:" + textOn(c) : "") + '">' + (own ? "This Load’s Color" : c ? "Department Color" : "No Color") + "</button>";
+    })() + "</div>" +
     fld("notes", "Load info", o.notes, "e.g. Bag Plant to Umatilla Yard # 23") +
     fld("order_date", "Date", o.order_date && String(o.order_date).slice(0, 10), "", "date") +
     fld("delivery_date", "Delivered", o.delivery_date && String(o.delivery_date).slice(0, 10), "", "date") +

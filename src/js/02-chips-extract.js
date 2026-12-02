@@ -111,13 +111,46 @@ function designationColor(o) {
   var cid = loc && loc.category_id;
   return designationRuleColor(cid);
 }
-/* Internal Freight chip color (D127 follow-up #2) — per-department, same
-   shape as Fleet's driver color field (departments.color, edited via the
-   color chip in Database → Internal Freight, same Sheets-style picker).
-   A department with no color set yet shows no fill. */
+/* Internal Freight chip color: the load's own color when one is picked (Color in its side window, or Color Selected on the
+   Internal Freight page; saved on the order as custom.color), otherwise its department's color (departments.color, set in
+   Database → Internal Freight). Neither set: no fill. Drivers get the same color (Publish sends it). */
+function transferOwnColor(o) { var c = o && o.custom && o.custom.color; return isHex(c) ? c : ""; }
 function transferChipColor(o) {
+  var own = transferOwnColor(o); if (own) return own;
   var dept = o && o.transfer_department_id ? departmentById(o.transfer_department_id) : null;
   return (dept && isHex(dept.color)) ? dept.color : "";
+}
+// The side window's Color swatch, redrawn in place (a department picked: its color shows at once).
+function refreshXferSwatch(o) {
+  var sw = document.querySelector('#drawer [data-xfercolor="' + (o && o.id) + '"]'); if (!sw) return;
+  var own = transferOwnColor(o), c = transferChipColor(o);
+  sw.style.background = c || ""; sw.style.color = c ? textOn(c) : "";
+  sw.textContent = own ? "This Load’s Color" : c ? "Department Color" : "No Color";
+}
+// Set (hex) or clear ("" = back to the department color) the color of these Internal Freight loads, with Undo.
+function setTransferColors(ids, hex, quiet) {
+  ids = ids.filter(function (id) { var o = order(id); return o && o.is_transfer; });
+  if (!ids.length) return Promise.resolve();
+  var before = {}; ids.forEach(function (id) { before[id] = transferOwnColor(order(id)); });
+  function apply(map) {
+    return ids.reduce(function (p, id) {
+      return p.then(function () {
+        var v = map[id] || null;
+        return api("row/custom", { table: "orders", id: id, key: "color", value: v }).then(function (row) {
+          var o = order(id); if (!o) return;
+          o.custom = (row && row.custom) || Object.assign({}, o.custom || {});
+          if (!v) delete o.custom.color;
+        });
+      });
+    }, Promise.resolve()).then(function () {
+      render(); if (DRAWER_OID && ids.indexOf(DRAWER_OID) >= 0) openOrder(DRAWER_OID); else refreshDrawerChipPreview();
+    });
+  }
+  var after = {}; ids.forEach(function (id) { after[id] = hex || ""; });
+  return apply(after).then(function () {
+    histPush(ids.length > 1 ? "color " + ids.length + " loads" : "load color", function () { return apply(before); }, function () { return apply(after); });
+    if (!quiet) toast(hex ? (ids.length > 1 ? ids.length + " loads colored" : "Load colored") : (ids.length > 1 ? ids.length + " loads back to their department color" : "Back to the department color"));
+  }).catch(function (err) { toast(err.message, true); });
 }
 function driver(id) { for (var i = 0; i < DB.drivers.length; i++) if (DB.drivers[i].id === id) return DB.drivers[i]; return null; }
 /* Names are kept in full; the app shows the first name. Two active drivers with the same first name get a last initial (Matt S.). */

@@ -782,6 +782,8 @@ function paintRowSel(grid, scope) {
   // Show Archived: its Delete Selected follows the picked rows too (it stayed greyed until the next refresh).
   var adel = document.querySelector('[data-delarchived="' + grid + '"]');
   if (adel) { adel.disabled = !count; adel.textContent = count ? "Delete Selected (" + count + ")" : "Delete Selected"; }
+  var ocol = document.querySelector('[data-ordercolorrows="' + grid + '"]');
+  if (ocol) { ocol.disabled = !count; ocol.textContent = count ? "Color Selected (" + count + ")" : "Color Selected"; }
   var odel = document.querySelector('[data-orderdelrows="' + grid + '"]');
   if (odel) { odel.disabled = !count; odel.textContent = count ? "Delete Selected (" + count + ")" : "Delete Selected"; }
   var ocan = document.querySelector('[data-ordercancelrows="' + grid + '"]');
@@ -809,7 +811,8 @@ function trackerSelTd(grid, id, n) {
    confirmModal pattern; wiring is in 07-events.js. */
 function trackerBulkButtonsHtml(grid) {
   var n = (ROWSEL[grid] || []).length;
-  return '<button class="btn bad sm" data-ordercancelrows="' + grid + '"' + (n ? "" : " disabled") + ">" +
+  return (grid === "xfer" ? '<button class="btn sm" data-ordercolorrows="xfer"' + (n ? "" : " disabled") + ">" + (n ? "Color Selected (" + n + ")" : "Color Selected") + "</button>" : "") +
+    '<button class="btn bad sm" data-ordercancelrows="' + grid + '"' + (n ? "" : " disabled") + ">" +
       (n ? "Cancel Selected (" + n + ")" : "Cancel Selected") + "</button>" +
     '<button class="btn del sm" data-orderdelrows="' + grid + '"' + (n ? "" : " disabled") + ">" +
       (n ? "Delete Selected (" + n + ")" : "Delete Selected") + "</button>";

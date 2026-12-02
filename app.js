@@ -1112,13 +1112,46 @@ function designationColor(o) {
   var cid = loc && loc.category_id;
   return designationRuleColor(cid);
 }
-/* Internal Freight chip color (D127 follow-up #2) — per-department, same
-   shape as Fleet's driver color field (departments.color, edited via the
-   color chip in Database → Internal Freight, same Sheets-style picker).
-   A department with no color set yet shows no fill. */
+/* Internal Freight chip color: the load's own color when one is picked (Color in its side window, or Color Selected on the
+   Internal Freight page; saved on the order as custom.color), otherwise its department's color (departments.color, set in
+   Database → Internal Freight). Neither set: no fill. Drivers get the same color (Publish sends it). */
+function transferOwnColor(o) { var c = o && o.custom && o.custom.color; return isHex(c) ? c : ""; }
 function transferChipColor(o) {
+  var own = transferOwnColor(o); if (own) return own;
   var dept = o && o.transfer_department_id ? departmentById(o.transfer_department_id) : null;
   return (dept && isHex(dept.color)) ? dept.color : "";
+}
+// The side window's Color swatch, redrawn in place (a department picked: its color shows at once).
+function refreshXferSwatch(o) {
+  var sw = document.querySelector('#drawer [data-xfercolor="' + (o && o.id) + '"]'); if (!sw) return;
+  var own = transferOwnColor(o), c = transferChipColor(o);
+  sw.style.background = c || ""; sw.style.color = c ? textOn(c) : "";
+  sw.textContent = own ? "This Load’s Color" : c ? "Department Color" : "No Color";
+}
+// Set (hex) or clear ("" = back to the department color) the color of these Internal Freight loads, with Undo.
+function setTransferColors(ids, hex, quiet) {
+  ids = ids.filter(function (id) { var o = order(id); return o && o.is_transfer; });
+  if (!ids.length) return Promise.resolve();
+  var before = {}; ids.forEach(function (id) { before[id] = transferOwnColor(order(id)); });
+  function apply(map) {
+    return ids.reduce(function (p, id) {
+      return p.then(function () {
+        var v = map[id] || null;
+        return api("row/custom", { table: "orders", id: id, key: "color", value: v }).then(function (row) {
+          var o = order(id); if (!o) return;
+          o.custom = (row && row.custom) || Object.assign({}, o.custom || {});
+          if (!v) delete o.custom.color;
+        });
+      });
+    }, Promise.resolve()).then(function () {
+      render(); if (DRAWER_OID && ids.indexOf(DRAWER_OID) >= 0) openOrder(DRAWER_OID); else refreshDrawerChipPreview();
+    });
+  }
+  var after = {}; ids.forEach(function (id) { after[id] = hex || ""; });
+  return apply(after).then(function () {
+    histPush(ids.length > 1 ? "color " + ids.length + " loads" : "load color", function () { return apply(before); }, function () { return apply(after); });
+    if (!quiet) toast(hex ? (ids.length > 1 ? ids.length + " loads colored" : "Load colored") : (ids.length > 1 ? ids.length + " loads back to their department color" : "Back to the department color"));
+  }).catch(function (err) { toast(err.message, true); });
 }
 function driver(id) { for (var i = 0; i < DB.drivers.length; i++) if (DB.drivers[i].id === id) return DB.drivers[i]; return null; }
 /* Names are kept in full; the app shows the first name. Two active drivers with the same first name get a last initial (Matt S.). */
@@ -2501,6 +2534,12 @@ function openTransferOrder(o) {
       return '<option value="' + dpt.id + '"' + (dpt.id === o.transfer_department_id ? " selected" : "") + ">" +
         esc(dpt.name) + "</option>";
     }).join("") + "</select>" +
+    // The chip color: the department's unless this load has its own.
+    '<label>Color</label><div class="xfer-color">' + (function () {
+      var own = transferOwnColor(o), c = transferChipColor(o);
+      return '<button class="colorchip xfer-swatch" type="button" data-xfercolor="' + o.id + '" title="Pick a color for this load" style="' +
+        (c ? "background:" + c + ";color:" + textOn(c) : "") + '">' + (own ? "This Load’s Color" : c ? "Department Color" : "No Color") + "</button>";
+    })() + "</div>" +
     fld("notes", "Load info", o.notes, "e.g. Bag Plant to Umatilla Yard # 23") +
     fld("order_date", "Date", o.order_date && String(o.order_date).slice(0, 10), "", "date") +
     fld("delivery_date", "Delivered", o.delivery_date && String(o.delivery_date).slice(0, 10), "", "date") +
@@ -3856,12 +3895,11 @@ function dvPhone(o, locId) { var ph = locId ? stopPhone(o, locId) : ""; return p
 function dvChip(o, v, truck, day) {
   if (!o) return { html: v && v.text ? esc(v.text) : "", color: v && v.fmt && v.fmt.fill || (v && v.cat) || null };
   if (o.is_transfer) {
-    var dept = departmentById(o.transfer_department_id);
     // the Pickup and Drop (when either is set) print the same way as on an external load
     var pd = o.pickup_location_id || o.delivery_location_id ? "\n\n<b>PICK:</b> " + esc(dvPlace(locById(o.pickup_location_id))) + dvPhone(o, o.pickup_location_id) +
       "\n\n<b>DROP:</b> " + esc(dvPlace(locById(o.delivery_location_id))) + dvPhone(o, o.delivery_location_id) : "";
     return { html: esc([o.notes, o.driver_note].filter(Boolean).join("\n") || "(no load info)") + pd,
-             color: dept && isHex(dept.color) ? dept.color : null };
+             color: transferChipColor(o) || null };
   }
   if (isExt(o)) {
     var tag = function (t) { return t ? ' <span class="appt">APPT ' + esc(t) + "</span>" : ""; };
@@ -8138,6 +8176,8 @@ function paintRowSel(grid, scope) {
   // Show Archived: its Delete Selected follows the picked rows too (it stayed greyed until the next refresh).
   var adel = document.querySelector('[data-delarchived="' + grid + '"]');
   if (adel) { adel.disabled = !count; adel.textContent = count ? "Delete Selected (" + count + ")" : "Delete Selected"; }
+  var ocol = document.querySelector('[data-ordercolorrows="' + grid + '"]');
+  if (ocol) { ocol.disabled = !count; ocol.textContent = count ? "Color Selected (" + count + ")" : "Color Selected"; }
   var odel = document.querySelector('[data-orderdelrows="' + grid + '"]');
   if (odel) { odel.disabled = !count; odel.textContent = count ? "Delete Selected (" + count + ")" : "Delete Selected"; }
   var ocan = document.querySelector('[data-ordercancelrows="' + grid + '"]');
@@ -8165,7 +8205,8 @@ function trackerSelTd(grid, id, n) {
    confirmModal pattern; wiring is in 07-events.js. */
 function trackerBulkButtonsHtml(grid) {
   var n = (ROWSEL[grid] || []).length;
-  return '<button class="btn bad sm" data-ordercancelrows="' + grid + '"' + (n ? "" : " disabled") + ">" +
+  return (grid === "xfer" ? '<button class="btn sm" data-ordercolorrows="xfer"' + (n ? "" : " disabled") + ">" + (n ? "Color Selected (" + n + ")" : "Color Selected") + "</button>" : "") +
+    '<button class="btn bad sm" data-ordercancelrows="' + grid + '"' + (n ? "" : " disabled") + ">" +
       (n ? "Cancel Selected (" + n + ")" : "Cancel Selected") + "</button>" +
     '<button class="btn del sm" data-orderdelrows="' + grid + '"' + (n ? "" : " disabled") + ">" +
       (n ? "Delete Selected (" + n + ")" : "Delete Selected") + "</button>";
@@ -10889,7 +10930,7 @@ document.addEventListener("change", function (e) {
       var tDept = departmentById(e.target.value);
       tO.transfer_department_id = e.target.value || null;
       tO.transfer_department_name = tDept ? tDept.name : null;
-      refreshDrawerChipPreview(); refreshDrawerTitle(e.target.dataset.transferdept);
+      refreshDrawerChipPreview(); refreshDrawerTitle(e.target.dataset.transferdept); refreshXferSwatch(tO);
     }
   }
   if (e.target.dataset && e.target.dataset.group) {
@@ -11445,6 +11486,16 @@ document.addEventListener("change", function (e) {
   var body = { id: oid }; body[field] = null;
   api("order/update", body).then(function (row) { patchOrderLocal(oid, row); }).then(reload).catch(function (err) { toast(err.message, true); });
 });
+/* Internal Freight colors: the swatch in a load's side window, and Color Selected on the Internal Freight page. The picker's
+   top choice ("Department Color") clears the load's own color. */
+document.addEventListener("click", function (e) {
+  var sw = e.target.closest && e.target.closest("[data-xfercolor],[data-ordercolorrows]"); if (!sw || sw.disabled) return;
+  e.preventDefault(); e.stopPropagation();
+  var ids = sw.dataset.xfercolor ? [sw.dataset.xfercolor] : (ROWSEL.xfer || []).slice();
+  if (!ids.length) return;
+  var r = sw.getBoundingClientRect(), first = order(ids[0]);
+  openSheetsPicker(r.left, r.bottom + 4, function (hex) { setTransferColors(ids, hex); }, (first && transferChipColor(first)) || "#ffffff", false, "Department Color");
+}, true);
 /* A redraw (after a save, a reload, the other dispatcher's change) puts the cursor back in the box you were in. That must not
    open its list again: right after picking a place the box still has the cursor, and the save's redraw used to pop the list
    back up as if you'd clicked in. Only you clicking or tabbing into the box opens it. */
@@ -12889,7 +12940,7 @@ var SHEETS_COLORS = [
   ["#5b0f00","#660000","#783f04","#7f6000","#274e13","#0c343d","#1c4587","#073763","#20124d","#4c1130"]
 ];
 /* Sheets color picker popover: standard grid + custom hex + "no fill". */
-function openSheetsPicker(x, y, onPick, initialColor, showOpacity) {
+function openSheetsPicker(x, y, onPick, initialColor, showOpacity, noneLabel) {
   closePalette();
   var base = colorBase(initialColor || "#ffffff"), opacity = colorOpacity(initialColor || "#ffffff");
   var el = document.createElement("div"); el.id = "palette"; el.className = "swpick";
@@ -12899,7 +12950,7 @@ function openSheetsPicker(x, y, onPick, initialColor, showOpacity) {
     }).join("") + "</div>";
   }).join("");
   el.innerHTML =
-    '<button class="sw-none" data-hex="">&#8856; No Fill</button>' +
+    '<button class="sw-none" data-hex="">&#8856; ' + esc(noneLabel || "No Fill") + "</button>" +
     '<div class="sw-grid">' + grid + "</div>" +
     '<div class="sw-custom"><input type="color" id="sw-hex" value="' + base + '">' +
     '<input type="text" id="sw-hex-text" class="hex-text" value="' + base + '" maxlength="7" placeholder="#rrggbb" spellcheck="false"><span>Custom</span>' +

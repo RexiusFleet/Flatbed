@@ -1018,7 +1018,7 @@ document.addEventListener("change", function (e) {
       var tDept = departmentById(e.target.value);
       tO.transfer_department_id = e.target.value || null;
       tO.transfer_department_name = tDept ? tDept.name : null;
-      refreshDrawerChipPreview(); refreshDrawerTitle(e.target.dataset.transferdept);
+      refreshDrawerChipPreview(); refreshDrawerTitle(e.target.dataset.transferdept); refreshXferSwatch(tO);
     }
   }
   if (e.target.dataset && e.target.dataset.group) {
@@ -1574,6 +1574,16 @@ document.addEventListener("change", function (e) {
   var body = { id: oid }; body[field] = null;
   api("order/update", body).then(function (row) { patchOrderLocal(oid, row); }).then(reload).catch(function (err) { toast(err.message, true); });
 });
+/* Internal Freight colors: the swatch in a load's side window, and Color Selected on the Internal Freight page. The picker's
+   top choice ("Department Color") clears the load's own color. */
+document.addEventListener("click", function (e) {
+  var sw = e.target.closest && e.target.closest("[data-xfercolor],[data-ordercolorrows]"); if (!sw || sw.disabled) return;
+  e.preventDefault(); e.stopPropagation();
+  var ids = sw.dataset.xfercolor ? [sw.dataset.xfercolor] : (ROWSEL.xfer || []).slice();
+  if (!ids.length) return;
+  var r = sw.getBoundingClientRect(), first = order(ids[0]);
+  openSheetsPicker(r.left, r.bottom + 4, function (hex) { setTransferColors(ids, hex); }, (first && transferChipColor(first)) || "#ffffff", false, "Department Color");
+}, true);
 /* A redraw (after a save, a reload, the other dispatcher's change) puts the cursor back in the box you were in. That must not
    open its list again: right after picking a place the box still has the cursor, and the save's redraw used to pop the list
    back up as if you'd clicked in. Only you clicking or tabbing into the box opens it. */
