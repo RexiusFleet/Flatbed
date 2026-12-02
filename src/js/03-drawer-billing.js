@@ -197,6 +197,7 @@ function openInternalOrder(o) {
   h += '<div><div class="fields">' +
     fld("driver_note", "Dispatch Note", o.driver_note, "Note to driver") +
     "</div></div>";
+  h += loadMapsHtml(o);           // the store's map on file, if any
 
   /* Freight to the bag plant (D38) — actual miles and the hand-entered
      internal charge, saved on the ORDER via /api/freight (D103) — editable as
@@ -300,7 +301,16 @@ function afMatchLocation(s) {
 }
 // -> { id, conf } for a parsed stop: an existing location, or a new one when the reader was sure of it; else null.
 function afResolveStop(s) {
+  if (s && s.location_id) return Promise.resolve({ id: s.location_id, conf: "ok" });       // picked from the Pick/Drop List in the review
   if (!s || !(s.name || s.address)) return Promise.resolve(null);
+  if (s.isNew) {
+    // "+ Add New Location" in the review: added the same way the Add Location form adds one (state in capitals)
+    var m0 = afMatchLocation(s); if (m0) return Promise.resolve({ id: m0.id, conf: "ok" });
+    if (!s.name || !s.city) return Promise.resolve(null);
+    var st = String(s.state || "").trim();
+    return api("location", { name: s.name.trim(), address: s.address || null, city: s.city.trim(), state: /^[a-z]{2}$/i.test(st) ? st.toUpperCase() : (st || null), postal_code: s.zip || null })
+      .then(function (loc) { return { id: loc.id, conf: "ok" }; });
+  }
   var m = afMatchLocation(s);
   if (m) return Promise.resolve({ id: m.id, conf: s.conf === "ok" || m.by === "address" ? "ok" : "check" });
   if (s.conf !== "ok" || !s.name || !s.city) return Promise.resolve(null);
@@ -624,6 +634,7 @@ function openOrder(oid) {
   var sug = rateConSuggest(oid);
   var routeLocked = !!(o.delivery_date || o.billed_date);
   h += '<div><div class="sec-h">Pickup / Drop</div>' + routeSectionHtml(o, sug, routeLocked) + "</div>";
+  h += loadMapsHtml(o);           // the pick and drop places' maps on file, if any
   h += pnSectionHtml(o);
 
   // What the driver sent in (notes, POD/BOL scans), right above Documents.

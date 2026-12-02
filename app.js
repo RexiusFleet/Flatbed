@@ -933,16 +933,9 @@ function runShortcut(id) {
     case "reports": gotoSec("reports", "rep"); break;
     case "today": gotoSec("dispatch", "sched"); jumpTo(TODAY); break;
     case "settings": gotoSec("settings", "appearance"); break;
-    case "neworder":
-      api("order", { kind: "external" }).then(function (o) {
-        return reload().then(function () { openOrder(o.id); toast("New order — fill it in"); });
-      }).catch(function (err) { toast(err.message, true); });
-      break;
-    // Same one-click logic the Bag Orders/Internal Freight tracker toolbars
-    // use for their own "+ Add" buttons (addBagOrderNumber/addTransferOrder,
-    // 07-events.js) — callable from anywhere, not just while already on
-    // that tracker (D231).
-    case "bagorder": addBagOrderNumber(); break;
+    case "neworder": newExternalBlank(); break;            // the same New External Order window as the header's New Order
+    // The same start as each tracker's Add One Order button and the header's New Order (one process per order type).
+    case "bagorder": newBagPanel(); break;                 // the same New Bag Order panel as the header's New Order
     case "xferorder": addTransferOrder(); break;
   }
 }
@@ -2145,6 +2138,7 @@ function openInternalOrder(o) {
   h += '<div><div class="fields">' +
     fld("driver_note", "Dispatch Note", o.driver_note, "Note to driver") +
     "</div></div>";
+  h += loadMapsHtml(o);           // the store's map on file, if any
 
   /* Freight to the bag plant (D38) — actual miles and the hand-entered
      internal charge, saved on the ORDER via /api/freight (D103) — editable as
@@ -2248,7 +2242,16 @@ function afMatchLocation(s) {
 }
 // -> { id, conf } for a parsed stop: an existing location, or a new one when the reader was sure of it; else null.
 function afResolveStop(s) {
+  if (s && s.location_id) return Promise.resolve({ id: s.location_id, conf: "ok" });       // picked from the Pick/Drop List in the review
   if (!s || !(s.name || s.address)) return Promise.resolve(null);
+  if (s.isNew) {
+    // "+ Add New Location" in the review: added the same way the Add Location form adds one (state in capitals)
+    var m0 = afMatchLocation(s); if (m0) return Promise.resolve({ id: m0.id, conf: "ok" });
+    if (!s.name || !s.city) return Promise.resolve(null);
+    var st = String(s.state || "").trim();
+    return api("location", { name: s.name.trim(), address: s.address || null, city: s.city.trim(), state: /^[a-z]{2}$/i.test(st) ? st.toUpperCase() : (st || null), postal_code: s.zip || null })
+      .then(function (loc) { return { id: loc.id, conf: "ok" }; });
+  }
   var m = afMatchLocation(s);
   if (m) return Promise.resolve({ id: m.id, conf: s.conf === "ok" || m.by === "address" ? "ok" : "check" });
   if (s.conf !== "ok" || !s.name || !s.city) return Promise.resolve(null);
@@ -2572,6 +2575,7 @@ function openOrder(oid) {
   var sug = rateConSuggest(oid);
   var routeLocked = !!(o.delivery_date || o.billed_date);
   h += '<div><div class="sec-h">Pickup / Drop</div>' + routeSectionHtml(o, sug, routeLocked) + "</div>";
+  h += loadMapsHtml(o);           // the pick and drop places' maps on file, if any
   h += pnSectionHtml(o);
 
   // What the driver sent in (notes, POD/BOL scans), right above Documents.
@@ -3046,10 +3050,10 @@ function offLabelFor(key) {
 /* One cell marked off (a partial day off): fmt.off on that cell's own schedule note, set from the right-click menu.
    It gets the same stripes and OFF word as a whole day off, in that cell only, and publishes that way. */
 function cellIsOff(key) { var v = CELLS[key]; return !!(v && !v.oid && v.fmt && v.fmt.off); }
-function cellInner(key) {
+function cellInner(key, drv) {
   var v = CELLS[key];
   if (!v) return offLabelFor(key);
-  if (v.oid) { var o = order(v.oid); if (o) return chipHtml(o, true, 'data-from="' + key + '"', v.cat, v.fmt, pushColorFor(o, v), !!v.pushedAt); }
+  if (v.oid) { var o = order(v.oid); if (o) return drv ? drvCwChipHtml(o, key) : chipHtml(o, true, 'data-from="' + key + '"', v.cat, v.fmt, pushColorFor(o, v), !!v.pushedAt); }
   if (v.fmt && v.fmt.off) return '<div class="off-label">' + esc((v.text || "").trim() || "OFF") + "</div>";
   var fill = effFill(v), fm = v.fmt || {};
   var st = "";
@@ -3083,14 +3087,59 @@ function cellBorderCss(cv) {
 }
 /* One scheduler/Current-Week cell — used by the initial build AND Current Week so
    fills + borders render identically in both (D73). `off` is the truck-off note. */
-function schedCellHtml(key, off, firstRow, cls) {
+function schedCellHtml(key, off, firstRow, cls, drv) {
   var cellOff = cellIsOff(key);
   var cv = CELLS[key], fill = (cv && !cv.oid && !cellOff) ? effFill(cv) : "", bd = cellBorderCss(cv);
   var cn = [cls, off || cellOff ? "offday" : ""].filter(Boolean).join(" ");
   return '<td data-key="' + key + '"' +
     (cn ? ' class="' + cn + '"' : "") + (off ? ' title="' + esc(off) + '"' : "") +
     (fill ? ' style="background-color:' + fill + '"' : "") +   // not shorthand: keeps CSS background-clip (D73)
-    '><div class="cell"' + (bd ? ' style="' + bd + '"' : "") + ">" + cellInner(key) + "</div></td>";
+    '><div class="cell"' + (bd ? ' style="' + bd + '"' : "") + ">" + cellInner(key, drv) + "</div></td>";
+}
+/* Current Week shows each load exactly as the drivers' page draws it (driver/driver.js: dashChipHtml for an external load,
+   the published chip lines for a bag order or internal freight): no private notes, no load / order numbers on external
+   loads, no timing tags. Only what's inside the chip differs from the Scheduler: it's the same draggable chip (open it,
+   drag it, right-click it), and every edit goes to the same load, so it shows everywhere. */
+function drvCwChipHtml(o, key) {
+  var truck = truckById(String(key).split("|")[0]), dcolor = truck && truck.driver_color ? String(truck.driver_color).slice(0, 7) : "";
+  var cs = function (city, state) { return city ? city + (state ? ", " + state : "") : "?"; };
+  var wrap = function (cls, style, inner) {
+    return '<div class="chip' + cls + '" style="' + style + '" draggable="true" data-oid="' + o.id + '" data-from="' + key + '" title="' +
+      esc(buildChip(o).title) + '">' + inner + "</div>";
+  };
+  var note = o.driver_note && !(o.is_transfer && !o.notes) ? '<div class="dnote">&#9998; ' + esc(o.driver_note) + "</div>" : "";
+  if (isExt(o) && !o.is_transfer) {
+    var stops = o.route_mode === "custom" ? orderStops(o.id) : null, route;
+    if (stops && stops.length) {
+      var first = locById(stops[0].location_id) || {}, lastD = stops.slice().reverse().filter(function (x) { return x.stop_type === "delivery"; })[0] || stops[stops.length - 1];
+      var ld = locById(lastD.location_id) || {};
+      route = cs(first.city, first.state) + " → " + cs(ld.city, ld.state) + " · " + stops.length + " stops";
+    } else {
+      var pl = locById(o.pickup_location_id) || {}, dl = locById(o.delivery_location_id) || {};
+      route = cs(pl.city, pl.state) + " → " + cs(dl.city, dl.state);
+    }
+    var appt = apptHas(o.id), edge = dcolor || "var(--ext)";
+    return wrap(" xchip" + (dcolor ? " tinted" : "") + (appt ? " has-appt" : ""),
+      "--edge:" + edge + (dcolor ? ";background:color-mix(in srgb," + dcolor + " 17%,var(--panel))" : ""),
+      (appt ? '<span class="appt-ind">APPT</span>' : "") + '<div class="who">' + esc(o.broker_name || "(no customer)") + "</div>" +
+      '<div class="meta meta-2line meta-route"><span class="route-line">' + esc(route) + "</span></div>" + note);
+  }
+  // Bag orders and internal freight: the published chip's lines (customer / city and forklift / order and pallets, or the
+  // Load Info text), the forklift boxes, in the designation or department color, like the drivers' page.
+  var d = dvChip(o, null, truck, null), fill = isHex(d.color) ? d.color : "";
+  var lines = o.is_transfer ? ([o.notes, o.driver_note].filter(Boolean).join("\n") || "(no load info)").split("\n")
+    : [o.customer_name || "(no customer)"].concat((function () {
+        var loc = o.customer_party_id ? locFor(o.customer_party_id) : null, cst = loc ? [loc.city, loc.state].filter(Boolean).join(" ") : "";
+        return [(cst + (loc && loc.forklift ? " - " + loc.forklift : "")).trim(), (o.rexius_order_no || "(no order #)") + (o.pallet_count ? " - " + o.pallet_count + " PAL" : "")];
+      })());
+  lines = lines.filter(function (x) { return String(x).trim(); });
+  var flags = "";
+  if (o.kind === "internal" && !o.is_transfer) {
+    var loc2 = o.customer_party_id ? locFor(o.customer_party_id) : null, fk = String((loc2 && loc2.forklift) || "").trim().toLowerCase();
+    if (fk) flags = '<div class="flags"><span class="flag">' + (fk === "nf" || fk === "none" || fk === "no" || fk === "no forklift" ? "NO FORKLIFT" : fk.indexOf("spyder") >= 0 ? "SPYDER" : "FORKLIFT") + "</span></div>";
+  }
+  return wrap(fill ? " filled" : "", fill ? "--edge:" + fill + ";background:" + fill + ";color:" + textOn(fill) : "--edge:var(--rule-2)",
+    '<div class="who">' + esc(lines[0] || "") + "</div>" + lines.slice(1).map(function (x) { return '<div class="dnote">' + esc(x) + "</div>"; }).join("") + flags);
 }
 /* ── Rolling calendar (D53) ──────────────────────────────────────────────────
    The Scheduler is no longer one fixed year — it renders a moving window of
@@ -3233,7 +3282,7 @@ function repaintCell(key) {
     // of a Driver Tabs cell, needed a full page reload to show correctly.
     if (td.classList.contains("dv-cell")) { repaintDvSlot(key); return; }
     var c = td.querySelector(".cell");
-    if (c) { c.innerHTML = cellInner(key); c.style.cssText = cellBorderCss(CELLS[key]); }
+    if (c) { c.innerHTML = cellInner(key, !!td.closest(".cw-drv")); c.style.cssText = cellBorderCss(CELLS[key]); }
     var p = key.split("|"), cv = CELLS[key], off = OFFDAYS[p[0] + "|" + p[1]];
     var cellOff = cellIsOff(key);
     var fill = (cv && !cv.oid && !cellOff) ? effFill(cv) : "";
@@ -3724,7 +3773,7 @@ function vCurrentWeek() {
   var dates = currentWeekDates();
   // A truck with no driver assigned is not shown here (assign a driver to put it back).
   var cwTrucks = DB.trucks.filter(function (t) { return t.driver_id; });
-  h += '<div class="grid-wrap"><table class="grid" style="width:' +
+  h += '<div class="grid-wrap"><table class="grid cw-drv" style="width:' +
     (88 + cwTrucks.length * PREFS.colWidth) + 'px"><thead><tr><th class="corner"><span class="lbl">Date</span></th>';
   cwTrucks.forEach(function (t) {
     h += '<th class="' + dcClass(t).trim() + '" style="' + dcStyle(t) + 'width:var(--col-w,150px)">' + truckColHeader(t) + "</th>";
@@ -3739,7 +3788,7 @@ function vCurrentWeek() {
         '</span><br><span class="dnum">' + ds.slice(8) + "</span></td>";
       cwTrucks.forEach(function (t) {
         var key = cellKey(t.id, ds, s);
-        h += schedCellHtml(key, OFFDAYS[t.id + "|" + ds]);
+        h += schedCellHtml(key, OFFDAYS[t.id + "|" + ds], false, "", true);
       });
       h += "</tr>";
     }
@@ -3802,7 +3851,7 @@ function dvChip(o, v, truck, day) {
   }
   if (isExt(o)) {
     var tag = function (t) { return t ? ' <span class="appt">APPT ' + esc(t) + "</span>" : ""; };
-    var lines = ["<b>Broker / Customer:</b> " + esc(o.broker_name || "—")];
+    var lines = ["<b>Broker/Customer:</b> " + esc(o.broker_name || "—")];
     var cs = o.route_mode === "custom" ? orderStops(o.id) : null;
     if (cs && cs.length) {
       var nPick = cs.filter(function (s) { return s.stop_type === "pickup"; }).length, nDrop = cs.length - nPick, cp = 0, cd = 0;
@@ -3858,6 +3907,42 @@ function dvMaps(o) {
   var loc = !isExt(o) && o.customer_party_id ? locFor(o.customer_party_id) : null, u = dvMapImg(loc && loc.map_url);
   return u ? [{ k: "store", label: "Store Map", url: u, name: o.customer_name || "Store" }] : [];
 }
+/* Every map on file for a load's places, for the side window: each pickup and drop of an external load (every stop of a
+   multi-stop route) or internal freight, and a bag order's store. Same full-screen viewer as the drivers' Store Map. */
+function loadMapsAll(o) {
+  if (!o) return [];
+  var out = [], seen = {}, add = function (lid, label) {
+    var l = lid ? locById(lid) : null, u = l ? dvMapImg(l.map_url) : "";
+    if (u && !seen[lid]) { seen[lid] = 1; out.push({ id: lid, label: label, name: l.name || label }); }
+  };
+  if (!isExt(o) && !o.is_transfer) { var sl = o.customer_party_id ? locFor(o.customer_party_id) : null; if (sl) add(sl.id, "Store Map"); return out; }
+  var stops = o.route_mode === "custom" ? orderStops(o.id) : null;
+  if (stops && stops.length) {
+    var np = 0, nd = 0, tp = stops.filter(function (x) { return x.stop_type === "pickup"; }).length, td = stops.length - tp;
+    stops.forEach(function (x) { var isP = x.stop_type === "pickup", n = isP ? ++np : ++nd; add(x.location_id, (isP ? "Pickup" : "Drop") + ((isP ? tp : td) > 1 ? " " + n : "") + " Map"); });
+  } else { add(o.pickup_location_id, "Pickup Map"); add(o.delivery_location_id, "Drop Map"); }
+  return out;
+}
+function loadMapsHtml(o) {
+  var ms = loadMapsAll(o);
+  return ms.length ? '<div><div class="sec-h">Maps</div><div class="dw-maps">' + ms.map(function (m) {
+    return '<button class="btn sm" data-smap-loc="' + m.id + '" data-smap-label="' + esc(m.label) + '" title="' + esc(m.name) + '">' + esc(m.label) + "</button>";
+  }).join("") + "</div></div>" : "";
+}
+document.addEventListener("click", function (e) {
+  var b = e.target.closest && e.target.closest("[data-smap-loc]"); if (!b) return;
+  e.stopPropagation();
+  var l = locById(b.getAttribute("data-smap-loc")), u = l ? dvMapImg(l.map_url) : "", label = b.getAttribute("data-smap-label") || "Map";
+  if (!u || document.querySelector(".smap")) return;
+  var el = document.createElement("div");
+  el.className = "smap"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", label);
+  el.innerHTML = '<div class="smap-top"><button class="btn" data-smap-close>Close</button>' +
+    '<div class="smap-title"><b>' + esc(l.name || "") + "</b><span>" + esc(label) + "</span></div>" +
+    '<a class="btn" href="' + esc(u) + '" target="_blank" rel="noopener">Open Full Size</a></div>' +
+    '<div class="smap-body"><img src="' + esc(u) + '" alt="' + esc(label + " for " + (l.name || "")) + '"></div>';
+  document.body.appendChild(el);
+  document.body.style.overflow = "hidden";
+}, true);
 function dvStoreMapBtn(o) {
   return dvMaps(o).map(function (m) { return '<button class="btn sm" data-smap-dv="' + o.id + '" data-smap-k="' + m.k + '">' + m.label + "</button>"; }).join("");
 }
@@ -3894,7 +3979,7 @@ function dvSlotCellsHtml(key) {
   var chipBody = ch.html ? '<div class="load-txt' + (ch.color ? "" : " unfilled") + '"' +
     (isHex(ch.color) ? ' style="background:' + ch.color + ";color:" + textOn(ch.color) + '"' : "") + ">" + ch.html +
     (o && o.is_transfer && dvMaps(o).length ? '<div class="chip-scan">' + dvStoreMapBtn(o) + "</div>" : "") +
-    (o && !o.is_transfer ? '<div class="chip-scan">' + dvStoreMapBtn(o) + '<button class="btn sm dv-dead" tabindex="-1" title="Drivers use this on their own page">Scan POD / BOL</button>' +
+    (o && !o.is_transfer ? '<div class="chip-scan">' + dvStoreMapBtn(o) + '<button class="btn sm dv-dead" tabindex="-1" title="Drivers use this on their own page">Scan POD</button>' +
       dvScanStatusHtml(o.id) + "</div>" : "") + "</div>" : "";
   if (cellIsOff(key)) {
     // one slot marked off: a striped row with OFF, the way the driver's own page shows it
@@ -3909,18 +3994,19 @@ function dvSlotCellsHtml(key) {
   }
   var driverNoteInput = '<textarea class="dv-note" data-notekey="' + key + '" data-oid="' + o.id +
     '" placeholder="Note">' + esc(o.driver_note || "") + "</textarea>";
-  var cn = !isExt(o) && o.customer_party_id ? (locFor(o.customer_party_id) || {}).notes || "" : "";
+  // Exactly the driver's columns: Dispatch Notes is the order's note to the driver only (customer notes never go out),
+  // and Driver Notes lists what the driver sent (they have no Add Note button any more).
   var dnotes = dvDriverNotesHtml(o.id);
   return '<div class="dv-cell" data-key="' + key + '" draggable="true" data-oid="' + o.id + '" data-from="' + key +
     '" style="cursor:grab">' + chipBody + "</div>" +
     // The numbers come from the load itself: click one to open the load's side
     // window, where they're edited (and reach drivers on the next push).
     dvNum(o, o.rexius_order_no) +
-    '<div class="dv-cell">' + driverNoteInput + (cn ? '<div class="dv-cust-note">' + esc(cn) + "</div>" : "") + "</div>" +
+    '<div class="dv-cell">' + driverNoteInput + "</div>" +
     dvNum(o, isExt(o) ? o.po_number : "") +
     dvNum(o, isExt(o) ? o.delivery_number : "") +
     dvNum(o, isExt(o) ? o.broker_load_no : "") +
-    '<div class="dv-cell">' + (o.is_transfer ? "" : '<button class="btn sm dv-dead" tabindex="-1" title="Drivers use this on their own page">Add Note</button>') + dnotes + "</div>";
+    '<div class="dv-cell">' + dnotes + "</div>";
 }
 /* Repaints one Driver Tabs slot in place after its data changes (drag-drop
    move, note save) — finds the slot's Load cell by data-key, then swaps it
@@ -4269,7 +4355,7 @@ function vOrders(kind) {
     secondary: ordersToolbarExtras() + trackerBulkButtonsHtml("ext"),
     primary: '<button class="btn pri sm orders-primary-btn" id="new-order">New Order</button>'
   });
-  h += '<div class="drop" id="rc-drop" style="margin:8px 14px 10px"><b>Drop a rate con here</b> or click to upload or paste</div>';
+  h += '<div class="drop" id="rc-drop" style="margin:8px 14px 10px"><b>Drop a rate con here</b> or click for a new external order</div>';
   h += '<div class="grid-wrap tracker-scroll"><table class="data order-tracker external-tracker" style="width:2132px"><thead><tr>' +
     trackerSelTh("ext") +
     trackerOpenTh() +
@@ -4452,7 +4538,7 @@ function vInternal() {
 
   var h = toolbarHtml("Bag Orders", {
     className: "orders-toolbar", context: yearPicker(),
-    secondary: ordersToolbarExtras() + '<button class="btn sm" id="int-add" title="Reserve the next order number for this month">Add One Order</button>' + trackerBulkButtonsHtml("int"),
+    secondary: ordersToolbarExtras() + '<button class="btn sm" id="int-add" title="Add a bag order (the next free number is filled in)">Add One Order</button>' + trackerBulkButtonsHtml("int"),
     primary: '<button class="btn pri sm orders-primary-btn" id="int-bulk">Add Orders</button>'
   });
 
@@ -7532,6 +7618,7 @@ document.addEventListener("keydown", function (e) {
   if (e.key !== "Enter" || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.target && e.target.tagName === "TEXTAREA") return;
   if (addrSugOpen() && ADDR.on >= 0) return;          // Enter picks the highlighted address (addrAutofill), it doesn't save yet
+  if (e.target && e.target.closest && e.target.closest("[data-afloc]")) return;   // rate con review: Enter in a Pick/Drop search picks a place, it never creates the order
   // Enter on a focused button, link or dropdown is that control's own key (Enter on Cancel cancels; it never confirms).
   if (e.target && e.target.closest && e.target.closest("button,select,a")) return;
   var modal = document.querySelector("#modal.on"); if (!modal) return;
@@ -8620,17 +8707,24 @@ function afFormHtml(p) {
   function row(label, key, val, opts) {
     opts = opts || {};
     var low = opts.low || (val === "" || val == null ? false : conf[key] === "check");
-    return "<label>" + esc(label) + '</label><div><input data-afr="' + key + '" value="' + esc(val == null ? "" : val) + '" placeholder="' + (opts.ph || "Not found") + '"' +
+    return "<label>" + esc(label) + '</label><div><input data-afr="' + key + '" value="' + esc(val == null ? "" : val) + '" placeholder="' + (opts.ph || (p._blank ? "" : "Not found")) + '"' +
       (opts.list ? ' list="' + opts.list + '"' : "") + (low ? ' class="afr-check" title="The reader was not sure of this one. Check it."' : "") + ' autocomplete="off">' +
       (opts.hint ? '<div class="afr-hint" id="afr-hint-' + opts.hint + '"></div>' : "") + "</div>";
   }
+  /* Pickup / Drop: the same Pick/Drop List search as the side window (name, street or city; arrows / Enter / Tab, or click).
+     A place that matches what was read is picked already. "+ Add New Location" opens the boxes for a new place, filled from
+     the rate con; it's added to the list when the order is created. The read address shows under the box for reference. */
   function stop(which, label) {
-    var s = p[which], lowAll = s && s.conf === "check";
-    return '<div class="afr-stop"><div class="sec-h">' + label + '</div><div class="afr-grid">' +
-      ["name", "address", "city"].map(function (k) { return '<input data-afr="' + which + "." + k + '" value="' + esc(afStopVal(p, which, k)) + '" placeholder="' + { name: "Name", address: "Address", city: "City" }[k] + '"' + (lowAll ? ' class="afr-check"' : "") + ' autocomplete="off">'; }).join("") +
-      '<div class="afr-row2"><input data-afr="' + which + '.state" value="' + esc(afStopVal(p, which, "state")) + '" placeholder="State" maxlength="2" autocomplete="off">' +
-      '<input data-afr="' + which + '.zip" value="' + esc(afStopVal(p, which, "zip")) + '" placeholder="ZIP" autocomplete="off">' +
-      '<input data-afr="' + which + '.appt" value="' + esc(afStopVal(p, which, "appt")) + '" placeholder="Appointment" autocomplete="off"></div></div>' +
+    var s = p[which] || {}, mt = (s.name || s.address) ? afMatchLocation(s) : null, loc = mt ? locById(mt.id) : null;
+    var read = [s.name, s.address, [s.city, s.state].filter(Boolean).join(" "), s.zip].filter(Boolean).join(", ");
+    var nb = function (k, ph, extra) { return '<input data-afr="' + which + "." + k + '" value="' + esc(afStopVal(p, which, k)) + '" placeholder="' + ph + '"' + (extra || "") + ' autocomplete="off">'; };
+    return '<div class="afr-stop" data-afstop="' + which + '"><div class="sec-h">' + label + "</div>" +
+      '<div class="afr-loc-wrap"><input class="afr-loc" data-afloc="' + which + '" data-locid="' + (loc ? loc.id : "") + '" value="' + esc(loc ? loc.name : (s.name || "")) +
+        '" placeholder="Search Picks and Drops" autocomplete="off"><div class="addr-sug afr-sug" hidden></div></div>' +
+      (read ? '<div class="afr-read">Read: ' + esc(read) + "</div>" : "") +
+      '<div class="afr-new"' + (loc || !read ? " hidden" : "") + '><div class="afr-grid">' + nb("name", "Name") + nb("address", "Address") + nb("city", "City") +
+        '<div class="afr-row2">' + nb("state", "State", ' maxlength="2"') + nb("zip", "ZIP") + "</div></div></div>" +
+      '<div class="afr-appt">' + nb("appt", "Appointment") + "</div>" +
       '<div class="afr-hint" id="afr-hint-' + which + '"></div></div>';
   }
   var brokers = brokerList().map(function (b) { return '<option value="' + esc(b.name) + '">'; }).join("");
@@ -8648,8 +8742,13 @@ function afFormBind(root, p) {
     if (exact) return { b: exact, how: "exact" };
     var f = name ? findBroker(name) : null; return f && f.broker ? { b: f.broker, how: "close" } : null;
   }
+  function locBox(which) { return root.querySelector('[data-afloc="' + which + '"]'); }
   function stopObj(which) {
-    var s = { name: q(which + ".name"), address: q(which + ".address"), city: q(which + ".city"), state: q(which + ".state").toUpperCase(), zip: q(which + ".zip"), appt: q(which + ".appt"), conf: "ok" };
+    var lb = locBox(which), lid = lb && lb.dataset.locid, appt = q(which + ".appt");
+    if (lid) { var l = locById(lid) || {}; return { location_id: lid, name: l.name || "", address: l.address || "", city: l.city || "", state: l.state || "", zip: l.postal_code || "", appt: appt, conf: "ok" }; }
+    var st = q(which + ".state").trim();
+    var s = { name: q(which + ".name") || (lb ? lb.value.trim() : ""), address: q(which + ".address"), city: q(which + ".city"), state: /^[a-z]{2}$/i.test(st) ? st.toUpperCase() : st,
+      zip: q(which + ".zip"), appt: appt, conf: "ok", isNew: true };
     return s.name || s.address || s.city || s.appt ? s : null;
   }
   function hints() {
@@ -8657,11 +8756,70 @@ function afFormBind(root, p) {
     if (bh) bh.textContent = !name ? "" : hit ? (hit.how === "exact" ? "Existing customer" : "Closest match: " + hit.b.name + ". It will be used.") : "A new customer will be added";
     ["pickup", "delivery"].forEach(function (w) {
       var el = root.querySelector("#afr-hint-" + w), s = stopObj(w); if (!el) return;
+      if (s && s.location_id) { var pl = locById(s.location_id) || {}; el.textContent = "On the Pick/Drop List: " + (pl.name || "") + (pl.city ? ", " + pl.city : ""); return; }
+      var nwBox = el.closest(".afr-stop") && el.closest(".afr-stop").querySelector(".afr-new");
+      if (s && s.isNew && nwBox && nwBox.hidden) { el.textContent = s.name ? "Not set: pick a place from the list, or + Add New Location" : ""; return; }
+      if (s && s.isNew) { el.textContent = s.name && s.city ? "A new location will be added to the Pick/Drop List" : s.name ? "Add its city to add it to the Pick/Drop List" : ""; return; }
       var mt = s && (s.name || s.address) ? afMatchLocation(s) : null, loc = mt && locById(mt.id);
       el.textContent = !s ? "" : mt && loc ? "On the Pick/Drop List: " + (loc.name || "") + (loc.city ? ", " + loc.city : "") : s.name && s.city ? "A new location will be added to the Pick/Drop List" : "Needs a name and a city to be added; it will be left blank";
     });
   }
   hints();
+  // The Pick/Drop List search on each stop: what's typed matches names, streets and cities; "+ Add New Location" opens the
+  // boxes for a new place. Only one list is open at a time.
+  var SUG = { box: null, list: [], on: -1, which: "" };
+  function sugHide() { if (SUG.box) SUG.box.hidden = true; SUG.box = null; SUG.list = []; SUG.on = -1; }
+  function sugPaint() {
+    if (!SUG.box) return;
+    SUG.box.hidden = !SUG.list.length;
+    SUG.box.innerHTML = SUG.list.map(function (x, i) {
+      return x.add ? '<div class="loc-opt create' + (i === SUG.on ? " on" : "") + '" data-afpick="' + i + '">+ Add New Location<span class="c">' + esc(x.text) + "</span></div>"
+        : '<div class="loc-opt' + (i === SUG.on ? " on" : "") + '" data-afpick="' + i + '"><b>' + esc(x.l.name) + '</b><span class="c">' + esc(routeAddr(x.l)) + "</span></div>";
+    }).join("");
+  }
+  function sugOpen(inp) {
+    var which = inp.dataset.afloc, qv = inp.value.trim().toLowerCase();
+    SUG.box = inp.parentNode.querySelector(".afr-sug"); SUG.which = which;
+    var hits = !qv ? [] : (DB.locations || []).filter(function (l) {
+      return [l.name, l.address, l.city, l.state].filter(Boolean).join(" ").toLowerCase().indexOf(qv) >= 0;
+    }).slice(0, 8).map(function (l) { return { l: l }; });
+    SUG.list = (qv ? [{ add: true, text: inp.value.trim() }] : []).concat(hits);
+    var exact = hits.filter(function (x) { return String(x.l.name || "").trim().toLowerCase() === qv; })[0];
+    SUG.on = exact ? SUG.list.indexOf(exact) : -1;
+    sugPaint();
+  }
+  function sugPick(i) {
+    var x = SUG.list[i], inp = locBox(SUG.which); if (!x || !inp) return;
+    var wrap = inp.closest(".afr-stop"), nw = wrap.querySelector(".afr-new");
+    if (x.add) {
+      inp.dataset.locid = ""; nw.hidden = false;
+      var nm = wrap.querySelector('[data-afr="' + SUG.which + '.name"]'); if (nm && !nm.value.trim()) nm.value = x.text;
+      sugHide(); hints(); if (nm) nm.focus(); return;
+    }
+    inp.dataset.locid = x.l.id; inp.value = x.l.name || ""; nw.hidden = true;
+    sugHide(); hints();
+    var ap = wrap.querySelector('[data-afr="' + SUG.which + '.appt"]'); if (ap) ap.focus();
+  }
+  root.addEventListener("input", function (e) {
+    var inp = e.target.closest && e.target.closest("[data-afloc]"); if (!inp) return;
+    inp.dataset.locid = ""; sugOpen(inp); hints();
+  });
+  root.addEventListener("keydown", function (e) {
+    var inp = e.target.closest && e.target.closest("[data-afloc]"); if (!inp) return;
+    if (!SUG.box || SUG.box.hidden) {                 // list closed: Enter / Down open it again (Enter never creates the order here)
+      if (e.key === "Enter" || e.key === "ArrowDown") { e.preventDefault(); e.stopPropagation(); if (inp.value.trim()) sugOpen(inp); }
+      return;
+    }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); SUG.on = (SUG.on + (e.key === "ArrowDown" ? 1 : SUG.list.length - 1)) % SUG.list.length; sugPaint(); }
+    else if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); if (SUG.on >= 0) sugPick(SUG.on); else sugHide(); }
+    else if (e.key === "Tab") { if (SUG.on >= 0) sugPick(SUG.on); else sugHide(); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); sugHide(); }
+  }, true);
+  root.addEventListener("mousedown", function (e) {
+    var o = e.target.closest && e.target.closest("[data-afpick]"); if (!o) return;
+    e.preventDefault(); sugPick(+o.getAttribute("data-afpick"));
+  });
+  root.addEventListener("focusout", function (e) { if (e.target.closest && e.target.closest("[data-afloc]")) setTimeout(function () { if (SUG.box && !SUG.box.contains(document.activeElement)) sugHide(); }, 150); });
   root.oninput = function (e) { if (e.target && e.target.dataset && e.target.dataset.afr) { e.target.classList.remove("afr-check"); hints(); } };
   return { hints: hints, collect: function () {
     var out = Object.assign({}, p), name = q("broker"), hit = name ? brokerHit(name) : null;
@@ -8675,9 +8833,11 @@ function afFormBind(root, p) {
 function afReview(p, source) {
   return new Promise(function (resolve) {
     var ex = afFindExisting(p);
-    var h = '<div class="modal-hd"><h2>Review ' + (source === "text" ? "Pasted Load Info" : "Rate Con") + '</h2></div><div class="modal-body af-review">' +
+    // One window for every new external order: blank, pasted text, or a PDF (the PDF one is the same boxes beside the PDF, sgnOpen).
+    var h = '<div class="modal-hd"><h2>New External Order</h2></div><div class="modal-body af-review">' +
       (ex ? '<div class="note-bar" style="margin:0 0 10px">This matches order <b>' + esc(ex.rexius_order_no || ex.broker_load_no || "") + "</b>. Only its blank boxes will be filled in; nothing already on it is changed.</div>" :
-        '<p class="afr-intro">Check what was read, fix anything, then create the order. Nothing is saved until you do.</p>') +
+        '<p class="afr-intro">' + (source === "blank" ? "Fill in what you have; anything else can be added later in the side window." : "Read from the pasted text. Check every box and fix anything.") +
+        " Nothing is saved until you create the order.</p>") +
       afFormHtml(p) +
       '</div><div class="modal-ft"><button class="btn" id="afr-cancel" type="button">Cancel</button>' +
       '<button class="btn pri" id="afr-go" type="button">' + (ex ? "Fill In Order" : "Create Order") + "</button></div>";
@@ -8714,7 +8874,7 @@ function sgnOpen(opts) {
     SGN = { fontSize: 12, ghost: null, el: el, kind: opts.kind, oid: opts.oid || null, doc: opts.doc || null, bytes: opts.bytes, name: opts.name, resolve: resolve, done: false, pdf: null, pages: [], scale: 1, fit: 1, tool: null,
       stamps: [], sel: null, words: [], parsed: null, form: null, nextId: 1, blobUrl: "", signedBytes: null, scanned: false, readDone: false, keep: true, timer: null, discard: false, reading: false, failed: "" };
     var intake = opts.kind === "intake";
-    el.innerHTML = '<div class="sgn-win"><div class="sgn-hd"><div><h2>' + (intake ? "Review Rate Con" : "Sign " + esc(({ rate_con: "Rate Con", pod: "POD / BOL", invoice: "Invoice", delivery_receipt: "Delivery Receipt" })[opts.doc.doc_type] || "Document")) + '</h2><div class="sub">' + esc(opts.name) + "</div></div>" +
+    el.innerHTML = '<div class="sgn-win"><div class="sgn-hd"><div><h2>' + (intake ? "New External Order" : "Sign " + esc(({ rate_con: "Rate Con", pod: "POD / BOL", invoice: "Invoice", delivery_receipt: "Delivery Receipt" })[opts.doc.doc_type] || "Document")) + '</h2><div class="sub">' + esc(opts.name) + "</div></div>" +
       '<span style="flex:1"></span><button class="btn" id="sgn-setup" type="button" title="Type or draw your initials once; they are remembered on this computer">Set Up Initials</button><button class="btn" id="sgn-close" type="button">Close</button></div>' +
       '<div class="sgn-body"><div class="sgn-view"><div class="sgn-tools">' +
       '<button class="btn sm" data-sgntool="initials" type="button">Initials</button>' +
@@ -9070,7 +9230,7 @@ function sgnShowForm(p) {
   var ex = S.kind === "doc" ? order(S.oid) : afFindExisting(p), side = sgnQ("#sgn-form"); S.existing = ex;
   var note = S.kind === "doc" ? '<p class="note">This is what was read from this rate con. <b>Fill In Blank Boxes</b> puts it on the order; nothing already on the order is changed.</p>' :
     ex ? '<div class="note-bar" style="margin:0 0 10px">This matches order <b>' + esc(ex.rexius_order_no || ex.broker_load_no || "") + "</b>. Only its blank boxes will be filled in; nothing already on it is changed.</div>" :
-    '<p class="note">Check what was read against the rate con on the left. Click a box and its spot on the PDF lights up. Fix anything, add your initials and date, then create the order. Nothing is saved until you do.</p>';
+    '<p class="note">Read from the rate con on the left. Check every box and fix anything (click a box and its spot on the PDF lights up); add your initials and date if needed. Nothing is saved until you create the order.</p>';
   side.innerHTML = note + '<div class="af-review">' + afFormHtml(p) + "</div>";
   S.form = afFormBind(side, p); sgnFooter();
 }
@@ -9338,10 +9498,12 @@ function newBagPanel() {
     '<button class="btn" id="dw-close">Close</button></div><div class="dw-body"><div><div class="sec-h">Order</div><div class="fields">' +
     '<label>Order #</label><input id="no-bag-num" type="text" autocomplete="off" placeholder="' +
       esc(formatOrderNumber(orderNumberSettings().internal_pattern, TODAY.slice(5, 7), String(YEAR), 1)) + '"></div></div>' +
-    '<p style="font-size:var(--fs-label);color:var(--ink-3)">If this number is already on a bag order, that order opens so you can fill it in. If not, it is added.</p>' +
+    '<p style="font-size:var(--fs-label);color:var(--ink-3)">The next free number is filled in; type over it for a number you already have. If the number is already on a bag order, that order opens so you can fill it in. If not, it is added.</p>' +
     '<div><button class="btn pri" id="no-bag-go" type="button">Open Or Add</button></div></div>');
   $("#drawer").classList.add("on"); $("#scrim").classList.add("on"); $("#drawer").setAttribute("aria-hidden", "false");
-  setTimeout(function () { var i = $("#no-bag-num"); if (i) i.focus(); }, 60);
+  var mm = TODAY.slice(5, 7), nx = formatOrderNumber(orderNumberSettings().internal_pattern || "07-{MM}{YY}-{####}", mm, String(YEAR), nextInternalOrderStart(mm, String(YEAR)));
+  var bi = $("#no-bag-num"); if (bi) bi.value = nx;
+  setTimeout(function () { var i = $("#no-bag-num"); if (i) { i.focus(); i.select(); } }, 60);
 }
 function newBagGo() {
   var inp = $("#no-bag-num"), num = normalizeBagNumber(inp ? inp.value : "");
@@ -9383,13 +9545,7 @@ document.addEventListener("click", function (e) {
   if (t.id === "no-xfer") { closeModal(); addTransferOrder(); return; }
   if (t.id === "no-ext-upload") { closeModal(); $("#file-ratecon").click(); return; }
   if (t.id === "no-ext-paste") { closeModal(); pasteLoadModal(); return; }
-  if (t.id === "no-ext-blank") {
-    closeModal();
-    api("order", { kind: "external" }).then(function (o) {
-      return reload().then(function () { openOrder(o.id); toast("New order — fill it in"); });
-    }).catch(function (err) { toast(err.message, true); });
-    return;
-  }
+  if (t.id === "no-ext-blank") { closeModal(); newExternalBlank(); return; }
   if (t.id === "no-bag-go") newBagGo();
 });
 document.addEventListener("keydown", function (e) { if (e.key === "Enter" && e.target && e.target.id === "no-bag-num") { e.preventDefault(); newBagGo(); } });
@@ -9469,29 +9625,28 @@ function runPasteLoad() {
   var p = parseRateCon(text, "");
   if (!p.load_no && !p.po && p.rate == null && !p.pickup && !p.delivery) { toast("Could not find any load info in that text.", true); return; }
   closeModal();
-  afReview(p, "text").then(function (p2) {
-    if (!p2) return;                                 // cancelled: nothing was created
-    busyStart("Saving order…");
-    return ingestParsed(p2, "").then(function (r) {
-      return reload().then(function () {
-        busyEnd();
-        openOrder(r.o.id);
-        toast(r.o._match && r.o._match !== "created" ? "Filled in order " + (r.o.rexius_order_no || r.o.broker_load_no || "") + "." : "Order created from the pasted text.");
-      });
-    });
-  }).catch(function (e) { busyEnd(); toast("Paste failed: " + e.message, true); });
+  afReview(p, "text").then(function (p2) { return newExternalSave(p2, "Order created from the pasted text."); });
 }
-// Clicking the rate con box asks how: upload a file or paste text.
-function rateConChooseModal() {
-  openModal('<div class="modal-hd"><h2>Add a Rate Con</h2></div><div class="modal-body">' +
-    '<div style="display:flex;gap:10px"><button class="btn pri" id="rc-choose-upload" style="flex:1;padding:16px 10px">Upload a File</button>' +
-    '<button class="btn" id="rc-choose-paste" style="flex:1;padding:16px 10px">Paste Text</button></div>' +
-    '<p style="font-size:var(--fs-label);color:var(--ink-3);margin-top:10px">Upload reads a PDF rate con. Paste reads an email or any text with the load on it. You can also drop a PDF on the box.</p></div>' +
-    '<div class="modal-ft"><button class="btn" id="modal-cancel">Cancel</button></div>');
+/* New external order, typed in: the same window as pasted text and a rate con, with empty boxes. */
+function newExternalBlank() {
+  afReview({ _blank: true }, "blank").then(function (p2) { return newExternalSave(p2, "Order created."); });
+}
+// The one save step for a new external order from the review window (blank or pasted text; the PDF one also attaches the file, ingestRateCon).
+function newExternalSave(p2, doneMsg) {
+  if (!p2) return null;                                // cancelled: nothing was created
+  busyStart("Saving order…");
+  // With a broker or a number it goes through the same match-or-create as a rate con (a load already on file is filled in, not doubled).
+  var made = (p2.broker || p2.load_no || p2.solomon || p2.po) ? ingestParsed(p2, "") :
+    api("order", { kind: "external" }).then(function (o) { return afApply(o, p2); });
+  return made.then(function (r) {
+    return reload().then(function () {
+      busyEnd();
+      openOrder(r.o.id);
+      toast(r.o._match && r.o._match !== "created" ? "Filled in order " + (r.o.rexius_order_no || r.o.broker_load_no || "") + "." : doneMsg);
+    });
+  }).catch(function (e) { busyEnd(); toast("Couldn't save the order: " + e.message, true); });
 }
 document.addEventListener("click", function (e) {
-  if (e.target.closest("#rc-choose-upload")) { closeModal(); $("#file-ratecon").click(); return; }
-  if (e.target.closest("#rc-choose-paste")) { closeModal(); pasteLoadModal(); return; }
   if (e.target.closest("#paste-load-go")) runPasteLoad();
 });
 
@@ -9702,21 +9857,7 @@ function inlineRename(host, current, onSave, onCancel) {
   inp.addEventListener("blur", function () { commit(true); });
   inp.addEventListener("click", function (ev) { ev.stopPropagation(); });
 }
-/* One-click order creation, shared by their tracker toolbar buttons
-   (#int-add/#xfer-add below) and the "New bag order"/"New internal freight
-   order" keyboard shortcuts (D231, runShortcut in 01-core.js) — same logic
-   either way, so a shortcut behaves exactly like clicking the button on
-   that tracker's own toolbar. External's equivalent ("New external order",
-   #new-order) stays inline where it's only ever one call site. */
-function addBagOrderNumber() {
-  // The monthly breakout is gone (D233) — Bag Orders is a flat, year-scoped
-  // list now, so a quick "+ Add one" just reserves the next number for
-  // today's real-world month under whichever year the picker is on (same
-  // YEAR-picker-scoped behavior the old month-group version already had).
-  return api("internal-order", { month: TODAY.slice(5, 7) + String(YEAR) })
-    .then(function () { AUTOSTAGE_OFF = true; return reload(); }).then(function () { toast("Order number reserved"); })
-    .catch(function (err) { toast(err.message, true); });
-}
+/* New internal freight order: the toolbar's Add One Order, the New Order window and the shortcut all start here. */
 function addTransferOrder() {
   return api("order/transfer", {}).then(function (r) {
     var o = r.orders[0];
@@ -10561,12 +10702,7 @@ document.addEventListener("click", function (e) {
   if (t.id === "jump-btn") { jumpTo($("#jump").dataset.lastIso || ""); return; }
   if (t.id === "today-jump") { jumpTo(TODAY); return; }
   if (t.id === "logo-home") { runShortcut("today"); return; }
-  if (t.id === "new-order") {
-    api("order", { kind: "external" }).then(function (o) {
-      return reload().then(function () { openOrder(o.id); toast("New order — fill it in"); });
-    }).catch(function (err) { toast(err.message, true); });
-    return;
-  }
+  if (t.id === "new-order") { newExternalBlank(); return; }
   if (t.id === "xfer-add") { addTransferOrder(); return; }
   if (t.id === "xfer-bulk") { bulkTransferModal(); return; }
   if (t.id === "xfer-save-bulk") {
@@ -10659,7 +10795,7 @@ document.addEventListener("click", function (e) {
     TRACKER_COLLAPSED_SHOWN[tcm] = (TRACKER_COLLAPSED_SHOWN[tcm] || TRACKER_COLLAPSE_PAGE) + TRACKER_COLLAPSE_PAGE;
     render(); return;
   }
-  if (t.id === "int-add") { addBagOrderNumber(); return; }
+  if (t.id === "int-add") { newBagPanel(); return; }
   if (t.dataset.nodelivery) {
     var io = order(t.dataset.nodelivery), nextStage = io.stage === "cancelled" ? "ordered" : "cancelled";
     api("order/update", { id: t.dataset.nodelivery, stage: nextStage })
@@ -13435,7 +13571,7 @@ document.addEventListener("keydown", function (e) {
 document.addEventListener("click", function (e) {
   var z = e.target.closest("#rc-drop,#batch-drop,#dw-drop,#loose-drop");
   if (!z) return;
-  if (z.id === "rc-drop") rateConChooseModal();
+  if (z.id === "rc-drop") newExternalModal();
   else if (z.id === "batch-drop") $("#file-batch").click();
   else if (z.id === "loose-drop") $("#file-loose").click();
   else $("#file-doc").click();

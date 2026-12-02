@@ -86,7 +86,7 @@ document.addEventListener("keydown", function (e) {
 document.addEventListener("click", function (e) {
   var z = e.target.closest("#rc-drop,#batch-drop,#dw-drop,#loose-drop");
   if (!z) return;
-  if (z.id === "rc-drop") rateConChooseModal();
+  if (z.id === "rc-drop") newExternalModal();
   else if (z.id === "batch-drop") $("#file-batch").click();
   else if (z.id === "loose-drop") $("#file-loose").click();
   else $("#file-doc").click();

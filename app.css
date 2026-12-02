@@ -2202,3 +2202,13 @@ body.rdx-dragging,body.rdx-dragging *{cursor:grabbing!important;user-select:none
 @media (max-width:640px){.mw-body{grid-template-columns:1fr;grid-template-rows:auto 1fr}.mw-list{max-height:30vh;border-right:0;border-bottom:1px solid var(--rule)}}
 .rdx-more{background:none;border:0;padding:0;cursor:pointer;color:var(--brand);font:inherit;text-align:left}
 .rdx-more:hover{text-decoration:underline}
+.dw-maps{display:flex;flex-wrap:wrap;gap:6px}
+/* Rate con review: Pickup / Drop search the Pick/Drop List like the side window. */
+.afr-loc-wrap{position:relative}
+.afr-loc{width:100%;box-sizing:border-box;background:var(--paper);border:1px solid var(--rule-2);border-radius:var(--r-md);padding:6px 9px;font-size:var(--fs-body-sm);color:var(--ink);min-height:32px}
+.afr-loc:focus{outline:none;border-color:var(--focus)}
+.afr-read{font-size:var(--fs-label);color:var(--ink-3);margin-top:3px;overflow-wrap:anywhere}
+.afr-new{margin-top:6px}
+.afr-appt{margin-top:6px}
+.afr-appt input{width:100%;box-sizing:border-box}
+@media(max-width:980px){.afr-loc{font-size:var(--fs-h3)}}

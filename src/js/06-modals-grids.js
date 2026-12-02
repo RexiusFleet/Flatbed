@@ -285,6 +285,7 @@ document.addEventListener("keydown", function (e) {
   if (e.key !== "Enter" || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.target && e.target.tagName === "TEXTAREA") return;
   if (addrSugOpen() && ADDR.on >= 0) return;          // Enter picks the highlighted address (addrAutofill), it doesn't save yet
+  if (e.target && e.target.closest && e.target.closest("[data-afloc]")) return;   // rate con review: Enter in a Pick/Drop search picks a place, it never creates the order
   // Enter on a focused button, link or dropdown is that control's own key (Enter on Cancel cancels; it never confirms).
   if (e.target && e.target.closest && e.target.closest("button,select,a")) return;
   var modal = document.querySelector("#modal.on"); if (!modal) return;
@@ -1373,17 +1374,24 @@ function afFormHtml(p) {
   function row(label, key, val, opts) {
     opts = opts || {};
     var low = opts.low || (val === "" || val == null ? false : conf[key] === "check");
-    return "<label>" + esc(label) + '</label><div><input data-afr="' + key + '" value="' + esc(val == null ? "" : val) + '" placeholder="' + (opts.ph || "Not found") + '"' +
+    return "<label>" + esc(label) + '</label><div><input data-afr="' + key + '" value="' + esc(val == null ? "" : val) + '" placeholder="' + (opts.ph || (p._blank ? "" : "Not found")) + '"' +
       (opts.list ? ' list="' + opts.list + '"' : "") + (low ? ' class="afr-check" title="The reader was not sure of this one. Check it."' : "") + ' autocomplete="off">' +
       (opts.hint ? '<div class="afr-hint" id="afr-hint-' + opts.hint + '"></div>' : "") + "</div>";
   }
+  /* Pickup / Drop: the same Pick/Drop List search as the side window (name, street or city; arrows / Enter / Tab, or click).
+     A place that matches what was read is picked already. "+ Add New Location" opens the boxes for a new place, filled from
+     the rate con; it's added to the list when the order is created. The read address shows under the box for reference. */
   function stop(which, label) {
-    var s = p[which], lowAll = s && s.conf === "check";
-    return '<div class="afr-stop"><div class="sec-h">' + label + '</div><div class="afr-grid">' +
-      ["name", "address", "city"].map(function (k) { return '<input data-afr="' + which + "." + k + '" value="' + esc(afStopVal(p, which, k)) + '" placeholder="' + { name: "Name", address: "Address", city: "City" }[k] + '"' + (lowAll ? ' class="afr-check"' : "") + ' autocomplete="off">'; }).join("") +
-      '<div class="afr-row2"><input data-afr="' + which + '.state" value="' + esc(afStopVal(p, which, "state")) + '" placeholder="State" maxlength="2" autocomplete="off">' +
-      '<input data-afr="' + which + '.zip" value="' + esc(afStopVal(p, which, "zip")) + '" placeholder="ZIP" autocomplete="off">' +
-      '<input data-afr="' + which + '.appt" value="' + esc(afStopVal(p, which, "appt")) + '" placeholder="Appointment" autocomplete="off"></div></div>' +
+    var s = p[which] || {}, mt = (s.name || s.address) ? afMatchLocation(s) : null, loc = mt ? locById(mt.id) : null;
+    var read = [s.name, s.address, [s.city, s.state].filter(Boolean).join(" "), s.zip].filter(Boolean).join(", ");
+    var nb = function (k, ph, extra) { return '<input data-afr="' + which + "." + k + '" value="' + esc(afStopVal(p, which, k)) + '" placeholder="' + ph + '"' + (extra || "") + ' autocomplete="off">'; };
+    return '<div class="afr-stop" data-afstop="' + which + '"><div class="sec-h">' + label + "</div>" +
+      '<div class="afr-loc-wrap"><input class="afr-loc" data-afloc="' + which + '" data-locid="' + (loc ? loc.id : "") + '" value="' + esc(loc ? loc.name : (s.name || "")) +
+        '" placeholder="Search Picks and Drops" autocomplete="off"><div class="addr-sug afr-sug" hidden></div></div>' +
+      (read ? '<div class="afr-read">Read: ' + esc(read) + "</div>" : "") +
+      '<div class="afr-new"' + (loc || !read ? " hidden" : "") + '><div class="afr-grid">' + nb("name", "Name") + nb("address", "Address") + nb("city", "City") +
+        '<div class="afr-row2">' + nb("state", "State", ' maxlength="2"') + nb("zip", "ZIP") + "</div></div></div>" +
+      '<div class="afr-appt">' + nb("appt", "Appointment") + "</div>" +
       '<div class="afr-hint" id="afr-hint-' + which + '"></div></div>';
   }
   var brokers = brokerList().map(function (b) { return '<option value="' + esc(b.name) + '">'; }).join("");
@@ -1401,8 +1409,13 @@ function afFormBind(root, p) {
     if (exact) return { b: exact, how: "exact" };
     var f = name ? findBroker(name) : null; return f && f.broker ? { b: f.broker, how: "close" } : null;
   }
+  function locBox(which) { return root.querySelector('[data-afloc="' + which + '"]'); }
   function stopObj(which) {
-    var s = { name: q(which + ".name"), address: q(which + ".address"), city: q(which + ".city"), state: q(which + ".state").toUpperCase(), zip: q(which + ".zip"), appt: q(which + ".appt"), conf: "ok" };
+    var lb = locBox(which), lid = lb && lb.dataset.locid, appt = q(which + ".appt");
+    if (lid) { var l = locById(lid) || {}; return { location_id: lid, name: l.name || "", address: l.address || "", city: l.city || "", state: l.state || "", zip: l.postal_code || "", appt: appt, conf: "ok" }; }
+    var st = q(which + ".state").trim();
+    var s = { name: q(which + ".name") || (lb ? lb.value.trim() : ""), address: q(which + ".address"), city: q(which + ".city"), state: /^[a-z]{2}$/i.test(st) ? st.toUpperCase() : st,
+      zip: q(which + ".zip"), appt: appt, conf: "ok", isNew: true };
     return s.name || s.address || s.city || s.appt ? s : null;
   }
   function hints() {
@@ -1410,11 +1423,70 @@ function afFormBind(root, p) {
     if (bh) bh.textContent = !name ? "" : hit ? (hit.how === "exact" ? "Existing customer" : "Closest match: " + hit.b.name + ". It will be used.") : "A new customer will be added";
     ["pickup", "delivery"].forEach(function (w) {
       var el = root.querySelector("#afr-hint-" + w), s = stopObj(w); if (!el) return;
+      if (s && s.location_id) { var pl = locById(s.location_id) || {}; el.textContent = "On the Pick/Drop List: " + (pl.name || "") + (pl.city ? ", " + pl.city : ""); return; }
+      var nwBox = el.closest(".afr-stop") && el.closest(".afr-stop").querySelector(".afr-new");
+      if (s && s.isNew && nwBox && nwBox.hidden) { el.textContent = s.name ? "Not set: pick a place from the list, or + Add New Location" : ""; return; }
+      if (s && s.isNew) { el.textContent = s.name && s.city ? "A new location will be added to the Pick/Drop List" : s.name ? "Add its city to add it to the Pick/Drop List" : ""; return; }
       var mt = s && (s.name || s.address) ? afMatchLocation(s) : null, loc = mt && locById(mt.id);
       el.textContent = !s ? "" : mt && loc ? "On the Pick/Drop List: " + (loc.name || "") + (loc.city ? ", " + loc.city : "") : s.name && s.city ? "A new location will be added to the Pick/Drop List" : "Needs a name and a city to be added; it will be left blank";
     });
   }
   hints();
+  // The Pick/Drop List search on each stop: what's typed matches names, streets and cities; "+ Add New Location" opens the
+  // boxes for a new place. Only one list is open at a time.
+  var SUG = { box: null, list: [], on: -1, which: "" };
+  function sugHide() { if (SUG.box) SUG.box.hidden = true; SUG.box = null; SUG.list = []; SUG.on = -1; }
+  function sugPaint() {
+    if (!SUG.box) return;
+    SUG.box.hidden = !SUG.list.length;
+    SUG.box.innerHTML = SUG.list.map(function (x, i) {
+      return x.add ? '<div class="loc-opt create' + (i === SUG.on ? " on" : "") + '" data-afpick="' + i + '">+ Add New Location<span class="c">' + esc(x.text) + "</span></div>"
+        : '<div class="loc-opt' + (i === SUG.on ? " on" : "") + '" data-afpick="' + i + '"><b>' + esc(x.l.name) + '</b><span class="c">' + esc(routeAddr(x.l)) + "</span></div>";
+    }).join("");
+  }
+  function sugOpen(inp) {
+    var which = inp.dataset.afloc, qv = inp.value.trim().toLowerCase();
+    SUG.box = inp.parentNode.querySelector(".afr-sug"); SUG.which = which;
+    var hits = !qv ? [] : (DB.locations || []).filter(function (l) {
+      return [l.name, l.address, l.city, l.state].filter(Boolean).join(" ").toLowerCase().indexOf(qv) >= 0;
+    }).slice(0, 8).map(function (l) { return { l: l }; });
+    SUG.list = (qv ? [{ add: true, text: inp.value.trim() }] : []).concat(hits);
+    var exact = hits.filter(function (x) { return String(x.l.name || "").trim().toLowerCase() === qv; })[0];
+    SUG.on = exact ? SUG.list.indexOf(exact) : -1;
+    sugPaint();
+  }
+  function sugPick(i) {
+    var x = SUG.list[i], inp = locBox(SUG.which); if (!x || !inp) return;
+    var wrap = inp.closest(".afr-stop"), nw = wrap.querySelector(".afr-new");
+    if (x.add) {
+      inp.dataset.locid = ""; nw.hidden = false;
+      var nm = wrap.querySelector('[data-afr="' + SUG.which + '.name"]'); if (nm && !nm.value.trim()) nm.value = x.text;
+      sugHide(); hints(); if (nm) nm.focus(); return;
+    }
+    inp.dataset.locid = x.l.id; inp.value = x.l.name || ""; nw.hidden = true;
+    sugHide(); hints();
+    var ap = wrap.querySelector('[data-afr="' + SUG.which + '.appt"]'); if (ap) ap.focus();
+  }
+  root.addEventListener("input", function (e) {
+    var inp = e.target.closest && e.target.closest("[data-afloc]"); if (!inp) return;
+    inp.dataset.locid = ""; sugOpen(inp); hints();
+  });
+  root.addEventListener("keydown", function (e) {
+    var inp = e.target.closest && e.target.closest("[data-afloc]"); if (!inp) return;
+    if (!SUG.box || SUG.box.hidden) {                 // list closed: Enter / Down open it again (Enter never creates the order here)
+      if (e.key === "Enter" || e.key === "ArrowDown") { e.preventDefault(); e.stopPropagation(); if (inp.value.trim()) sugOpen(inp); }
+      return;
+    }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); SUG.on = (SUG.on + (e.key === "ArrowDown" ? 1 : SUG.list.length - 1)) % SUG.list.length; sugPaint(); }
+    else if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); if (SUG.on >= 0) sugPick(SUG.on); else sugHide(); }
+    else if (e.key === "Tab") { if (SUG.on >= 0) sugPick(SUG.on); else sugHide(); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); sugHide(); }
+  }, true);
+  root.addEventListener("mousedown", function (e) {
+    var o = e.target.closest && e.target.closest("[data-afpick]"); if (!o) return;
+    e.preventDefault(); sugPick(+o.getAttribute("data-afpick"));
+  });
+  root.addEventListener("focusout", function (e) { if (e.target.closest && e.target.closest("[data-afloc]")) setTimeout(function () { if (SUG.box && !SUG.box.contains(document.activeElement)) sugHide(); }, 150); });
   root.oninput = function (e) { if (e.target && e.target.dataset && e.target.dataset.afr) { e.target.classList.remove("afr-check"); hints(); } };
   return { hints: hints, collect: function () {
     var out = Object.assign({}, p), name = q("broker"), hit = name ? brokerHit(name) : null;
@@ -1428,9 +1500,11 @@ function afFormBind(root, p) {
 function afReview(p, source) {
   return new Promise(function (resolve) {
     var ex = afFindExisting(p);
-    var h = '<div class="modal-hd"><h2>Review ' + (source === "text" ? "Pasted Load Info" : "Rate Con") + '</h2></div><div class="modal-body af-review">' +
+    // One window for every new external order: blank, pasted text, or a PDF (the PDF one is the same boxes beside the PDF, sgnOpen).
+    var h = '<div class="modal-hd"><h2>New External Order</h2></div><div class="modal-body af-review">' +
       (ex ? '<div class="note-bar" style="margin:0 0 10px">This matches order <b>' + esc(ex.rexius_order_no || ex.broker_load_no || "") + "</b>. Only its blank boxes will be filled in; nothing already on it is changed.</div>" :
-        '<p class="afr-intro">Check what was read, fix anything, then create the order. Nothing is saved until you do.</p>') +
+        '<p class="afr-intro">' + (source === "blank" ? "Fill in what you have; anything else can be added later in the side window." : "Read from the pasted text. Check every box and fix anything.") +
+        " Nothing is saved until you create the order.</p>") +
       afFormHtml(p) +
       '</div><div class="modal-ft"><button class="btn" id="afr-cancel" type="button">Cancel</button>' +
       '<button class="btn pri" id="afr-go" type="button">' + (ex ? "Fill In Order" : "Create Order") + "</button></div>";
@@ -1467,7 +1541,7 @@ function sgnOpen(opts) {
     SGN = { fontSize: 12, ghost: null, el: el, kind: opts.kind, oid: opts.oid || null, doc: opts.doc || null, bytes: opts.bytes, name: opts.name, resolve: resolve, done: false, pdf: null, pages: [], scale: 1, fit: 1, tool: null,
       stamps: [], sel: null, words: [], parsed: null, form: null, nextId: 1, blobUrl: "", signedBytes: null, scanned: false, readDone: false, keep: true, timer: null, discard: false, reading: false, failed: "" };
     var intake = opts.kind === "intake";
-    el.innerHTML = '<div class="sgn-win"><div class="sgn-hd"><div><h2>' + (intake ? "Review Rate Con" : "Sign " + esc(({ rate_con: "Rate Con", pod: "POD / BOL", invoice: "Invoice", delivery_receipt: "Delivery Receipt" })[opts.doc.doc_type] || "Document")) + '</h2><div class="sub">' + esc(opts.name) + "</div></div>" +
+    el.innerHTML = '<div class="sgn-win"><div class="sgn-hd"><div><h2>' + (intake ? "New External Order" : "Sign " + esc(({ rate_con: "Rate Con", pod: "POD / BOL", invoice: "Invoice", delivery_receipt: "Delivery Receipt" })[opts.doc.doc_type] || "Document")) + '</h2><div class="sub">' + esc(opts.name) + "</div></div>" +
       '<span style="flex:1"></span><button class="btn" id="sgn-setup" type="button" title="Type or draw your initials once; they are remembered on this computer">Set Up Initials</button><button class="btn" id="sgn-close" type="button">Close</button></div>' +
       '<div class="sgn-body"><div class="sgn-view"><div class="sgn-tools">' +
       '<button class="btn sm" data-sgntool="initials" type="button">Initials</button>' +
@@ -1823,7 +1897,7 @@ function sgnShowForm(p) {
   var ex = S.kind === "doc" ? order(S.oid) : afFindExisting(p), side = sgnQ("#sgn-form"); S.existing = ex;
   var note = S.kind === "doc" ? '<p class="note">This is what was read from this rate con. <b>Fill In Blank Boxes</b> puts it on the order; nothing already on the order is changed.</p>' :
     ex ? '<div class="note-bar" style="margin:0 0 10px">This matches order <b>' + esc(ex.rexius_order_no || ex.broker_load_no || "") + "</b>. Only its blank boxes will be filled in; nothing already on it is changed.</div>" :
-    '<p class="note">Check what was read against the rate con on the left. Click a box and its spot on the PDF lights up. Fix anything, add your initials and date, then create the order. Nothing is saved until you do.</p>';
+    '<p class="note">Read from the rate con on the left. Check every box and fix anything (click a box and its spot on the PDF lights up); add your initials and date if needed. Nothing is saved until you create the order.</p>';
   side.innerHTML = note + '<div class="af-review">' + afFormHtml(p) + "</div>";
   S.form = afFormBind(side, p); sgnFooter();
 }
@@ -2091,10 +2165,12 @@ function newBagPanel() {
     '<button class="btn" id="dw-close">Close</button></div><div class="dw-body"><div><div class="sec-h">Order</div><div class="fields">' +
     '<label>Order #</label><input id="no-bag-num" type="text" autocomplete="off" placeholder="' +
       esc(formatOrderNumber(orderNumberSettings().internal_pattern, TODAY.slice(5, 7), String(YEAR), 1)) + '"></div></div>' +
-    '<p style="font-size:var(--fs-label);color:var(--ink-3)">If this number is already on a bag order, that order opens so you can fill it in. If not, it is added.</p>' +
+    '<p style="font-size:var(--fs-label);color:var(--ink-3)">The next free number is filled in; type over it for a number you already have. If the number is already on a bag order, that order opens so you can fill it in. If not, it is added.</p>' +
     '<div><button class="btn pri" id="no-bag-go" type="button">Open Or Add</button></div></div>');
   $("#drawer").classList.add("on"); $("#scrim").classList.add("on"); $("#drawer").setAttribute("aria-hidden", "false");
-  setTimeout(function () { var i = $("#no-bag-num"); if (i) i.focus(); }, 60);
+  var mm = TODAY.slice(5, 7), nx = formatOrderNumber(orderNumberSettings().internal_pattern || "07-{MM}{YY}-{####}", mm, String(YEAR), nextInternalOrderStart(mm, String(YEAR)));
+  var bi = $("#no-bag-num"); if (bi) bi.value = nx;
+  setTimeout(function () { var i = $("#no-bag-num"); if (i) { i.focus(); i.select(); } }, 60);
 }
 function newBagGo() {
   var inp = $("#no-bag-num"), num = normalizeBagNumber(inp ? inp.value : "");
@@ -2136,13 +2212,7 @@ document.addEventListener("click", function (e) {
   if (t.id === "no-xfer") { closeModal(); addTransferOrder(); return; }
   if (t.id === "no-ext-upload") { closeModal(); $("#file-ratecon").click(); return; }
   if (t.id === "no-ext-paste") { closeModal(); pasteLoadModal(); return; }
-  if (t.id === "no-ext-blank") {
-    closeModal();
-    api("order", { kind: "external" }).then(function (o) {
-      return reload().then(function () { openOrder(o.id); toast("New order — fill it in"); });
-    }).catch(function (err) { toast(err.message, true); });
-    return;
-  }
+  if (t.id === "no-ext-blank") { closeModal(); newExternalBlank(); return; }
   if (t.id === "no-bag-go") newBagGo();
 });
 document.addEventListener("keydown", function (e) { if (e.key === "Enter" && e.target && e.target.id === "no-bag-num") { e.preventDefault(); newBagGo(); } });
@@ -2222,29 +2292,28 @@ function runPasteLoad() {
   var p = parseRateCon(text, "");
   if (!p.load_no && !p.po && p.rate == null && !p.pickup && !p.delivery) { toast("Could not find any load info in that text.", true); return; }
   closeModal();
-  afReview(p, "text").then(function (p2) {
-    if (!p2) return;                                 // cancelled: nothing was created
-    busyStart("Saving order…");
-    return ingestParsed(p2, "").then(function (r) {
-      return reload().then(function () {
-        busyEnd();
-        openOrder(r.o.id);
-        toast(r.o._match && r.o._match !== "created" ? "Filled in order " + (r.o.rexius_order_no || r.o.broker_load_no || "") + "." : "Order created from the pasted text.");
-      });
-    });
-  }).catch(function (e) { busyEnd(); toast("Paste failed: " + e.message, true); });
+  afReview(p, "text").then(function (p2) { return newExternalSave(p2, "Order created from the pasted text."); });
 }
-// Clicking the rate con box asks how: upload a file or paste text.
-function rateConChooseModal() {
-  openModal('<div class="modal-hd"><h2>Add a Rate Con</h2></div><div class="modal-body">' +
-    '<div style="display:flex;gap:10px"><button class="btn pri" id="rc-choose-upload" style="flex:1;padding:16px 10px">Upload a File</button>' +
-    '<button class="btn" id="rc-choose-paste" style="flex:1;padding:16px 10px">Paste Text</button></div>' +
-    '<p style="font-size:var(--fs-label);color:var(--ink-3);margin-top:10px">Upload reads a PDF rate con. Paste reads an email or any text with the load on it. You can also drop a PDF on the box.</p></div>' +
-    '<div class="modal-ft"><button class="btn" id="modal-cancel">Cancel</button></div>');
+/* New external order, typed in: the same window as pasted text and a rate con, with empty boxes. */
+function newExternalBlank() {
+  afReview({ _blank: true }, "blank").then(function (p2) { return newExternalSave(p2, "Order created."); });
+}
+// The one save step for a new external order from the review window (blank or pasted text; the PDF one also attaches the file, ingestRateCon).
+function newExternalSave(p2, doneMsg) {
+  if (!p2) return null;                                // cancelled: nothing was created
+  busyStart("Saving order…");
+  // With a broker or a number it goes through the same match-or-create as a rate con (a load already on file is filled in, not doubled).
+  var made = (p2.broker || p2.load_no || p2.solomon || p2.po) ? ingestParsed(p2, "") :
+    api("order", { kind: "external" }).then(function (o) { return afApply(o, p2); });
+  return made.then(function (r) {
+    return reload().then(function () {
+      busyEnd();
+      openOrder(r.o.id);
+      toast(r.o._match && r.o._match !== "created" ? "Filled in order " + (r.o.rexius_order_no || r.o.broker_load_no || "") + "." : doneMsg);
+    });
+  }).catch(function (e) { busyEnd(); toast("Couldn't save the order: " + e.message, true); });
 }
 document.addEventListener("click", function (e) {
-  if (e.target.closest("#rc-choose-upload")) { closeModal(); $("#file-ratecon").click(); return; }
-  if (e.target.closest("#rc-choose-paste")) { closeModal(); pasteLoadModal(); return; }
   if (e.target.closest("#paste-load-go")) runPasteLoad();
 });
 

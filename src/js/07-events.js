@@ -38,21 +38,7 @@ function inlineRename(host, current, onSave, onCancel) {
   inp.addEventListener("blur", function () { commit(true); });
   inp.addEventListener("click", function (ev) { ev.stopPropagation(); });
 }
-/* One-click order creation, shared by their tracker toolbar buttons
-   (#int-add/#xfer-add below) and the "New bag order"/"New internal freight
-   order" keyboard shortcuts (D231, runShortcut in 01-core.js) — same logic
-   either way, so a shortcut behaves exactly like clicking the button on
-   that tracker's own toolbar. External's equivalent ("New external order",
-   #new-order) stays inline where it's only ever one call site. */
-function addBagOrderNumber() {
-  // The monthly breakout is gone (D233) — Bag Orders is a flat, year-scoped
-  // list now, so a quick "+ Add one" just reserves the next number for
-  // today's real-world month under whichever year the picker is on (same
-  // YEAR-picker-scoped behavior the old month-group version already had).
-  return api("internal-order", { month: TODAY.slice(5, 7) + String(YEAR) })
-    .then(function () { AUTOSTAGE_OFF = true; return reload(); }).then(function () { toast("Order number reserved"); })
-    .catch(function (err) { toast(err.message, true); });
-}
+/* New internal freight order: the toolbar's Add One Order, the New Order window and the shortcut all start here. */
 function addTransferOrder() {
   return api("order/transfer", {}).then(function (r) {
     var o = r.orders[0];
@@ -897,12 +883,7 @@ document.addEventListener("click", function (e) {
   if (t.id === "jump-btn") { jumpTo($("#jump").dataset.lastIso || ""); return; }
   if (t.id === "today-jump") { jumpTo(TODAY); return; }
   if (t.id === "logo-home") { runShortcut("today"); return; }
-  if (t.id === "new-order") {
-    api("order", { kind: "external" }).then(function (o) {
-      return reload().then(function () { openOrder(o.id); toast("New order — fill it in"); });
-    }).catch(function (err) { toast(err.message, true); });
-    return;
-  }
+  if (t.id === "new-order") { newExternalBlank(); return; }
   if (t.id === "xfer-add") { addTransferOrder(); return; }
   if (t.id === "xfer-bulk") { bulkTransferModal(); return; }
   if (t.id === "xfer-save-bulk") {
@@ -995,7 +976,7 @@ document.addEventListener("click", function (e) {
     TRACKER_COLLAPSED_SHOWN[tcm] = (TRACKER_COLLAPSED_SHOWN[tcm] || TRACKER_COLLAPSE_PAGE) + TRACKER_COLLAPSE_PAGE;
     render(); return;
   }
-  if (t.id === "int-add") { addBagOrderNumber(); return; }
+  if (t.id === "int-add") { newBagPanel(); return; }
   if (t.dataset.nodelivery) {
     var io = order(t.dataset.nodelivery), nextStage = io.stage === "cancelled" ? "ordered" : "cancelled";
     api("order/update", { id: t.dataset.nodelivery, stage: nextStage })

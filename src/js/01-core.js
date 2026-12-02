@@ -927,16 +927,9 @@ function runShortcut(id) {
     case "reports": gotoSec("reports", "rep"); break;
     case "today": gotoSec("dispatch", "sched"); jumpTo(TODAY); break;
     case "settings": gotoSec("settings", "appearance"); break;
-    case "neworder":
-      api("order", { kind: "external" }).then(function (o) {
-        return reload().then(function () { openOrder(o.id); toast("New order — fill it in"); });
-      }).catch(function (err) { toast(err.message, true); });
-      break;
-    // Same one-click logic the Bag Orders/Internal Freight tracker toolbars
-    // use for their own "+ Add" buttons (addBagOrderNumber/addTransferOrder,
-    // 07-events.js) — callable from anywhere, not just while already on
-    // that tracker (D231).
-    case "bagorder": addBagOrderNumber(); break;
+    case "neworder": newExternalBlank(); break;            // the same New External Order window as the header's New Order
+    // The same start as each tracker's Add One Order button and the header's New Order (one process per order type).
+    case "bagorder": newBagPanel(); break;                 // the same New Bag Order panel as the header's New Order
     case "xferorder": addTransferOrder(); break;
   }
 }

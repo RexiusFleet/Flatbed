@@ -104,10 +104,10 @@ function offLabelFor(key) {
 /* One cell marked off (a partial day off): fmt.off on that cell's own schedule note, set from the right-click menu.
    It gets the same stripes and OFF word as a whole day off, in that cell only, and publishes that way. */
 function cellIsOff(key) { var v = CELLS[key]; return !!(v && !v.oid && v.fmt && v.fmt.off); }
-function cellInner(key) {
+function cellInner(key, drv) {
   var v = CELLS[key];
   if (!v) return offLabelFor(key);
-  if (v.oid) { var o = order(v.oid); if (o) return chipHtml(o, true, 'data-from="' + key + '"', v.cat, v.fmt, pushColorFor(o, v), !!v.pushedAt); }
+  if (v.oid) { var o = order(v.oid); if (o) return drv ? drvCwChipHtml(o, key) : chipHtml(o, true, 'data-from="' + key + '"', v.cat, v.fmt, pushColorFor(o, v), !!v.pushedAt); }
   if (v.fmt && v.fmt.off) return '<div class="off-label">' + esc((v.text || "").trim() || "OFF") + "</div>";
   var fill = effFill(v), fm = v.fmt || {};
   var st = "";
@@ -141,14 +141,59 @@ function cellBorderCss(cv) {
 }
 /* One scheduler/Current-Week cell — used by the initial build AND Current Week so
    fills + borders render identically in both (D73). `off` is the truck-off note. */
-function schedCellHtml(key, off, firstRow, cls) {
+function schedCellHtml(key, off, firstRow, cls, drv) {
   var cellOff = cellIsOff(key);
   var cv = CELLS[key], fill = (cv && !cv.oid && !cellOff) ? effFill(cv) : "", bd = cellBorderCss(cv);
   var cn = [cls, off || cellOff ? "offday" : ""].filter(Boolean).join(" ");
   return '<td data-key="' + key + '"' +
     (cn ? ' class="' + cn + '"' : "") + (off ? ' title="' + esc(off) + '"' : "") +
     (fill ? ' style="background-color:' + fill + '"' : "") +   // not shorthand: keeps CSS background-clip (D73)
-    '><div class="cell"' + (bd ? ' style="' + bd + '"' : "") + ">" + cellInner(key) + "</div></td>";
+    '><div class="cell"' + (bd ? ' style="' + bd + '"' : "") + ">" + cellInner(key, drv) + "</div></td>";
+}
+/* Current Week shows each load exactly as the drivers' page draws it (driver/driver.js: dashChipHtml for an external load,
+   the published chip lines for a bag order or internal freight): no private notes, no load / order numbers on external
+   loads, no timing tags. Only what's inside the chip differs from the Scheduler: it's the same draggable chip (open it,
+   drag it, right-click it), and every edit goes to the same load, so it shows everywhere. */
+function drvCwChipHtml(o, key) {
+  var truck = truckById(String(key).split("|")[0]), dcolor = truck && truck.driver_color ? String(truck.driver_color).slice(0, 7) : "";
+  var cs = function (city, state) { return city ? city + (state ? ", " + state : "") : "?"; };
+  var wrap = function (cls, style, inner) {
+    return '<div class="chip' + cls + '" style="' + style + '" draggable="true" data-oid="' + o.id + '" data-from="' + key + '" title="' +
+      esc(buildChip(o).title) + '">' + inner + "</div>";
+  };
+  var note = o.driver_note && !(o.is_transfer && !o.notes) ? '<div class="dnote">&#9998; ' + esc(o.driver_note) + "</div>" : "";
+  if (isExt(o) && !o.is_transfer) {
+    var stops = o.route_mode === "custom" ? orderStops(o.id) : null, route;
+    if (stops && stops.length) {
+      var first = locById(stops[0].location_id) || {}, lastD = stops.slice().reverse().filter(function (x) { return x.stop_type === "delivery"; })[0] || stops[stops.length - 1];
+      var ld = locById(lastD.location_id) || {};
+      route = cs(first.city, first.state) + " → " + cs(ld.city, ld.state) + " · " + stops.length + " stops";
+    } else {
+      var pl = locById(o.pickup_location_id) || {}, dl = locById(o.delivery_location_id) || {};
+      route = cs(pl.city, pl.state) + " → " + cs(dl.city, dl.state);
+    }
+    var appt = apptHas(o.id), edge = dcolor || "var(--ext)";
+    return wrap(" xchip" + (dcolor ? " tinted" : "") + (appt ? " has-appt" : ""),
+      "--edge:" + edge + (dcolor ? ";background:color-mix(in srgb," + dcolor + " 17%,var(--panel))" : ""),
+      (appt ? '<span class="appt-ind">APPT</span>' : "") + '<div class="who">' + esc(o.broker_name || "(no customer)") + "</div>" +
+      '<div class="meta meta-2line meta-route"><span class="route-line">' + esc(route) + "</span></div>" + note);
+  }
+  // Bag orders and internal freight: the published chip's lines (customer / city and forklift / order and pallets, or the
+  // Load Info text), the forklift boxes, in the designation or department color, like the drivers' page.
+  var d = dvChip(o, null, truck, null), fill = isHex(d.color) ? d.color : "";
+  var lines = o.is_transfer ? ([o.notes, o.driver_note].filter(Boolean).join("\n") || "(no load info)").split("\n")
+    : [o.customer_name || "(no customer)"].concat((function () {
+        var loc = o.customer_party_id ? locFor(o.customer_party_id) : null, cst = loc ? [loc.city, loc.state].filter(Boolean).join(" ") : "";
+        return [(cst + (loc && loc.forklift ? " - " + loc.forklift : "")).trim(), (o.rexius_order_no || "(no order #)") + (o.pallet_count ? " - " + o.pallet_count + " PAL" : "")];
+      })());
+  lines = lines.filter(function (x) { return String(x).trim(); });
+  var flags = "";
+  if (o.kind === "internal" && !o.is_transfer) {
+    var loc2 = o.customer_party_id ? locFor(o.customer_party_id) : null, fk = String((loc2 && loc2.forklift) || "").trim().toLowerCase();
+    if (fk) flags = '<div class="flags"><span class="flag">' + (fk === "nf" || fk === "none" || fk === "no" || fk === "no forklift" ? "NO FORKLIFT" : fk.indexOf("spyder") >= 0 ? "SPYDER" : "FORKLIFT") + "</span></div>";
+  }
+  return wrap(fill ? " filled" : "", fill ? "--edge:" + fill + ";background:" + fill + ";color:" + textOn(fill) : "--edge:var(--rule-2)",
+    '<div class="who">' + esc(lines[0] || "") + "</div>" + lines.slice(1).map(function (x) { return '<div class="dnote">' + esc(x) + "</div>"; }).join("") + flags);
 }
 /* ── Rolling calendar (D53) ──────────────────────────────────────────────────
    The Scheduler is no longer one fixed year — it renders a moving window of
@@ -291,7 +336,7 @@ function repaintCell(key) {
     // of a Driver Tabs cell, needed a full page reload to show correctly.
     if (td.classList.contains("dv-cell")) { repaintDvSlot(key); return; }
     var c = td.querySelector(".cell");
-    if (c) { c.innerHTML = cellInner(key); c.style.cssText = cellBorderCss(CELLS[key]); }
+    if (c) { c.innerHTML = cellInner(key, !!td.closest(".cw-drv")); c.style.cssText = cellBorderCss(CELLS[key]); }
     var p = key.split("|"), cv = CELLS[key], off = OFFDAYS[p[0] + "|" + p[1]];
     var cellOff = cellIsOff(key);
     var fill = (cv && !cv.oid && !cellOff) ? effFill(cv) : "";
@@ -782,7 +827,7 @@ function vCurrentWeek() {
   var dates = currentWeekDates();
   // A truck with no driver assigned is not shown here (assign a driver to put it back).
   var cwTrucks = DB.trucks.filter(function (t) { return t.driver_id; });
-  h += '<div class="grid-wrap"><table class="grid" style="width:' +
+  h += '<div class="grid-wrap"><table class="grid cw-drv" style="width:' +
     (88 + cwTrucks.length * PREFS.colWidth) + 'px"><thead><tr><th class="corner"><span class="lbl">Date</span></th>';
   cwTrucks.forEach(function (t) {
     h += '<th class="' + dcClass(t).trim() + '" style="' + dcStyle(t) + 'width:var(--col-w,150px)">' + truckColHeader(t) + "</th>";
@@ -797,7 +842,7 @@ function vCurrentWeek() {
         '</span><br><span class="dnum">' + ds.slice(8) + "</span></td>";
       cwTrucks.forEach(function (t) {
         var key = cellKey(t.id, ds, s);
-        h += schedCellHtml(key, OFFDAYS[t.id + "|" + ds]);
+        h += schedCellHtml(key, OFFDAYS[t.id + "|" + ds], false, "", true);
       });
       h += "</tr>";
     }
@@ -860,7 +905,7 @@ function dvChip(o, v, truck, day) {
   }
   if (isExt(o)) {
     var tag = function (t) { return t ? ' <span class="appt">APPT ' + esc(t) + "</span>" : ""; };
-    var lines = ["<b>Broker / Customer:</b> " + esc(o.broker_name || "—")];
+    var lines = ["<b>Broker/Customer:</b> " + esc(o.broker_name || "—")];
     var cs = o.route_mode === "custom" ? orderStops(o.id) : null;
     if (cs && cs.length) {
       var nPick = cs.filter(function (s) { return s.stop_type === "pickup"; }).length, nDrop = cs.length - nPick, cp = 0, cd = 0;
@@ -916,6 +961,42 @@ function dvMaps(o) {
   var loc = !isExt(o) && o.customer_party_id ? locFor(o.customer_party_id) : null, u = dvMapImg(loc && loc.map_url);
   return u ? [{ k: "store", label: "Store Map", url: u, name: o.customer_name || "Store" }] : [];
 }
+/* Every map on file for a load's places, for the side window: each pickup and drop of an external load (every stop of a
+   multi-stop route) or internal freight, and a bag order's store. Same full-screen viewer as the drivers' Store Map. */
+function loadMapsAll(o) {
+  if (!o) return [];
+  var out = [], seen = {}, add = function (lid, label) {
+    var l = lid ? locById(lid) : null, u = l ? dvMapImg(l.map_url) : "";
+    if (u && !seen[lid]) { seen[lid] = 1; out.push({ id: lid, label: label, name: l.name || label }); }
+  };
+  if (!isExt(o) && !o.is_transfer) { var sl = o.customer_party_id ? locFor(o.customer_party_id) : null; if (sl) add(sl.id, "Store Map"); return out; }
+  var stops = o.route_mode === "custom" ? orderStops(o.id) : null;
+  if (stops && stops.length) {
+    var np = 0, nd = 0, tp = stops.filter(function (x) { return x.stop_type === "pickup"; }).length, td = stops.length - tp;
+    stops.forEach(function (x) { var isP = x.stop_type === "pickup", n = isP ? ++np : ++nd; add(x.location_id, (isP ? "Pickup" : "Drop") + ((isP ? tp : td) > 1 ? " " + n : "") + " Map"); });
+  } else { add(o.pickup_location_id, "Pickup Map"); add(o.delivery_location_id, "Drop Map"); }
+  return out;
+}
+function loadMapsHtml(o) {
+  var ms = loadMapsAll(o);
+  return ms.length ? '<div><div class="sec-h">Maps</div><div class="dw-maps">' + ms.map(function (m) {
+    return '<button class="btn sm" data-smap-loc="' + m.id + '" data-smap-label="' + esc(m.label) + '" title="' + esc(m.name) + '">' + esc(m.label) + "</button>";
+  }).join("") + "</div></div>" : "";
+}
+document.addEventListener("click", function (e) {
+  var b = e.target.closest && e.target.closest("[data-smap-loc]"); if (!b) return;
+  e.stopPropagation();
+  var l = locById(b.getAttribute("data-smap-loc")), u = l ? dvMapImg(l.map_url) : "", label = b.getAttribute("data-smap-label") || "Map";
+  if (!u || document.querySelector(".smap")) return;
+  var el = document.createElement("div");
+  el.className = "smap"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", label);
+  el.innerHTML = '<div class="smap-top"><button class="btn" data-smap-close>Close</button>' +
+    '<div class="smap-title"><b>' + esc(l.name || "") + "</b><span>" + esc(label) + "</span></div>" +
+    '<a class="btn" href="' + esc(u) + '" target="_blank" rel="noopener">Open Full Size</a></div>' +
+    '<div class="smap-body"><img src="' + esc(u) + '" alt="' + esc(label + " for " + (l.name || "")) + '"></div>';
+  document.body.appendChild(el);
+  document.body.style.overflow = "hidden";
+}, true);
 function dvStoreMapBtn(o) {
   return dvMaps(o).map(function (m) { return '<button class="btn sm" data-smap-dv="' + o.id + '" data-smap-k="' + m.k + '">' + m.label + "</button>"; }).join("");
 }
@@ -952,7 +1033,7 @@ function dvSlotCellsHtml(key) {
   var chipBody = ch.html ? '<div class="load-txt' + (ch.color ? "" : " unfilled") + '"' +
     (isHex(ch.color) ? ' style="background:' + ch.color + ";color:" + textOn(ch.color) + '"' : "") + ">" + ch.html +
     (o && o.is_transfer && dvMaps(o).length ? '<div class="chip-scan">' + dvStoreMapBtn(o) + "</div>" : "") +
-    (o && !o.is_transfer ? '<div class="chip-scan">' + dvStoreMapBtn(o) + '<button class="btn sm dv-dead" tabindex="-1" title="Drivers use this on their own page">Scan POD / BOL</button>' +
+    (o && !o.is_transfer ? '<div class="chip-scan">' + dvStoreMapBtn(o) + '<button class="btn sm dv-dead" tabindex="-1" title="Drivers use this on their own page">Scan POD</button>' +
       dvScanStatusHtml(o.id) + "</div>" : "") + "</div>" : "";
   if (cellIsOff(key)) {
     // one slot marked off: a striped row with OFF, the way the driver's own page shows it
@@ -967,18 +1048,19 @@ function dvSlotCellsHtml(key) {
   }
   var driverNoteInput = '<textarea class="dv-note" data-notekey="' + key + '" data-oid="' + o.id +
     '" placeholder="Note">' + esc(o.driver_note || "") + "</textarea>";
-  var cn = !isExt(o) && o.customer_party_id ? (locFor(o.customer_party_id) || {}).notes || "" : "";
+  // Exactly the driver's columns: Dispatch Notes is the order's note to the driver only (customer notes never go out),
+  // and Driver Notes lists what the driver sent (they have no Add Note button any more).
   var dnotes = dvDriverNotesHtml(o.id);
   return '<div class="dv-cell" data-key="' + key + '" draggable="true" data-oid="' + o.id + '" data-from="' + key +
     '" style="cursor:grab">' + chipBody + "</div>" +
     // The numbers come from the load itself: click one to open the load's side
     // window, where they're edited (and reach drivers on the next push).
     dvNum(o, o.rexius_order_no) +
-    '<div class="dv-cell">' + driverNoteInput + (cn ? '<div class="dv-cust-note">' + esc(cn) + "</div>" : "") + "</div>" +
+    '<div class="dv-cell">' + driverNoteInput + "</div>" +
     dvNum(o, isExt(o) ? o.po_number : "") +
     dvNum(o, isExt(o) ? o.delivery_number : "") +
     dvNum(o, isExt(o) ? o.broker_load_no : "") +
-    '<div class="dv-cell">' + (o.is_transfer ? "" : '<button class="btn sm dv-dead" tabindex="-1" title="Drivers use this on their own page">Add Note</button>') + dnotes + "</div>";
+    '<div class="dv-cell">' + dnotes + "</div>";
 }
 /* Repaints one Driver Tabs slot in place after its data changes (drag-drop
    move, note save) — finds the slot's Load cell by data-key, then swaps it
@@ -1327,7 +1409,7 @@ function vOrders(kind) {
     secondary: ordersToolbarExtras() + trackerBulkButtonsHtml("ext"),
     primary: '<button class="btn pri sm orders-primary-btn" id="new-order">New Order</button>'
   });
-  h += '<div class="drop" id="rc-drop" style="margin:8px 14px 10px"><b>Drop a rate con here</b> or click to upload or paste</div>';
+  h += '<div class="drop" id="rc-drop" style="margin:8px 14px 10px"><b>Drop a rate con here</b> or click for a new external order</div>';
   h += '<div class="grid-wrap tracker-scroll"><table class="data order-tracker external-tracker" style="width:2132px"><thead><tr>' +
     trackerSelTh("ext") +
     trackerOpenTh() +
@@ -1510,7 +1592,7 @@ function vInternal() {
 
   var h = toolbarHtml("Bag Orders", {
     className: "orders-toolbar", context: yearPicker(),
-    secondary: ordersToolbarExtras() + '<button class="btn sm" id="int-add" title="Reserve the next order number for this month">Add One Order</button>' + trackerBulkButtonsHtml("int"),
+    secondary: ordersToolbarExtras() + '<button class="btn sm" id="int-add" title="Add a bag order (the next free number is filled in)">Add One Order</button>' + trackerBulkButtonsHtml("int"),
     primary: '<button class="btn pri sm orders-primary-btn" id="int-bulk">Add Orders</button>'
   });
 
