@@ -488,3 +488,20 @@ th.carriercol{background:var(--panel-2)}
 .plc-up-thumb em{display:flex;align-items:center;justify-content:center;width:100%;height:100%;font-style:normal;font-weight:700;color:var(--ink-2)}
 .plc-up-thumb .plc-x{top:2px;right:2px;width:20px;height:20px;font-size:13px}
 
+/* Current Week: a tapped load's full card in a small pop-up (loadpop.js), centered with a Close button, on iPad and phone alike. */
+.lpop{position:fixed;inset:0;z-index:600;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;padding:16px;
+  opacity:0;transition:opacity .15s ease}
+.lpop.on{opacity:1}
+.lpop-card{background:var(--panel);border:1px solid var(--rule-2);border-radius:var(--r-lg);box-shadow:0 24px 70px rgba(0,0,0,.4);
+  width:min(480px,100%);max-height:calc(100vh - 32px);display:flex;flex-direction:column;overflow:hidden;transform:translateY(8px);transition:transform .15s ease}
+.lpop.on .lpop-card{transform:none}
+.lpop-top{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--rule);flex:none}
+.lpop-title{flex:1;min-width:0;display:flex;flex-direction:column}
+.lpop-title b{font-size:18px}
+.lpop-title span{color:var(--ink-3);font-size:var(--fs-label)}
+.lpop-top .btn,.lpop-ft .btn{min-height:44px;font-size:15px;padding:8px 16px}
+.lpop-body{overflow:auto;-webkit-overflow-scrolling:touch;padding:12px 14px}
+.lpop-body .drv-card{margin:0}
+.lpop-ft{padding:12px 14px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--rule);flex:none;display:flex}
+.lpop-ft .btn{flex:1}
+@media(max-width:600px){.lpop{padding:12px}.lpop-card{max-height:calc(100vh - 24px)}}

@@ -724,6 +724,8 @@
                     var key = t.truck_id + "|" + ds + "|" + (s + 1), lines = r.chip.split("\n").filter(function (x) { return x.trim(); });
                     var ord = S.orders && S.orders[S.loadOrder[key]];
                     var go = open ? ' role="button" tabindex="0" data-go="' + esc(t.truck) + "|" + ds + '"' : "";
+                    // Drivers: tapping a load opens its full card in a pop-up (loadpop.js), any driver's load.
+                    if (!isBagPlant() && window.Dept12LoadPop) go = ' role="button" tabindex="0" data-popkey="' + esc(key) + '"';
                     // Bag plant: the dashboard's chip (title, City → City, order numbers,
                     // flags), big for bag orders and quieter for everything else.
                     if (ord && (isBagPlant() || (ord.kind !== "internal" && !ord.is_transfer))) {
@@ -732,8 +734,8 @@
                     }
                     if (isBagPlant()) { h += bagPlantCell(lines, r, S.loadKind[key]); return; }
                     h += '<td><div class="cell"><div class="chip' + (r.color ? " filled" : "") + '"' +
-                        (open ? go : ' style="cursor:default;' + fillStyle(r.color) + '"') +
-                        (open && r.color ? ' style="' + fillStyle(r.color) + '"' : "") + '><div class="who">' + esc(lines[0]) + "</div>" +
+                        (go ? go : ' style="cursor:default;' + fillStyle(r.color) + '"') +
+                        (go && r.color ? ' style="' + fillStyle(r.color) + '"' : "") + '><div class="who">' + esc(lines[0]) + "</div>" +
                         lines.slice(1).map(function (x) { return '<div class="dnote">' + esc(x) + "</div>"; }).join("") +
                         (ord && ord.kind === "internal" && !ord.is_transfer ? flagsHtml(bagFlags(ord)) : "") + "</div></div></td>";
                 });
@@ -1162,6 +1164,26 @@
         return h + "</div></div></div>";
     }
 
+    // One load's card for the Current Week pop-up (loadpop.js): the card that truck's driver sees on their own tab, read only
+    // (no scan button, no notes of their own).
+    function popCard(key) {
+        var p = S.payload, k = String(key).split("|"); if (!p) return null;
+        var t = (p.current_week || []).filter(function (x) { return String(x.truck_id) === k[0]; })[0], di = p.dates.indexOf(k[1]);
+        if (!t || di < 0) return null;
+        var r = t.rows[di * p.slots_per_day + (+k[2] - 1)] || {}, dp = dParts(k[1]);
+        S.chipTitle[key] = String(r.chip || "").split("\n")[0];
+        var fields = [["Rexius Order #", rexiusOrderNo(key)], ["PO / PU #", r.po_number],
+        ["Delivery #", r.delivery_number], ["Load #", loadNo(key)]].filter(function (f) { return f[1]; });
+        return {
+            driver: dFirst(t.driver) || String(t.truck), truck: String(t.truck || ""),
+            when: dp.dow + " " + (+k[1].slice(5, 7)) + "/" + k[1].slice(8, 10),
+            canOpen: allowedTab(String(t.truck)) && S.tab !== String(t.truck),
+            html: '<div class="drv-card"><div class="load-txt' + (r.color ? "" : " unfilled") + '" style="' + fillStyle(r.color) + '">' + storeMapBtn(key) + tabChipHtml(key, r) + "</div>" +
+                (r.notes ? '<div class="dvx-note dvx-note-card-line"><span class="dvx-note-tag">Note</span>' + esc(r.notes) + "</div>" : "") +
+                (fields.length ? "<dl>" + fields.map(function (f) { return "<dt>" + f[0] + "</dt><dd>" + esc(f[1]) + "</dd>"; }).join("") + "</dl>" : "") + "</div>"
+        };
+    }
+
     /* ── Render ───────────────────────────────────────────────────────────── */
     var NARROW = window.matchMedia("(max-width: 900px)");
     function render() {
@@ -1234,6 +1256,10 @@
         who: function () { return APP_MODE ? S.who : null; },
         toast: toast,
         redraw: function () { if (!S.noteKey) { S.keepScroll = true; render(); } },
+        openTab: function (tab) { openTab(tab); }
+    });
+    if (window.Dept12LoadPop) window.Dept12LoadPop.init({
+        card: function (key) { return popCard(key); },
         openTab: function (tab) { openTab(tab); }
     });
 
