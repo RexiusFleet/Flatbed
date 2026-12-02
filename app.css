@@ -1921,6 +1921,9 @@ table.grid thead th .trk{font-size:var(--fs-body-sm);margin-top:1px;display:bloc
 .no-pick b{font-size:var(--fs-body-lg)}
 .no-pick span{font-size:var(--fs-label);color:var(--ink-3)}
 .no-pick:hover{border-color:var(--brand);background:var(--panel-2)}
+/* Upload a Rate Con doubles as a drop box: dashed, and lit up while a file is dragged over it. */
+.no-pick.no-drop{border-style:dashed;border-width:1.5px;padding:18px 14px}
+.no-pick.no-drop.over{border-color:var(--focus);background:var(--focus-soft);border-style:solid}
 @media(max-width:980px){.gs{min-width:0;flex:1 1 90px}#hdr-new-order{margin-left:6px}}
 /* Phones: the search box gets the room (the name beside the logo hides) and its results use the whole width. */
 @media(max-width:600px){.brand-copy{display:none}.gs{flex:1 1 120px}.gs-res{position:fixed;left:8px;right:8px;top:52px;max-height:70vh}

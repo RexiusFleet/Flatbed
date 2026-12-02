@@ -2062,11 +2062,29 @@ function newOrderModal() {
 }
 function newExternalModal() {
   openModal('<div class="modal-hd"><h2>New External Order</h2></div><div class="modal-body"><div class="no-grid">' +
-    '<button class="no-pick" id="no-ext-upload" type="button"><b>Upload a Rate Con</b><span>Reads a PDF and fills the order</span></button>' +
+    '<button class="no-pick no-drop" id="no-ext-upload" type="button"><b>Upload a Rate Con</b><span>Drag the PDF here (from Outlook or a folder), or click to choose it</span></button>' +
     '<button class="no-pick" id="no-ext-paste" type="button"><b>Paste Text</b><span>An email or any text with the load</span></button>' +
     '<button class="no-pick" id="no-ext-blank" type="button"><b>Blank Order</b><span>Start empty and fill it in</span></button>' +
     '</div></div><div class="modal-ft"><button class="btn" id="no-back" type="button">Back</button><button class="btn" id="modal-cancel">Cancel</button></div>');
 }
+/* New Order -> External Order: "Upload a Rate Con" is a drop box. Drag a PDF onto it (an Outlook attachment, a file from a
+   folder) and it's read at once; the file chooser only opens when you click the box. */
+document.addEventListener("dragover", function (e) {
+  var z = e.target.closest && e.target.closest("#no-ext-upload"); if (!z) return;
+  e.preventDefault(); e.stopPropagation(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; z.classList.add("over");
+}, true);
+document.addEventListener("dragleave", function (e) {
+  var z = e.target.closest && e.target.closest("#no-ext-upload"); if (z && !z.contains(e.relatedTarget)) z.classList.remove("over");
+}, true);
+document.addEventListener("drop", function (e) {
+  var z = e.target.closest && e.target.closest("#no-ext-upload"); if (!z) return;
+  e.preventDefault(); e.stopPropagation(); z.classList.remove("over");
+  var files = [].slice.call((e.dataTransfer && e.dataTransfer.files) || []);
+  var pdf = files.filter(function (f) { return f.type === "application/pdf" || /\.pdf$/i.test(f.name || ""); })[0];
+  if (pdf) { closeModal(); ingestRateCon(pdf); return; }
+  toast(files.length ? "That isn't a PDF. Drop the rate con PDF." :
+    "Nothing came through. If Outlook won't drag it here, save the attachment first and drag it from the folder.", true);
+}, true);
 function newBagPanel() {
   closeModal(); DRAWER_OID = null;
   setDrawerHtml('<div class="dw-hd"><div style="flex:1"><h2 id="dw-title">New Bag Order</h2><div class="sub">Enter the order number</div></div>' +
