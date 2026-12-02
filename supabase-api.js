@@ -563,6 +563,16 @@ var EXTRA_COLS = [
     apply: function (orders, rows) { var byId = {}; rows.forEach(function (r) { byId[r.id] = r.miles_confirmed_at; });
       orders.forEach(function (o) { o.miles_confirmed_at = byId[o.id] || null; }); } }
 ];
+/* Tell every driver / bag plant page that's open that a new schedule is out (Supabase Realtime, channel "schedule-published").
+   They then check the publish time and reload the schedule within a second or two; the ping itself changes nothing, so a
+   stray one only costs them one small read. If it doesn't get through, the pages still check every 2 minutes. */
+function publishPing(at) {
+  accessToken().then(function (tok) {
+    return fetch(SB_URL + "/realtime/v1/api/broadcast", { method: "POST",
+      headers: { "apikey": SB_KEY, "Authorization": "Bearer " + tok, "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: [{ topic: "schedule-published", event: "published", payload: { at: at || new Date().toISOString() } }] }) });
+  }).catch(function () { /* the 2-minute check covers it */ });
+}
 function extraRows(q) { return rest("GET", q).catch(function () { return null; }); }
 function loadWithColumns() {
   var early = !BOOT ? EXTRA_COLS.map(function (c) { return extraRows(c.q); }) : null;
@@ -733,6 +743,7 @@ var ROUTES = {
         (payload.docs[x.order_id] = payload.docs[x.order_id] || []).push({ id: x.id, name: x.original_filename || "Paperwork", path: x.storage_path, type: x.doc_type || "" });
       });
       return rpc("api_publish_schedule", { d: { payload: payload, raw: raw } }).then(function (res) {
+        publishPing(res && res.published_at);
         return { pushed: payload.drivers.map(function (x) { return x.truck; }), week_start: payload.week_start,
                  published_at: res && res.published_at };
       });

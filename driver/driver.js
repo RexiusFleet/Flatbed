@@ -1357,6 +1357,11 @@
     setInterval(checkPublished, CHECK_MS);
     document.addEventListener("visibilitychange", function () { if (!document.hidden) checkPublished(); });
     window.addEventListener("pageshow", checkPublished);
+    // Publish on the dashboard pings open pages through Supabase Realtime (live.js): they check right away instead of within 2 minutes.
+    if (window.Dept12Live && !DEMO) window.Dept12Live.init({
+        base: function () { return { url: SB_URL, key: SB_KEY }; },
+        check: function () { checkPublished(); }
+    });
     document.addEventListener("input", function (e) {
         if (e.target.id === "login-driver") { $("#login-go").disabled = !e.target.value.trim(); $("#login-err").textContent = ""; }
     });
