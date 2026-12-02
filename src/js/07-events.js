@@ -1637,7 +1637,7 @@ function numFieldKind(el) {
   if (el.type && !/^(text|tel|search)$/.test(el.type) && el.tagName === "INPUT") return null;
   var td = el.classList.contains("cell-input") ? el.closest("td[data-field]") : null;
   var f = el.dataset.cf || el.dataset.field || el.dataset.of || (td && td.dataset.field) || "";
-  if (el.hasAttribute("data-empphone") || /phone/i.test(f)) return "phone";
+  if (el.hasAttribute("data-empphone") || el.hasAttribute("data-stopphone") || /\.phone$/.test(el.dataset.afr || "") || /phone/i.test(f)) return "phone";
   if (f === "rexius_order_no" || el.id === "no-bag-num") return "order";
   return null;
 }

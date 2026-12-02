@@ -339,15 +339,27 @@
     }
 
     /* ── View log: tells the dashboard when each truck last opened what.
-       Sent at most once every 5 minutes per kind. ───────────────────────── */
+       Sent at most once a minute per kind, but always right away when a newer schedule is on screen (a publish), and only
+       while the page is really in front. ───────────────────────── */
     function logView(kind) {
-        if (DEMO || !S.who || S.who.role !== "driver") return;
-        var last = S.viewSent[kind] || 0;
-        if (Date.now() - last < 300000) return;
-        S.viewSent[kind] = Date.now();
+        if (DEMO || !S.who || S.who.role !== "driver" || document.hidden) return;
+        var last = S.viewSent[kind] || 0, pub = S.loadedAt ? +S.loadedAt : 0;
+        S.viewFor = S.viewFor || {};
+        if (Date.now() - last < 60000 && S.viewFor[kind] === pub) return;
+        S.viewSent[kind] = Date.now(); S.viewFor[kind] = pub;
         (APP_MODE ? rpcPublic("app_log_view", { p_emp: S.who.emp, p_kind: kind })
             : rpcPublic("public_log_view", { p_truck: String(S.who.truck), p_kind: kind, p_driver: S.who.name })).catch(function () { S.viewSent[kind] = 0; });
     }
+
+    // What's on screen: Current Week, or the driver's OWN tab (another driver's tab or the Pick/Drop List isn't logged).
+    function logTabView() {
+        if (!S.who || S.tab === "pd") return;
+        var d = S.tab === "cw" ? null : driverByTruck(S.tab);
+        if (!d) logView("cw");
+        else if (String(d.truck) === String(S.who.truck)) logView("own");
+    }
+    // Back to the page (the tablet woke up, the driver came back from another app): that counts as opening it again.
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) logTabView(); });
 
     /* ── Data ─────────────────────────────────────────────────────────────── */
     // The last schedule that loaded is kept on the phone, so reopening the page with no signal still shows it (with a "No signal" note).
@@ -1240,7 +1252,7 @@
         var title = d ? (dFirst(d.driver) || "Unassigned") + " · " + d.truck : "Current Week";
         $("#main").innerHTML = toolbarHtml(title) + noticeHtml() +
             (d ? (NARROW.matches ? vDriverCards(d) : vDriverGrid(d)) : vCurrentWeek());
-        logView(d ? "own" : "cw");
+        logTabView();
         var sc = $("#main .grid-wrap, #main .drv-scroll");
         if (S.scrollTo) {
             var target = document.getElementById("d-" + S.scrollTo);

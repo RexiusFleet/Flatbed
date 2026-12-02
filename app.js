@@ -2249,13 +2249,13 @@ function afResolveStop(s) {
     var m0 = afMatchLocation(s); if (m0) return Promise.resolve({ id: m0.id, conf: "ok" });
     if (!s.name || !s.city) return Promise.resolve(null);
     var st = String(s.state || "").trim();
-    return api("location", { name: s.name.trim(), address: s.address || null, city: s.city.trim(), state: /^[a-z]{2}$/i.test(st) ? st.toUpperCase() : (st || null), postal_code: s.zip || null })
+    return api("location", { name: s.name.trim(), address: s.address || null, city: s.city.trim(), state: /^[a-z]{2}$/i.test(st) ? st.toUpperCase() : (st || null), postal_code: s.zip || null, phone: s.phone || null })
       .then(function (loc) { return { id: loc.id, conf: "ok" }; });
   }
   var m = afMatchLocation(s);
   if (m) return Promise.resolve({ id: m.id, conf: s.conf === "ok" || m.by === "address" ? "ok" : "check" });
   if (s.conf !== "ok" || !s.name || !s.city) return Promise.resolve(null);
-  return api("location", { name: s.name, address: s.address || null, city: s.city, state: s.state || null, postal_code: s.zip || null })
+  return api("location", { name: s.name, address: s.address || null, city: s.city, state: s.state || null, postal_code: s.zip || null, phone: s.phone || null })
     .then(function (loc) { return { id: loc.id, conf: "check" }; });
 }
 /* Fill the blank boxes of an order from a (reviewed) rate con. Boxes that already hold something are never changed. */
@@ -3839,16 +3839,16 @@ function dvLighten(hex) {
 function dvPlace(l) {
   return l ? [l.name, l.address, [l.city, l.state].filter(Boolean).join(" ")].filter(Boolean).join(", ") : "";
 }
-// A stop's phone at the end of its PICK / DROP line, the same as drivers get (driver.js placePhone).
-function dvPhone(l) { var ph = l ? String(l.phone || "").trim() : ""; return ph ? ", " + esc(ph) : ""; }
+// A stop's phone at the end of its PICK / DROP line, the same as drivers get (driver.js placePhone): the order's own number, or the place's.
+function dvPhone(o, locId) { var ph = locId ? stopPhone(o, locId) : ""; return ph ? ", " + esc(ph) : ""; }
 /* The chip text and fill a driver gets for one slot. */
 function dvChip(o, v, truck, day) {
   if (!o) return { html: v && v.text ? esc(v.text) : "", color: v && v.fmt && v.fmt.fill || (v && v.cat) || null };
   if (o.is_transfer) {
     var dept = departmentById(o.transfer_department_id);
     // the Pickup and Drop (when either is set) print the same way as on an external load
-    var pd = o.pickup_location_id || o.delivery_location_id ? "\n\n<b>PICK:</b> " + esc(dvPlace(locById(o.pickup_location_id))) + dvPhone(locById(o.pickup_location_id)) +
-      "\n\n<b>DROP:</b> " + esc(dvPlace(locById(o.delivery_location_id))) + dvPhone(locById(o.delivery_location_id)) : "";
+    var pd = o.pickup_location_id || o.delivery_location_id ? "\n\n<b>PICK:</b> " + esc(dvPlace(locById(o.pickup_location_id))) + dvPhone(o, o.pickup_location_id) +
+      "\n\n<b>DROP:</b> " + esc(dvPlace(locById(o.delivery_location_id))) + dvPhone(o, o.delivery_location_id) : "";
     return { html: esc([o.notes, o.driver_note].filter(Boolean).join("\n") || "(no load info)") + pd,
              color: dept && isHex(dept.color) ? dept.color : null };
   }
@@ -3860,11 +3860,11 @@ function dvChip(o, v, truck, day) {
       var nPick = cs.filter(function (s) { return s.stop_type === "pickup"; }).length, nDrop = cs.length - nPick, cp = 0, cd = 0;
       cs.forEach(function (s) {
         var isP = s.stop_type === "pickup", n = isP ? ++cp : ++cd, tot = isP ? nPick : nDrop;
-        lines.push("", "<b>" + (isP ? "PICK" : "DROP") + (tot > 1 ? " " + n : "") + ":</b> " + esc(dvPlace(locById(s.location_id))) + dvPhone(locById(s.location_id)) + tag(s.notes));
+        lines.push("", "<b>" + (isP ? "PICK" : "DROP") + (tot > 1 ? " " + n : "") + ":</b> " + esc(dvPlace(locById(s.location_id))) + dvPhone(o, s.location_id) + tag(s.notes));
       });
     } else {
-      lines.push("", "<b>PICK:</b> " + esc(dvPlace(locById(o.pickup_location_id))) + dvPhone(locById(o.pickup_location_id)) + tag(apptGet(o.id, "pick")),
-        "", "<b>DROP:</b> " + esc(dvPlace(locById(o.delivery_location_id))) + dvPhone(locById(o.delivery_location_id)) + tag(apptGet(o.id, "drop")));
+      lines.push("", "<b>PICK:</b> " + esc(dvPlace(locById(o.pickup_location_id))) + dvPhone(o, o.pickup_location_id) + tag(apptGet(o.id, "pick")),
+        "", "<b>DROP:</b> " + esc(dvPlace(locById(o.delivery_location_id))) + dvPhone(o, o.delivery_location_id) + tag(apptGet(o.id, "drop")));
     }
     return { html: lines.join("\n"),
       color: truck && truck.driver_color ? dvLighten(truck.driver_color) : null };
@@ -7380,6 +7380,14 @@ function routeAddr(l) {
   var cs = [l.city, l.state].filter(Boolean).join(", ");
   return [l.address, [cs, l.postal_code].filter(Boolean).join(" ")].filter(Boolean).join(", ");
 }
+/* A stop's phone: the order's own number for that place (custom value "phone:<location id>", set in the Phone box), or
+   the place's phone on the Pick/Drop List. Drivers get the same number at the end of the PICK / DROP line. */
+var PHONE_ASK = null;   // { oid, locId, val }: an order-only phone just saved, asking whether to update the place too
+function orderPhoneOwn(o, locId) { var v = locId && o && o.custom ? o.custom["phone:" + locId] : null; return v != null && String(v).trim() ? String(v).trim() : null; }
+function stopPhone(o, locId) {
+  var own = orderPhoneOwn(o, locId); if (own != null) return own;
+  var l = locId ? locById(locId) : null; return l && l.phone ? String(l.phone).trim() : "";
+}
 function routeSectionHtml(o, sug, locked) {
   var oid = o.id, stops = drawerRouteStops(o), custom = o.route_mode === "custom";
   // Delivered/billed multi-stop routes are read-only (the database protects history). A normal order stays editable.
@@ -7387,12 +7395,12 @@ function routeSectionHtml(o, sug, locked) {
     return '<div class="route-summary">' + stops.map(function (s, i) {
       var l = s.location_id ? locById(s.location_id) : null;
       return '<span><strong>' + (i + 1) + " " + (s.stop_type === "pickup" ? "PICK" : "DROP") + "</strong> " + esc(l ? l.name : "— location needed —") +
-        (l && routeAddr(l) ? ", " + esc(routeAddr(l)) : "") + (s.appt ? ' · <i>' + esc(s.appt) + "</i>" : "") + "</span>"; }).join("") + "</div>";
+        (l && routeAddr(l) ? ", " + esc(routeAddr(l)) : "") + (stopPhone(o, s.location_id) ? ", " + esc(stopPhone(o, s.location_id)) : "") + (s.appt ? ' · <i>' + esc(s.appt) + "</i>" : "") + "</span>"; }).join("") + "</div>";
   }
   var sel = ROUTE_SEL && ROUTE_SEL.oid === oid && ROUTE_SEL.i < stops.length ? ROUTE_SEL.i : null;
   var prefilled = !custom && ((!o.pickup_location_id && sug.pickup) || (!o.delivery_location_id && sug.delivery));
   var h = '<div class="grid-wrap route-wrap"><table class="data route-tbl"><thead><tr><th class="rowgut-h" style="width:34px">#</th>' +
-    '<th style="width:104px">Type</th><th>Pick / Drop</th><th style="width:30%">Appointment</th></tr></thead><tbody>';
+    '<th style="width:104px">Type</th><th>Pick / Drop</th><th style="width:118px">Phone</th><th style="width:24%">Appointment</th></tr></thead><tbody>';
   stops.forEach(function (st, i) {
     var l = st.location_id ? locById(st.location_id) : null, isP = st.stop_type === "pickup", lockType = i === 0 || locked;
     var field = custom ? "stop:" + i : (i === 0 ? "pickup_location_id" : "delivery_location_id");
@@ -7406,6 +7414,12 @@ function routeSectionHtml(o, sug, locked) {
       '<td class="rt-loc">' + locCombo(oid, field, st.location_id, suggest) +
         (locTyped(oid, field, st.location_id) != null ? '<div class="rt-addr rt-unsaved">Not set: pick it from the list, or + Add New Location</div>'
           : l && routeAddr(l) ? '<div class="rt-addr">' + esc(routeAddr(l)) + "</div>" : "") + "</td>" +
+      (function () {
+        var own = l ? orderPhoneOwn(o, st.location_id) : null;
+        return '<td class="rt-phone"><input class="cell-i' + (own != null ? " rt-own" : "") + '" type="text" maxlength="40" data-stopphone="' + i + '" data-locid="' + esc(st.location_id || "") +
+          '" placeholder="' + (l ? "Phone" : "") + '" value="' + esc(l ? stopPhone(o, st.location_id) : "") + '"' + (l ? "" : " disabled") +
+          (own != null ? ' title="This order’s own number. The Pick/Drop List has ' + esc(l.phone ? String(l.phone).trim() : "no phone") + '."' : "") + "></td>";
+      })() +
       '<td class="rt-appt"><input class="cell-i" type="text" maxlength="120" data-stopappt="' + i + '" placeholder="e.g. 10/8 7-9 AM" value="' + esc(st.appt || "") + '">' +
         "</td></tr>";
   });
@@ -7417,6 +7431,12 @@ function routeSectionHtml(o, sug, locked) {
     h += '<div class="note-bar" style="margin-top:7px">This order is delivered or billed, so its route is locked: no extra stops. Open an order that is not delivered yet to add stops.</div>';
   }
   if (prefilled) h += '<div class="note-bar" style="margin-top:7px">Prefilled from the rate con — confirm each or pick from the list.</div>';
+  var ask = PHONE_ASK && PHONE_ASK.oid === oid ? PHONE_ASK : null, al = ask ? locById(ask.locId) : null;
+  if (al && orderPhoneOwn(o, ask.locId) != null) {
+    h += '<div class="note-bar rt-phone-ask"><span>Saved <b>' + esc(ask.val) + "</b> for this order only. " + esc(al.name) + " on the Pick/Drop List has " +
+      (al.phone ? "<b>" + esc(String(al.phone).trim()) + "</b>" : "no phone") + '.</span><span class="rt-phone-btns"><button class="btn sm pri" type="button" data-phone-place="1">Update The Place Too</button>' +
+      '<button class="btn sm" type="button" data-phone-keep="1">Just This Order</button></span></div>';
+  }
   return h;
 }
 // Re-open the side window without losing the scroll position or where the cursor was (Tab after picking a
@@ -7547,6 +7567,41 @@ document.addEventListener("change", function (e) {
   }
   var w4 = drawerRouteStops(o); if (!w4[i]) return; w4[i].appt = text;
   routeApply(o.id, w4, ROUTE_SEL && ROUTE_SEL.oid === o.id ? ROUTE_SEL.i : null);
+});
+/* Phone box on a stop: a different number is saved for this order only (the place keeps its own), then the side window
+   asks whether to put it on the place too. Emptying the box, or typing the place's own number, goes back to the place's. */
+function orderPhoneSet(oid, locId, value) {
+  return api("row/custom", { table: "orders", id: oid, key: "phone:" + locId, value: value }).then(function (row) {
+    var o = order(oid); if (o) o.custom = (row && row.custom) || o.custom || {};
+    if (o && !o.custom) o.custom = {};
+    if (o && value == null) delete o.custom["phone:" + locId];
+  });
+}
+document.addEventListener("change", function (e) {
+  if (!DRAWER_OID) return;
+  var inp = e.target.closest && e.target.closest("[data-stopphone]"); if (!inp) return;
+  var o = order(DRAWER_OID), locId = inp.getAttribute("data-locid"), l = locId ? locById(locId) : null; if (!o || !l) return;
+  var v = inp.value.trim(), base = String(l.phone || "").trim(), same = !v || v === base;
+  if (same && orderPhoneOwn(o, locId) == null) { inp.value = base; return; }
+  orderPhoneSet(o.id, locId, same ? null : v).then(function () {
+    PHONE_ASK = same ? null : { oid: o.id, locId: locId, val: v };
+    render(); routeReopen(o.id); refreshDrawerChipPreview();
+  }).catch(function (err) { toast(err.message, true); });
+});
+document.addEventListener("click", function (e) {
+  var up = e.target.closest && e.target.closest("[data-phone-place]"), keep = e.target.closest && e.target.closest("[data-phone-keep]");
+  if (!up && !keep) return;
+  var a = PHONE_ASK; if (!a) return;
+  if (keep) { PHONE_ASK = null; routeReopen(a.oid); return; }
+  up.disabled = true;
+  api("row", { table: "locations", id: a.locId, values: { phone: a.val } }).then(function (row) {
+    patchLocalRow("locations", a.locId, row);
+    return orderPhoneSet(a.oid, a.locId, null);            // the place has it now, so this order just uses the place's number
+  }).then(function () {
+    var l = locById(a.locId); PHONE_ASK = null;
+    render(); routeReopen(a.oid); refreshDrawerChipPreview();
+    toast("Phone updated on " + (l ? l.name : "the place") + " in the Pick/Drop List");
+  }).catch(function (err) { up.disabled = false; toast(err.message, true); });
 });
 // The dimmed backdrop is shared with the order side window: it stays while that is still open.
 function closeModal() { var m = $("#modal"); if (m) m.classList.remove("on"); if (!$("#drawer").classList.contains("on")) $("#scrim").classList.remove("on"); }
@@ -8719,14 +8774,14 @@ function afFormHtml(p) {
      the rate con; it's added to the list when the order is created. The read address shows under the box for reference. */
   function stop(which, label) {
     var s = p[which] || {}, mt = (s.name || s.address) ? afMatchLocation(s) : null, loc = mt ? locById(mt.id) : null;
-    var read = [s.name, s.address, [s.city, s.state].filter(Boolean).join(" "), s.zip].filter(Boolean).join(", ");
+    var read = [s.name, s.address, [s.city, s.state].filter(Boolean).join(" "), s.zip, s.phone].filter(Boolean).join(", ");
     var nb = function (k, ph, extra) { return '<input data-afr="' + which + "." + k + '" value="' + esc(afStopVal(p, which, k)) + '" placeholder="' + ph + '"' + (extra || "") + ' autocomplete="off">'; };
     return '<div class="afr-stop" data-afstop="' + which + '"><div class="sec-h">' + label + "</div>" +
       '<div class="afr-loc-wrap"><input class="afr-loc" data-afloc="' + which + '" data-locid="' + (loc ? loc.id : "") + '" value="' + esc(loc ? loc.name : (s.name || "")) +
         '" placeholder="Search Picks and Drops" autocomplete="off"><div class="addr-sug afr-sug" hidden></div></div>' +
       (read ? '<div class="afr-read">Read: ' + esc(read) + "</div>" : "") +
       '<div class="afr-new"' + (loc || !read ? " hidden" : "") + '><div class="afr-grid">' + nb("name", "Name") + nb("address", "Address") + nb("city", "City") +
-        '<div class="afr-row2">' + nb("state", "State", ' maxlength="2"') + nb("zip", "ZIP") + "</div></div></div>" +
+        '<div class="afr-row2">' + nb("state", "State", ' maxlength="2"') + nb("zip", "ZIP") + nb("phone", "Phone", ' inputmode="tel"') + "</div></div></div>" +
       '<div class="afr-appt">' + nb("appt", "Appointment") + "</div>" +
       '<div class="afr-hint" id="afr-hint-' + which + '"></div></div>';
   }
@@ -8751,7 +8806,7 @@ function afFormBind(root, p) {
     if (lid) { var l = locById(lid) || {}; return { location_id: lid, name: l.name || "", address: l.address || "", city: l.city || "", state: l.state || "", zip: l.postal_code || "", appt: appt, conf: "ok" }; }
     var st = q(which + ".state").trim();
     var s = { name: q(which + ".name") || (lb ? lb.value.trim() : ""), address: q(which + ".address"), city: q(which + ".city"), state: /^[a-z]{2}$/i.test(st) ? st.toUpperCase() : st,
-      zip: q(which + ".zip"), appt: appt, conf: "ok", isNew: true };
+      zip: q(which + ".zip"), phone: q(which + ".phone"), appt: appt, conf: "ok", isNew: true };
     return s.name || s.address || s.city || s.appt ? s : null;
   }
   function hints() {
@@ -11459,7 +11514,7 @@ function numFieldKind(el) {
   if (el.type && !/^(text|tel|search)$/.test(el.type) && el.tagName === "INPUT") return null;
   var td = el.classList.contains("cell-input") ? el.closest("td[data-field]") : null;
   var f = el.dataset.cf || el.dataset.field || el.dataset.of || (td && td.dataset.field) || "";
-  if (el.hasAttribute("data-empphone") || /phone/i.test(f)) return "phone";
+  if (el.hasAttribute("data-empphone") || el.hasAttribute("data-stopphone") || /\.phone$/.test(el.dataset.afr || "") || /phone/i.test(f)) return "phone";
   if (f === "rexius_order_no" || el.id === "no-bag-num") return "order";
   return null;
 }

@@ -320,6 +320,7 @@ function scopeFor(route, d) {
   if (s) return s;
   if (/^order\/(update|cancel|delete)$/.test(route)) return ["orders", orderSub(d.id)];
   if (route === "order/copy" || route === "freight") return ["orders", orderSub(d.order_id)];
+  if (route === "row/custom" && d.table === "orders") return ["orders", orderSub(d.id)];
   if (/^(row|row\/custom|grid\/cell-fmt)$/.test(route)) return ["database", tableSub(d.table, d.id)];
   if (/^(grid\/row|grid\/row\/delete|database\/archive|grid\/row\/reorder)$/.test(route)) return ["database", gridSub(d.grid || "")];
   if (route === "record") return ["database", "custom:" + d.entity_id];
@@ -742,18 +743,18 @@ var ROUTES = {
         if (!x.order_id || !x.storage_path || !ef || ef.driver_visible !== true || !/\.pdf$/i.test(nm)) return;
         (payload.docs[x.order_id] = payload.docs[x.order_id] || []).push({ id: x.id, name: x.original_filename || "Paperwork", path: x.storage_path, type: x.doc_type || "" });
       });
-      // Each pickup and drop on these loads: { location id: { phone } }, from the Pick/Drop List as it is now. The driver page puts
-      // the phone at the end of the PICK / DROP line.
-      payload.places = {};
-      var locs = {}, ords = {};
-      (dbNow().locations || []).forEach(function (l) { locs[l.id] = l; });
+      // Each stop's phone: an order's own number for that place (the Phone box in the side window), otherwise the place's own
+      // (already in what was read). The driver page puts it at the end of the PICK / DROP line.
+      var ords = {}, loadOrder = {};
       (dbNow().orders || []).forEach(function (o) { ords[o.id] = o; });
-      var addPlace = function (id) {
-        var l = id && locs[id], ph = l ? String(l.phone || "").trim() : "";
-        if (ph) payload.places[id] = { phone: ph };
-      };
-      ((raw && raw.orders) || []).forEach(function (ro) { var o = ords[ro.id] || ro; addPlace(o.pickup_location_id); addPlace(o.delivery_location_id); });
-      ((raw && raw.stops) || []).forEach(function (st) { addPlace(st.location_id); });
+      var ownPhone = function (oid, locId) { var c = oid && ords[oid] && ords[oid].custom, v = c && locId ? c["phone:" + locId] : ""; return v ? String(v).trim() : ""; };
+      ((raw && raw.orders) || []).forEach(function (ro) {
+        var o = ords[ro.id] || ro, p1 = ownPhone(ro.id, o.pickup_location_id), p2 = ownPhone(ro.id, o.delivery_location_id);
+        if (p1) ro.pickup_phone = p1;
+        if (p2) ro.delivery_phone = p2;
+      });
+      ((raw && raw.loads) || []).forEach(function (l) { if (l.order_ids && l.order_ids[0]) loadOrder[l.id] = l.order_ids[0]; });
+      ((raw && raw.stops) || []).forEach(function (st) { var p = ownPhone(loadOrder[st.load_id], st.location_id); if (p) st.phone = p; });
       return rpc("api_publish_schedule", { d: { payload: payload, raw: raw } }).then(function (res) {
         publishPing(res && res.published_at);
         return { pushed: payload.drivers.map(function (x) { return x.truck; }), week_start: payload.week_start,

@@ -308,13 +308,13 @@ function afResolveStop(s) {
     var m0 = afMatchLocation(s); if (m0) return Promise.resolve({ id: m0.id, conf: "ok" });
     if (!s.name || !s.city) return Promise.resolve(null);
     var st = String(s.state || "").trim();
-    return api("location", { name: s.name.trim(), address: s.address || null, city: s.city.trim(), state: /^[a-z]{2}$/i.test(st) ? st.toUpperCase() : (st || null), postal_code: s.zip || null })
+    return api("location", { name: s.name.trim(), address: s.address || null, city: s.city.trim(), state: /^[a-z]{2}$/i.test(st) ? st.toUpperCase() : (st || null), postal_code: s.zip || null, phone: s.phone || null })
       .then(function (loc) { return { id: loc.id, conf: "ok" }; });
   }
   var m = afMatchLocation(s);
   if (m) return Promise.resolve({ id: m.id, conf: s.conf === "ok" || m.by === "address" ? "ok" : "check" });
   if (s.conf !== "ok" || !s.name || !s.city) return Promise.resolve(null);
-  return api("location", { name: s.name, address: s.address || null, city: s.city, state: s.state || null, postal_code: s.zip || null })
+  return api("location", { name: s.name, address: s.address || null, city: s.city, state: s.state || null, postal_code: s.zip || null, phone: s.phone || null })
     .then(function (loc) { return { id: loc.id, conf: "check" }; });
 }
 /* Fill the blank boxes of an order from a (reviewed) rate con. Boxes that already hold something are never changed. */
