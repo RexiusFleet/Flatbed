@@ -2212,3 +2212,5 @@ body.rdx-dragging,body.rdx-dragging *{cursor:grabbing!important;user-select:none
 .afr-appt{margin-top:6px}
 .afr-appt input{width:100%;box-sizing:border-box}
 @media(max-width:980px){.afr-loc{font-size:var(--fs-h3)}}
+/* A stop's phone at the end of its PICK / DROP line: tap to call. */
+.stop-tel{color:inherit;text-decoration:underline;text-underline-offset:2px}

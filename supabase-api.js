@@ -742,6 +742,18 @@ var ROUTES = {
         if (!x.order_id || !x.storage_path || !ef || ef.driver_visible !== true || !/\.pdf$/i.test(nm)) return;
         (payload.docs[x.order_id] = payload.docs[x.order_id] || []).push({ id: x.id, name: x.original_filename || "Paperwork", path: x.storage_path, type: x.doc_type || "" });
       });
+      // Each pickup and drop on these loads: { location id: { phone } }, from the Pick/Drop List as it is now. The driver page puts
+      // the phone at the end of the PICK / DROP line.
+      payload.places = {};
+      var locs = {}, ords = {};
+      (dbNow().locations || []).forEach(function (l) { locs[l.id] = l; });
+      (dbNow().orders || []).forEach(function (o) { ords[o.id] = o; });
+      var addPlace = function (id) {
+        var l = id && locs[id], ph = l ? String(l.phone || "").trim() : "";
+        if (ph) payload.places[id] = { phone: ph };
+      };
+      ((raw && raw.orders) || []).forEach(function (ro) { var o = ords[ro.id] || ro; addPlace(o.pickup_location_id); addPlace(o.delivery_location_id); });
+      ((raw && raw.stops) || []).forEach(function (st) { addPlace(st.location_id); });
       return rpc("api_publish_schedule", { d: { payload: payload, raw: raw } }).then(function (res) {
         publishPing(res && res.published_at);
         return { pushed: payload.drivers.map(function (x) { return x.truck; }), week_start: payload.week_start,

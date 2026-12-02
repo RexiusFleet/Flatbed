@@ -485,6 +485,14 @@
         return a && (a.from || a.to || a.date) ? apptText(a, day) : "";
     }
     function apptTag(text) { return text ? ' <span class="appt">APPT ' + esc(text) + "</span>" : ""; }
+    // A stop's phone, at the end of its PICK / DROP line after a comma (tap to call). From the place list sent with the
+    // schedule (S.payload.places, by location id), or the phone already on the load; nothing when there's none.
+    function placePhone(id, phone) {
+        var p = id && S.payload && S.payload.places && S.payload.places[id] || {}, ph = String(p.phone || phone || "").trim();
+        if (!ph) return "";
+        var num = /\+?\d[\d\s().-]{5,}\d/.exec(ph), tel = num ? num[0].replace(/[^\d+]/g, "") : "";
+        return ", " + (tel.length >= 7 ? '<a class="stop-tel" href="tel:' + tel + '">' + esc(ph) + "</a>" : esc(ph));
+    }
     // The extra picks and drops of a multi-stop route (published with the load); null for a normal pick and drop.
     function routeStops(o, key) { return o && o.route_mode === "custom" && S.stopsByKey && S.stopsByKey[key] && S.stopsByKey[key].length ? S.stopsByKey[key] : null; }
     function hasAppt(o) {
@@ -507,19 +515,19 @@
                 var nP = stops.filter(function (x) { return x.stop_type === "pickup"; }).length, nD = stops.length - nP, cp = 0, cd = 0;
                 stops.forEach(function (x) {
                     var isP = x.stop_type === "pickup", n = isP ? ++cp : ++cd, tot = isP ? nP : nD;
-                    lines.push("", "<b>" + (isP ? "PICK" : "DROP") + (tot > 1 ? " " + n : "") + ":</b> " + esc(stopLine(x.name, x.address, x.city, x.state)) + apptTag(x.notes));
+                    lines.push("", "<b>" + (isP ? "PICK" : "DROP") + (tot > 1 ? " " + n : "") + ":</b> " + esc(stopLine(x.name, x.address, x.city, x.state)) + placePhone(x.location_id, x.phone) + apptTag(x.notes));
                 });
                 return lsHtml(lines);
             }
             var pick = stopLine(o.pickup_name, o.pickup_address, o.pickup_city, o.pickup_state);
             var drop = stopLine(o.delivery_name, o.delivery_address, o.delivery_city, o.delivery_state);
-            return lsHtml(lines.concat(["<b>PICK:</b> " + esc(pick) + apptTag(apptLabel(o, "pick", day)),
-            "<b>DROP:</b> " + esc(drop) + apptTag(apptLabel(o, "drop", day))]));
+            return lsHtml(lines.concat(["<b>PICK:</b> " + esc(pick) + placePhone(o.pickup_location_id, o.pickup_phone) + apptTag(apptLabel(o, "pick", day)),
+            "<b>DROP:</b> " + esc(drop) + placePhone(o.delivery_location_id, o.delivery_phone) + apptTag(apptLabel(o, "drop", day))]));
         }
         // Internal freight: its Pickup and Drop (when either is set) under the load info, printed like an external load's.
         if (o && o.is_transfer && (o.pickup_name || o.delivery_name)) {
-            return loadTextHtml(r.chip) + '<div style="margin-top:6px">' + lsHtml(["<b>PICK:</b> " + esc(stopLine(o.pickup_name, o.pickup_address, o.pickup_city, o.pickup_state)),
-                "<b>DROP:</b> " + esc(stopLine(o.delivery_name, o.delivery_address, o.delivery_city, o.delivery_state))]) + "</div>";
+            return loadTextHtml(r.chip) + '<div style="margin-top:6px">' + lsHtml(["<b>PICK:</b> " + esc(stopLine(o.pickup_name, o.pickup_address, o.pickup_city, o.pickup_state)) + placePhone(o.pickup_location_id, o.pickup_phone),
+                "<b>DROP:</b> " + esc(stopLine(o.delivery_name, o.delivery_address, o.delivery_city, o.delivery_state)) + placePhone(o.delivery_location_id, o.delivery_phone)]) + "</div>";
         }
         // Bag orders: the same EARLY / ANYTIME and FORKLIFT boxes as Current Week.
         var fl = o && o.kind === "internal" && !o.is_transfer ? flagsHtml(bagFlags(o)) : "";

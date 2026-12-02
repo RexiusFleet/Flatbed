@@ -3839,13 +3839,16 @@ function dvLighten(hex) {
 function dvPlace(l) {
   return l ? [l.name, l.address, [l.city, l.state].filter(Boolean).join(" ")].filter(Boolean).join(", ") : "";
 }
+// A stop's phone at the end of its PICK / DROP line, the same as drivers get (driver.js placePhone).
+function dvPhone(l) { var ph = l ? String(l.phone || "").trim() : ""; return ph ? ", " + esc(ph) : ""; }
 /* The chip text and fill a driver gets for one slot. */
 function dvChip(o, v, truck, day) {
   if (!o) return { html: v && v.text ? esc(v.text) : "", color: v && v.fmt && v.fmt.fill || (v && v.cat) || null };
   if (o.is_transfer) {
     var dept = departmentById(o.transfer_department_id);
     // the Pickup and Drop (when either is set) print the same way as on an external load
-    var pd = o.pickup_location_id || o.delivery_location_id ? "\n\n<b>PICK:</b> " + esc(dvPlace(locById(o.pickup_location_id))) + "\n\n<b>DROP:</b> " + esc(dvPlace(locById(o.delivery_location_id))) : "";
+    var pd = o.pickup_location_id || o.delivery_location_id ? "\n\n<b>PICK:</b> " + esc(dvPlace(locById(o.pickup_location_id))) + dvPhone(locById(o.pickup_location_id)) +
+      "\n\n<b>DROP:</b> " + esc(dvPlace(locById(o.delivery_location_id))) + dvPhone(locById(o.delivery_location_id)) : "";
     return { html: esc([o.notes, o.driver_note].filter(Boolean).join("\n") || "(no load info)") + pd,
              color: dept && isHex(dept.color) ? dept.color : null };
   }
@@ -3857,11 +3860,11 @@ function dvChip(o, v, truck, day) {
       var nPick = cs.filter(function (s) { return s.stop_type === "pickup"; }).length, nDrop = cs.length - nPick, cp = 0, cd = 0;
       cs.forEach(function (s) {
         var isP = s.stop_type === "pickup", n = isP ? ++cp : ++cd, tot = isP ? nPick : nDrop;
-        lines.push("", "<b>" + (isP ? "PICK" : "DROP") + (tot > 1 ? " " + n : "") + ":</b> " + esc(dvPlace(locById(s.location_id))) + tag(s.notes));
+        lines.push("", "<b>" + (isP ? "PICK" : "DROP") + (tot > 1 ? " " + n : "") + ":</b> " + esc(dvPlace(locById(s.location_id))) + dvPhone(locById(s.location_id)) + tag(s.notes));
       });
     } else {
-      lines.push("", "<b>PICK:</b> " + esc(dvPlace(locById(o.pickup_location_id))) + tag(apptGet(o.id, "pick")),
-        "", "<b>DROP:</b> " + esc(dvPlace(locById(o.delivery_location_id))) + tag(apptGet(o.id, "drop")));
+      lines.push("", "<b>PICK:</b> " + esc(dvPlace(locById(o.pickup_location_id))) + dvPhone(locById(o.pickup_location_id)) + tag(apptGet(o.id, "pick")),
+        "", "<b>DROP:</b> " + esc(dvPlace(locById(o.delivery_location_id))) + dvPhone(locById(o.delivery_location_id)) + tag(apptGet(o.id, "drop")));
     }
     return { html: lines.join("\n"),
       color: truck && truck.driver_color ? dvLighten(truck.driver_color) : null };

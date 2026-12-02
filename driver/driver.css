@@ -505,3 +505,5 @@ th.carriercol{background:var(--panel-2)}
 .lpop-ft{padding:12px 14px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--rule);flex:none;display:flex}
 .lpop-ft .btn{flex:1}
 @media(max-width:600px){.lpop{padding:12px}.lpop-card{max-height:calc(100vh - 24px)}}
+/* A stop's phone at the end of its PICK / DROP line: tap to call. */
+.stop-tel{color:inherit;text-decoration:underline;text-underline-offset:2px}
