@@ -323,13 +323,26 @@ function stopsNationwide(t) {
 }
 
 // Emails and typed notes: "Pickup: Name, 123 Street, City, ST 97000 ... Delivery: ..." on one line or several.
+// An appointment: "06/08/2027 0800-1200", "6/8 8am-12pm", "06/09 @ 7:00". 24-hour times ("0800-1200") count too.
+var APPT_RE = /(\d{1,2}\/\d{1,2})(?:\/\d{2,4}(?!\d))?(?:(?:\s+|\s*(?:at|@|,)\s*)((?:[01]\d|2[0-3])[0-5]\d\s*-\s*(?:[01]\d|2[0-3])[0-5]\d(?!\d)|\d{1,2}(?::\d{2})?\s*(?:am|pm)?\s*-\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{1,2}:\d{2}\s*(?:am|pm)?(?:\s*-\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)?)?|\d{1,2}\s*(?:am|pm)))?/i;
+function apptFrom(text) {
+  var dm = APPT_RE.exec(text || ""); if (!dm) return "";
+  var tm = (dm[2] || "").trim().replace(/^(\d{2})(\d{2})\s*-\s*(\d{2})(\d{2})$/, "$1:$2-$3:$4");
+  return dm[1] + (tm ? " " + tm : "");
+}
 function stopsInline(t) {
-  var lab = /\b(pick\s*-?up|pu|origin|ship\s*from|shipper|deliver(?:y|ed)?(?:\s*to)?|del|drop(?:\s*off)?|destination|ship\s*to|consignee)\b(?:\s*(?:date|appt\.?|address|location))?(?:\s+\d{1,2}\/\d{1,2})?\s*[:\-]/gi;
+  var lab = /\b(pick\s*-?up|pu|origin|ship\s*from|shipper|deliver(?:y|ed)?(?:\s*to)?|del|drop(?:\s*off)?|destination|ship\s*to|consignee)\b(\s*(?:date|appt\.?|appointment|time|address|location))?(?:\s+\d{1,2}\/\d{1,2})?\s*[:\-]/gi;
   var hits = [], m;
-  while ((m = lab.exec(t))) hits.push({ i: m.index, end: m.index + m[0].length, label: m[1] });
+  while ((m = lab.exec(t))) {
+    // "Delivery #:" / "PU#:" are numbers, not stops (the old reader made a stop named "Delivery #: DLV-4410").
+    if (/^\s*#/.test(t.slice(m.index + m[1].length, m.index + m[1].length + 3))) continue;
+    hits.push({ i: m.index, end: m.index + m[0].length, label: m[1], when: /date|appt|appointment|time/i.test(m[2] || "") });
+  }
   var out = [];
   hits.forEach(function (h, k) {
     var seg = t.slice(h.end, k + 1 < hits.length ? hits[k + 1].i : h.end + 400);
+    var htype = /^(pick|pu|origin|ship\s*from|shipper)/i.test(h.label) ? "pickup" : "delivery";
+
     var toks = seg.split(/[,\n]+/).map(function (x) { return x.trim(); }).filter(Boolean);
     var ci = -1, csz = null;
     for (var j = 0; j < toks.length; j++) {
@@ -342,10 +355,17 @@ function stopsInline(t) {
     var pre = ci >= 0 ? toks.slice(0, ci) : toks.slice(0, 2);
     var addr = pre.filter(looksLikeStreet)[0] || "";
     var name = pre.filter(function (x) { return !looksLikeStreet(x) && !/^\d{1,2}\/\d{1,2}/.test(x) && /[A-Za-z]{3}/.test(x); })[0] || "";
-    var tail = seg.slice(0, 260), dm = /(\d{1,2}\/\d{1,2})(?:\s*(?:at|@|,)?\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)?(?:\s*-\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)?)?))?/i.exec(tail);
-    var type = /^(pick|pu|origin|ship\s*from|shipper)/i.test(h.label) ? "pickup" : "delivery";
+    var type = htype;
+    // "Pickup Date: 06/08/2027 0800-1200" with no address under it is that stop's appointment, not another stop
+    // (it used to become a stop named after the next line, e.g. "Delivery #: DLV-4410").
+    if (h.when && !csz && !addr) {
+      var ap = apptFrom(seg.split("\n")[0]), last = out.filter(function (x) { return x.type === htype; }).pop();
+      if (ap && last && !last.appt) last.appt = ap; else if (ap) h.pendingAppt = ap;
+      return;
+    }
     if (!csz && !addr && !name) return;
-    out.push(stop(type, { name: nameClean(name), address: addr, city: csz && csz.city, state: csz && csz.state, zip: csz && csz.zip, appt: dm ? (dm[1] + (dm[2] ? " " + dm[2].trim() : "")) : "" }));
+    var early = hits.slice(0, k).filter(function (x) { return x.pendingAppt && /^(pick|pu|origin|ship\s*from|shipper)/i.test(x.label) === (type === "pickup"); }).pop();
+    out.push(stop(type, { name: nameClean(name), address: addr, city: csz && csz.city, state: csz && csz.state, zip: csz && csz.zip, appt: apptFrom(seg.slice(0, 260)) || (early ? early.pendingAppt : "") }));
   });
   return out;
 }
@@ -512,6 +532,8 @@ function parse(text, opts) {
     for (var i = 0; i < GENERIC_LOAD.length; i++) { var m = GENERIC_LOAD[i].exec(t); if (m) { load = m[1].replace(/,/g, ""); loadC = "check"; break; } }
   }
   if (!po) { var pm = GENERIC_PO.exec(t); if (pm && !/^NATIONWIDE$/i.test(pm[1])) { po = pm[1]; poC = "check"; } }
+  // "PU#: 778812" / "Pickup #" / "Pick Up Number" is the PU / PO box too.
+  if (!po) { var pu = /\b(?:PU|Pick\s*-?\s*up)\s*(?:#|number|no\.?)\s*[:\-]?\s*(?=[A-Z0-9\-]*[0-9])([A-Z0-9\-]{3,})/i.exec(t); if (pu) { po = pu[1]; poC = "check"; } }
   if (!load && opts.filename) { var fm = String(opts.filename).match(/\b(\d{5,9})\b/); if (fm) { load = fm[1]; loadC = "check"; } }
   var cons = loadConsensus(load, t);
   if (cons) { load = cons.value; loadC = cons.conf; }
@@ -527,6 +549,9 @@ function parse(text, opts) {
   var sm = /\b\d{2}-\d{4}-\d{4}\b/.exec(t);
   set("rexius_order_no", sm ? sm[0] : "", "ok");
 
+  // Delivery # ("Delivery #: DLV-4410", "Del #", "Delivery Number").
+  var dn = /\b(?:Delivery|Del|Drop)\s*(?:#|number|no\.?)\s*[:\-]?\s*(?=[A-Z0-9\-]*[0-9])([A-Z0-9\-]{3,})/i.exec(t);
+  if (dn) { fields.delivery_number = dn[1]; conf.delivery_number = "check"; }
   // stops
   var stops;
   switch (fam) {
@@ -546,7 +571,8 @@ function parse(text, opts) {
   stops = stops.filter(function (s) { return (s.name || s.address || s.city) && (s.keep || !isJunk(s)); });
   var hasP = stops.some(function (s) { return s.type === "pickup"; }), hasD = stops.some(function (s) { return s.type === "delivery"; });
   if (!stops.length) {
-    var g = stopsInline(t);
+    // A question line ("LOAD TARPED?") isn't a stop, so a real address search still runs.
+    var g = stopsInline(t).filter(function (s) { return !/\?/.test(s.name || ""); });
     if (!g.some(function (x) { return x.type === "pickup"; }) || !g.some(function (x) { return x.type === "delivery"; })) g = stopsGeneric(t);
     if (g.length) { stops = g; stopsC = "check"; }
   } else if (!hasP || !hasD) {
@@ -561,9 +587,19 @@ function parse(text, opts) {
   if (!delivery) missing.push("delivery");
 
   // broker
-  var brokers = opts.brokers || [], low = t.toLowerCase(), hit = "", hitIdx = Infinity;
-  brokers.forEach(function (b) { var ix = b ? low.indexOf(String(b).toLowerCase()) : -1; if (ix !== -1 && ix < hitIdx) { hitIdx = ix; hit = b; } });
-  var brokerC = hit ? "ok" : "check";
+  var brokers = opts.brokers || [], low = t.toLowerCase(), hit = "", hitIdx = Infinity, brokerC = "check";
+  // A "Broker: / Customer: / Bill To:" line says it outright: that name wins over any company that only appears in the
+  // text (the pickup "Hampton Lumber" used to beat "Broker: Tradewinds Brokerage"). Matched loosely: case, commas, Inc/LLC.
+  var normB = function (x) { return String(x || "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\b(inc|llc|co|corp|company|ltd)\b/g, " ").replace(/\s+/g, " ").trim(); };
+  var said = /^\s*(?:broker|customer|bill\s*to|billing\s*party)\s*(?:name)?\s*[:\-]\s*(.{3,60})$/im.exec(t);
+  if (said) {
+    var sv = normB(said[1]), named = sv && brokers.filter(function (b) { var bn = normB(b); return bn && (bn === sv || bn.indexOf(sv) === 0 || sv.indexOf(bn) === 0); })[0];
+    if (named) { hit = named; brokerC = "ok"; }          // only a name on file: OCR'd "Customer: X Ship To: Y" lines are never taken as a new name
+  }
+  if (!hit) {
+    brokers.forEach(function (b) { var ix = b ? low.indexOf(String(b).toLowerCase()) : -1; if (ix !== -1 && ix < hitIdx) { hitIdx = ix; hit = b; } });
+    brokerC = hit ? "ok" : "check";
+  }
   if (!hit) hit = FAMILY_BROKER[fam] || "";
   if (!hit) {
     var head = t.split("\n").filter(function (l) { return /[A-Za-z]{4}/.test(l); }).slice(0, 6).join(" ");

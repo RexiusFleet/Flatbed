@@ -1672,8 +1672,8 @@ function vBilling() {
     (readyN ? '<span class="bill-ready">' + readyN + " ready</span>" : "") + "</div>";
   h += '<div class="grid-wrap"><table class="data order-tracker billing-tracker"><thead><tr>' +
     '<th style="width:36px"></th>' + trackerOpenTh() +
-    '<th style="width:128px">Order #</th><th style="width:210px">Broker / Customer</th><th style="width:138px">Paperwork</th>' +
-    '<th style="width:170px">Invoice #</th><th style="width:196px"></th></tr></thead><tbody>';
+    '<th style="width:124px">Order #</th><th>Broker / Customer</th><th style="width:128px">Paperwork</th>' +
+    '<th style="width:150px">Invoice #</th><th style="width:184px"></th></tr></thead><tbody>';
   shown.forEach(function (o) {
     var have = haveOf(o), ready = have.pod && have.invoice;
     var bars = paperworkBars(have);
@@ -1686,7 +1686,7 @@ function vBilling() {
       '<td><div class="cell"><input type="checkbox" data-group="' + o.id + '"' + (GROUP.indexOf(o.id) >= 0 ? " checked" : "") + "></div></td>" +
       trackerOpenTd(o) +
       '<td><div class="cell n">' + esc(o.rexius_order_no || "—") + "</div></td>" +
-      '<td><div class="cell" style="font-weight:600">' + esc(buildChip(o).title) + "</div></td>" +
+      '<td><div class="cell bill-name" title="' + esc(buildChip(o).title) + '">' + esc(buildChip(o).title) + "</div></td>" +
       '<td><div class="cell"><div class="bill-pw" role="img" aria-label="' + (ready ? "POD and invoice on file" : "Paperwork missing") + '">' + bars + "</div></div></td>" +
       '<td><div class="cell bill-invcell n">' + invCell + "</div></td>" +
       '<td><div class="cell" style="display:flex;gap:4px"><button class="btn sm" data-bill-dl="' + o.id + '"' + (packageDocs(o.id).length ? "" : " disabled") + ">Download</button>" +
@@ -2907,12 +2907,19 @@ function rdxCmp(cur, old, days) {
   return '<span class="rc-cmp ' + (p === 0 ? "flat" : p > 0 ? "up" : "down") + '"><b>' + (p === 0 ? "= no change" : (p > 0 ? "&uarr; " : "&darr; ") + Math.abs(p) + "%") + "</b> vs the " + (days === 1 ? "day" : days + " days") + " before</span>";
 }
 // A ranked list: the name and its count (or miles, or dollars), most first.
-function rdxList(map, unit) {
-  var list = Object.keys(map).map(function (k) { return [k, map[k]]; }).sort(function (a, b) { return b[1] - a[1] || a[0].localeCompare(b[0]); }), top = list.slice(0, 12);
+// "N more" opens the whole list on that card (it was plain text, so the rest couldn't be seen); "Show Less" folds it back.
+var RDX_OPEN = {};
+document.addEventListener("click", function (e) {
+  var b = e.target.closest && e.target.closest("[data-rdxmore]"); if (!b) return;
+  var id = b.getAttribute("data-rdxmore"); RDX_OPEN[id] = !RDX_OPEN[id]; render();
+});
+function rdxList(map, unit, id) {
+  var list = Object.keys(map).map(function (k) { return [k, map[k]]; }).sort(function (a, b) { return b[1] - a[1] || a[0].localeCompare(b[0]); }), open = id && RDX_OPEN[id], top = open ? list : list.slice(0, 12);
   if (!top.length) return '<div class="rdx-sub">None in these dates</div>';
   return '<div class="rdx-list">' + top.map(function (x) {
     return '<span class="rdx-nm" title="' + esc(x[0]) + '">' + esc(x[0]) + '</span><span class="rdx-v">' + (unit === "$" ? rdxMoney(x[1]) : rdxNum(x[1]) + unit) + "</span>";
-  }).join("") + "</div>" + (list.length > top.length ? '<div class="rdx-sub">' + (list.length - top.length) + " more</div>" : "");
+  }).join("") + "</div>" + (list.length > 12 && id ? '<button type="button" class="rdx-sub rdx-more" data-rdxmore="' + esc(id) + '">' + (open ? "Show Less" : (list.length - 12) + " More") + "</button>"
+    : list.length > top.length ? '<div class="rdx-sub">' + (list.length - top.length) + " more</div>" : "");
 }
 // cards whose numbers use the ELD's miles
 var RDX_ELD = { miles: 1, rpm: 1, trucks: 1, ext_rpm: 1, ext_miles: 1 };
@@ -2923,7 +2930,7 @@ function rdxCardHtml(g, id, o, b, days) {
     if (RDX_ELD[id] && o.unpulled) sub = '<span class="rdx-warn">' + o.unpulled + " day" + (o.unpulled === 1 ? "" : "s") + " not pulled from the ELD</span>";
     body = '<div class="rdx-big">' + v[0] + '</div><div class="rdx-sub">' + (sub || "&nbsp;") + "</div>";
   }
-  else { var m = rdxListMap(id, o); body = rdxList(m[0], m[1]); }
+  else { var m = rdxListMap(id, o); body = rdxList(m[0], m[1], id); }
   return '<section class="rdx-card' + (c.kind === "list" ? " list" : "") + '" data-rdx="' + g + "|" + id + '"><div class="rdx-hd"><h3>' + esc(c.title) + '</h3><span class="rdx-acts">' +
     (c.kind === "num" ? sbPinBtn("d:" + id) : "") + '<button type="button" class="rdx-x" data-rdxdel="' + id + '" title="Remove from the dashboard" aria-label="Remove ' + esc(c.title) + '">&times;</button></span></div>' + body + "</section>";
 }

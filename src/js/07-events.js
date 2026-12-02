@@ -572,7 +572,7 @@ document.addEventListener("click", function (e) {
     var label = ($("#modal [data-cf=label]").value || "").trim();
     if (!label) { toast("Column name is required", true); return; }
     var body = { label: label, type: $("#modal [data-cf=type]").value,
-      options: ($("#modal [data-cf=options]").value || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean) };
+      options: ($("#modal [data-cf=options]").value || "").split(",").map(function (s) { return s.trim(); }).filter(function (s, i, a) { return s && a.map(function (x) { return x.toLowerCase(); }).indexOf(s.toLowerCase()) === i; }) };
     var call;
     if (t.dataset.colid) { body.id = t.dataset.colid; call = api("grid/column/update", body); }
     else { body.grid = t.dataset.grid; call = api("grid/column", body); }
@@ -591,7 +591,7 @@ document.addEventListener("click", function (e) {
     var flabel = ($("#modal [data-cf=label]").value || "").trim();
     if (!flabel) { toast("Field name is required", true); return; }
     api("field", { entity_id: t.dataset.entityid, label: flabel, type: $("#modal [data-cf=type]").value,
-      options: ($("#modal [data-cf=options]").value || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean) })
+      options: ($("#modal [data-cf=options]").value || "").split(",").map(function (s) { return s.trim(); }).filter(function (s, i, a) { return s && a.map(function (x) { return x.toLowerCase(); }).indexOf(s.toLowerCase()) === i; }) })
       .then(reload).then(function () { closeModal(); }).catch(function (err) { toast(err.message, true); });
     return;
   }
@@ -610,6 +610,12 @@ document.addEventListener("click", function (e) {
       cd[f.dataset.cf] = f.type === "checkbox" ? f.checked : f.value;
     });
     if (!cd.name || !cd.name.trim()) { toast("Name is required", true); return; }
+    cd.name = cd.name.trim();
+    // Miles boxes take a number only (letters used to come back as a raw database error).
+    var badMiles = ["standard_miles", "miles_from_umatilla"].filter(function (k) { return cd[k] != null && String(cd[k]).trim() !== "" && !/^\s*\d+(\.\d+)?\s*$/.test(String(cd[k]).replace(/,/g, "")); })[0];
+    if (badMiles) { toast((badMiles === "standard_miles" ? "Miles" : "Umatilla Miles") + " must be a number, like 42 or 42.5.", true); return; }
+    ["standard_miles", "miles_from_umatilla"].forEach(function (k) { if (cd[k] != null) cd[k] = String(cd[k]).replace(/,/g, "").trim(); });
+    if (cd.ap_email && cd.ap_email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cd.ap_email.trim())) { toast("AP email doesn't look like an email address.", true); return; }
     var custGrid = t.dataset.custkind === "external" ? "external" : "bagger";
     var dupKey = cd.name.trim().toLowerCase().replace(/\s+/g, " ");
     var dup = (DB.parties || []).filter(function (p) { return String(p.name || "").trim().toLowerCase().replace(/\s+/g, " ") === dupKey; })[0];
@@ -1359,11 +1365,11 @@ document.addEventListener("blur", function (e) {
     .catch(function (err) { toast(err.message, true); });
 }, true);
 /* Employee # and Phone (Fleet, and the spare-drivers list): saved when you leave the box. A refused number (already someone else's) puts the old one back.
-   A ten-digit phone is tidied to (541) 555-0123; anything else is kept as typed. */
+   A ten-digit phone is tidied to 541-555-0123, the same as every other phone box; anything else is kept as typed. */
 function empTidyPhone(v) {
   var d = String(v).replace(/\D/g, "");
   if (d.length === 11 && d.charAt(0) === "1") d = d.slice(1);
-  return d.length === 10 && !/[a-z]/i.test(v) ? "(" + d.slice(0, 3) + ") " + d.slice(3, 6) + "-" + d.slice(6) : String(v).trim();
+  return d.length === 10 && !/[a-z]/i.test(v) ? d.slice(0, 3) + "-" + d.slice(3, 6) + "-" + d.slice(6) : String(v).trim();
 }
 document.addEventListener("blur", function (e) {
   var i = e.target.closest && e.target.closest("[data-empno],[data-empphone]");
@@ -1403,7 +1409,7 @@ document.addEventListener("keydown", function (e) {
   if (e.key === "Tab") go = all[all.indexOf(i) + (e.shiftKey ? -1 : 1)];
   else if (e.key === "Enter" || e.key === "ArrowDown") go = same[same.indexOf(i) + 1];
   else if (e.key === "ArrowUp") go = same[same.indexOf(i) - 1];
-  else if (e.key === "Escape") { i.value = i.dataset.was || ""; i.blur(); return; }
+  else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); i.value = i.dataset.was || ""; i.select(); return; }   // stays in the box
   else return;
   e.preventDefault(); e.stopPropagation();
   if (go) { go.focus(); go.select(); } else i.blur();

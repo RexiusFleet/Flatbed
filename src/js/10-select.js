@@ -421,6 +421,45 @@ function copySelection() {
   cells.forEach(function (td) { td.classList.add("copy-marquee"); });
   toast(cells.length === 1 ? "Cell copied" : "Range copied");
 }
+/* Real clipboard (Excel, Google Sheets, email): copied cells go out as rows of tab-separated values; pasted text that isn't
+   what the app itself just copied is read the same way (one line per row, tabs between columns) and tiled over the selection. */
+var GRIDCLIP = { t: 0, armed: "", tsv: "" };
+function gridClipArm(kind) {
+  clearTimeout(GRIDCLIP.t); GRIDCLIP.armed = kind;
+  GRIDCLIP.t = setTimeout(function () { var k = GRIDCLIP.armed; GRIDCLIP.armed = ""; if (k === "copy") copySelection(); else if (k === "paste") pasteSelection(); }, 120);
+}
+function clipToTsv(grid) {
+  return grid.map(function (row) { return row.map(function (v) { v = v == null ? "" : String(v); return /[\t\n"]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join("\t"); }).join("\n");
+}
+function tsvToGrid(text) {
+  var rows = [], row = [], cell = "", q = false, t = String(text || "").replace(/\r\n?/g, "\n");
+  for (var i = 0; i < t.length; i++) {
+    var ch = t[i];
+    if (q) { if (ch === '"' && t[i + 1] === '"') { cell += '"'; i++; } else if (ch === '"') q = false; else cell += ch; }
+    else if (ch === '"' && cell === "") q = true;
+    else if (ch === "\t") { row.push(cell); cell = ""; }
+    else if (ch === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; }
+    else cell += ch;
+  }
+  if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
+  var w = Math.max.apply(null, rows.map(function (r) { return r.length; }).concat([1]));
+  rows = rows.map(function (r) { while (r.length < w) r.push(""); return r; });
+  return rows.length ? { grid: rows, h: rows.length, w: w } : null;
+}
+document.addEventListener("copy", function (e) {
+  if (GRIDCLIP.armed !== "copy") return;
+  clearTimeout(GRIDCLIP.t); GRIDCLIP.armed = "";
+  copySelection();
+  if (VALCLIP && e.clipboardData) { GRIDCLIP.tsv = clipToTsv(VALCLIP.grid); e.clipboardData.setData("text/plain", GRIDCLIP.tsv); e.preventDefault(); }
+});
+document.addEventListener("paste", function (e) {
+  if (GRIDCLIP.armed !== "paste") return;
+  clearTimeout(GRIDCLIP.t); GRIDCLIP.armed = "";
+  var text = e.clipboardData ? e.clipboardData.getData("text/plain") : "";
+  e.preventDefault();
+  if (text && text.replace(/\n$/, "") !== GRIDCLIP.tsv) { var g = tsvToGrid(text.replace(/\n$/, "")); if (g) { VALCLIP = g; clearCopyHighlight(); } }
+  pasteSelection();
+});
 function pasteSelection() {
   if (!VALCLIP) { toast("Nothing copied", true); return; }
   var cells = selectionCells();

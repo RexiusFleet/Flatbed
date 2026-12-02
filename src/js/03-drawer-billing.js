@@ -95,7 +95,12 @@ function drawerChipPreview(o) {
 }
 function refreshDrawerChipPreview() {
   var host = $("#dw-chip-preview"), o = DRAWER_OID && order(DRAWER_OID);
-  if (host && o) host.innerHTML = drawerChipMarkup(o);
+  if (!host || !o) return;
+  // The card can gain or lose a line (a note): scroll by the same amount so the boxes below don't jump under the mouse.
+  var body = host.closest(".dw-body"), h0 = host.offsetHeight;
+  host.innerHTML = drawerChipMarkup(o);
+  var dh = host.offsetHeight - h0;
+  if (body && dh) body.scrollTop += dh;
 }
 /* Every drawer field's blur handler saves, then wants the drawer to reflect
    the (possibly server-recomputed, e.g. a denormalized name) fresh value.
@@ -308,6 +313,7 @@ function afApply(o, p) {
   function simple(key, val) { if (o[key] != null && o[key] !== "") return; if (val == null || val === "") return; body[key] = val; }
   simple("broker_load_no", p.load_no);
   simple("po_number", p.po);
+  simple("delivery_number", p.delivery_number);
   simple("rexius_order_no", p.solomon);
   if (!o.broker_party_id && p.broker_id) body.broker_party_id = p.broker_id;
   if ((o.external_rate == null || o.external_rate === "") && p.rate != null) {
@@ -849,6 +855,9 @@ function setDrawerHtml(h) {
   var same = d.classList.contains("on") && DRAWER_SHOWN === DRAWER_OID;
   var top = same && body ? body.scrollTop : 0;
   var keep = same ? drawerFocusKey(document.activeElement, d) : null;
+  // Where the box you're in sits on screen: after the redraw it's put back there (a line more or less above it, like the
+  // order-number bar going away, used to move every box under the mouse).
+  var anchorY = keep && document.activeElement ? document.activeElement.getBoundingClientRect().top : null;
   d.innerHTML = h; DRAWER_SHOWN = DRAWER_OID;
   if (top) { var nb = d.querySelector(".dw-body"); if (nb) nb.scrollTop = top; }
   if (keep) {
@@ -856,6 +865,7 @@ function setDrawerHtml(h) {
     if (el) {
       if (keep.typed != null) el.value = keep.typed;          // unsaved typing wins; it saves when you leave the box, as before
       el.focus({ preventScroll: true });
+      if (anchorY != null) { var b2 = d.querySelector(".dw-body"), dy = el.getBoundingClientRect().top - anchorY; if (b2 && Math.abs(dy) > 1) b2.scrollTop += dy; }
       if (keep.typed != null) Object.keys(keep.ds).forEach(function (k) { el.dataset[k] = keep.ds[k]; });
       else if (keep.ds.undoPrev != null && el.value === keep.ds.undoPrev) el.dataset.undoPrev = keep.ds.undoPrev;
       if (keep.pos && keep.pos[0] != null) { try { el.setSelectionRange(keep.pos[0], keep.pos[1]); } catch (x) {} }

@@ -5,14 +5,24 @@
    original action used, so the DB stays the source of truth — the stack never
    holds "phantom" state that Postgres doesn't know about. A new action clears
    the redo stack (linear history, same as an editor). Cmd/Ctrl-Z / -Shift-Z. */
-var HIST = { undo: [], redo: [], LIMIT: 50, busy: false };
+var HIST = { undo: [], redo: [], LIMIT: 50, busy: false, seen: 0 };
+/* HIST.seen = how many saves had happened when the history last changed. A save since then that isn't in the history
+   (a day note, deleting an order...) can't be undone with Cmd+Z: the first Cmd+Z says so instead of quietly undoing an
+   older, unrelated change; a second Cmd+Z goes on to that older one. */
+function histSaves() { return (window.API_WRITES && window.API_WRITES.data) || 0; }
 function histPush(label, undoFn, redoFn) {
   HIST.undo.push({ label: label, undo: undoFn, redo: redoFn });
   if (HIST.undo.length > HIST.LIMIT) HIST.undo.shift();
   HIST.redo = [];
+  HIST.seen = histSaves();
 }
 function histRun(verb) {
   if (HIST.busy) return;
+  if (verb === "undo" && HIST.undo.length && histSaves() > HIST.seen) {
+    HIST.seen = histSaves();
+    toast("Your last change can't be undone with Cmd+Z. Press Cmd+Z again to undo: " + HIST.undo[HIST.undo.length - 1].label, true);
+    return;
+  }
   var from = verb === "undo" ? HIST.undo : HIST.redo;
   var e = from.pop();
   if (!e) { toast("Nothing to " + verb); return; }
@@ -27,7 +37,7 @@ function histRun(verb) {
   }).catch(function (err) {
     from = verb === "undo" ? HIST.undo : HIST.redo;
     from.push(e); toast("Can't " + verb + ": " + (err && err.message || err), true);
-  }).then(function () { HIST.busy = false; });
+  }).then(function () { HIST.busy = false; HIST.seen = histSaves(); });
 }
 function histUndo() { histRun("undo"); }
 function histRedo() { histRun("redo"); }
@@ -180,7 +190,13 @@ function gridCellSet(table, id, field, value) {
   // Update the local row in place instead of reload() (D84/D87 pattern) — a full
   // bootstrap refetch + whole-grid rebuild on every single cell commit made a
   // 300-row Database grid unscrollable (scroll position reset every edit, D87).
-  return api("row", { table: table, id: id, values: vals }).then(function (row) { patchLocalRow(table, id, row); });
+  return api("row", { table: table, id: id, values: vals }).then(function (row) {
+    patchLocalRow(table, id, row);
+    // Show it at once (undo / redo / fill used to keep showing the old text until the next refresh).
+    var td = document.querySelector('#main td[data-table="' + table + '"][data-id="' + id + '"][data-field="' + CSS.escape(field) + '"]');
+    var cellEl = td && !td.classList.contains("editing") && td.querySelector(".cell");
+    if (cellEl && typeof cellDisplayHtml === "function") cellEl.innerHTML = cellDisplayHtml(value == null ? "" : String(value));
+  });
 }
 function orderFieldSet(oid, field, value) {
   var body = { id: oid }; body[field] = value;

@@ -749,12 +749,18 @@ function navArrowShortcutAvailable(e, axis, allowShift) {
   if (Object.keys(ROWSEL).some(function (grid) { return (ROWSEL[grid] || []).length; })) return false;
   var active = document.activeElement;
   if (active && (/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) || active.isContentEditable)) return false;
+  // Just left a box or dropdown (Enter / Esc / a redraw): an arrow press then was meant for that box, not to switch pages.
+  if (Date.now() - FIELD_LEFT_AT < 2000) return false;
   if (document.querySelector("#modal.on,#viewer.on,#profile-menu,#palette,#ctxmenu,#rdx-add,#mot-cal,#sgn-pop,.act-pop")) return false;
   if (e.defaultPrevented || (typeof RDX !== "undefined" && RDX.drag)) return false;
   if (!NAV.some(function (section) { return section.k === SEC; }) && SEC !== "settings") return false;
   if (axis === "section-ext") return navVisibleSections().length + (subsOf("settings").length ? 1 : 0) >= 2;
   return axis === "section" ? navVisibleSections().length >= 2 : subsOf(SEC).length >= 2;
 }
+var FIELD_LEFT_AT = 0;
+document.addEventListener("focusout", function (e) {
+  if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) FIELD_LEFT_AT = Date.now();
+}, true);
 document.addEventListener("keydown", function (e) {
   var horiz = e.key === "ArrowLeft" || e.key === "ArrowRight";
   var vert = e.key === "ArrowUp" || e.key === "ArrowDown";

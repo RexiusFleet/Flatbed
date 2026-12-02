@@ -1545,7 +1545,10 @@ th.tsortable:hover{color:var(--ink);background:var(--panel)}
 .bill-x{margin-left:auto;border:0;background:none;color:var(--ink-3);font-size:var(--fs-h3);line-height:1;cursor:pointer;padding:0 4px}
 .bill-x:hover{color:var(--bad)}
 @media(max-width:980px){.bill-board{grid-template-columns:1fr}.bill-drops{grid-template-columns:1fr}}
-.billing-tracker{min-width:980px}
+/* Fits the queue column on a normal laptop (it was 980px wide in an ~816px column, so Download / Mark Billed were cut off):
+   Broker / Customer takes what's left and a long name ends in "…" (the whole name shows on hover). */
+.billing-tracker{min-width:760px;table-layout:fixed;width:100%}
+.billing-tracker td .cell.bill-name{font-weight:600;overflow:hidden;text-overflow:ellipsis}
 .billing-tracker td .cell{white-space:nowrap;text-overflow:clip}
 
 /* Billing queue paperwork bars: RC / POD / INV, filled when on file; the row's left edge shows ready (green) or waiting (amber) */
@@ -2194,4 +2197,5 @@ body.rdx-dragging,body.rdx-dragging *{cursor:grabbing!important;user-select:none
 .mw-done{font-size:var(--fs-label);color:var(--good)}
 .mw-msg .ib-acts{justify-content:flex-start}
 @media (max-width:640px){.mw-body{grid-template-columns:1fr;grid-template-rows:auto 1fr}.mw-list{max-height:30vh;border-right:0;border-bottom:1px solid var(--rule)}}
-
+.rdx-more{background:none;border:0;padding:0;cursor:pointer;color:var(--brand);font:inherit;text-align:left}
+.rdx-more:hover{text-decoration:underline}

@@ -691,8 +691,11 @@ function customTdCol(c, table, id, custom) {
   custom = custom || {};
   var v = custom[c.key], a = 'data-cust="' + esc(table + "|" + id + "|" + c.key) + '"';
   if (c.type === "select") {
+    // A value that's no longer one of the options still shows (it used to look blank while still saved), like Fork does.
+    var copts = (c.options || []).slice();
+    if (v != null && v !== "" && copts.map(String).indexOf(String(v)) < 0) copts.push(String(v));
     return '<td><div class="cell"><select class="cell-i" ' + a + '><option value=""></option>' +
-      (c.options || []).map(function (o) {
+      copts.map(function (o) {
         return "<option" + (String(v) === String(o) ? " selected" : "") + ">" + esc(o) + "</option>";
       }).join("") + "</select></div></td>";
   }
@@ -746,6 +749,9 @@ function paintRowSel(grid, scope) {
     archive.textContent = (restore ? "Restore Selected" : "Archive Selected") +
       (count ? " (" + count + ")" : "");
   }
+  // Show Archived: its Delete Selected follows the picked rows too (it stayed greyed until the next refresh).
+  var adel = document.querySelector('[data-delarchived="' + grid + '"]');
+  if (adel) { adel.disabled = !count; adel.textContent = count ? "Delete Selected (" + count + ")" : "Delete Selected"; }
   var odel = document.querySelector('[data-orderdelrows="' + grid + '"]');
   if (odel) { odel.disabled = !count; odel.textContent = count ? "Delete Selected (" + count + ")" : "Delete Selected"; }
   var ocan = document.querySelector('[data-ordercancelrows="' + grid + '"]');
@@ -1322,12 +1328,10 @@ document.addEventListener("keydown", function (e) {
   // single cell. Only over a grid selection, so real text copy/paste (e.g.
   // inside an input elsewhere) is never touched — EDITING already returned
   // above, and the INPUT/SELECT check above that covers everything else.
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "c" && hasGridSel) {
-    e.preventDefault(); copySelection(); return;
-  }
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "v" && hasGridSel) {
-    e.preventDefault(); pasteSelection(); return;
-  }
+  // The browser's own copy / paste then fires (see gridClipboard in 10-select.js), so cells go to and come from the real
+  // clipboard (Excel, email). If the browser doesn't fire it, the app copies / pastes its own way a moment later.
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "c" && hasGridSel) { gridClipArm("copy"); return; }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "v" && hasGridSel) { gridClipArm("paste"); return; }
   if (e.key === "Escape") {
     // Deselect whatever's selected (D196, Nate: "id like to make it to
     // where hitting escape deselects the selection") — the marquee/single-
@@ -1385,7 +1389,7 @@ function afFormHtml(p) {
   var brokers = brokerList().map(function (b) { return '<option value="' + esc(b.name) + '">'; }).join("");
   return '<datalist id="afr-brokers">' + brokers + "</datalist>" +
     '<div class="fields">' + row("Broker", "broker", p.broker || "", { list: "afr-brokers", hint: "broker" }) + row("Order #", "solomon", p.solomon || "", { ph: "Optional" }) +
-    row("Load #", "load_no", p.load_no || "") + row("PU / PO", "po", p.po || "") +
+    row("Load #", "load_no", p.load_no || "") + row("PU / PO", "po", p.po || "") + row("Delivery #", "delivery_number", p.delivery_number || "") +
     row("Rate", "rate", p.rate == null ? "" : fmtMoney(p.rate), { low: p.rate != null && (p.rate > 3000 || p.rate < 150) || (p.rate != null && conf.rate === "check") }) + "</div>" +
     stop("pickup", "Pickup") + stop("delivery", "Drop");
 }
@@ -1415,7 +1419,7 @@ function afFormBind(root, p) {
   return { hints: hints, collect: function () {
     var out = Object.assign({}, p), name = q("broker"), hit = name ? brokerHit(name) : null;
     out.broker = hit ? hit.b.name : name; out.broker_id = hit ? hit.b.id : undefined;
-    out.solomon = q("solomon"); out.load_no = q("load_no"); out.po = q("po");
+    out.solomon = q("solomon"); out.load_no = q("load_no"); out.po = q("po"); out.delivery_number = q("delivery_number");
     var rt = q("rate").replace(/[^0-9.]/g, ""); out.rate = rt === "" || isNaN(Number(rt)) ? null : Number(rt);
     out.pickup = stopObj("pickup"); out.delivery = stopObj("delivery");
     return out;
@@ -2094,10 +2098,14 @@ document.addEventListener("click", function (e) {
   var so = e.target.closest("[data-showorder]");
   if (so) {   // jump from the side window to this order's row on its Orders page
     var soid = so.getAttribute("data-showorder"), oo = order(soid); if (!oo) return;
-    closeDrawer(); SEC = "orders"; SUB = oo.is_transfer ? "xfer" : (oo.kind === "internal" ? "int" : "ext"); SEL = null; render();
+    closeDrawer(); SEC = "orders"; SUB = oo.is_transfer ? "xfer" : (oo.kind === "internal" ? "int" : "ext"); SEL = null;
+    // An order from another year: switch the page to its year first (it used to say "collapsed group" and stay put).
+    var yy = orderYearCode(oo), oy = yy ? 2000 + Number(yy) : Number(String(oo.order_date || oo.delivery_date || "").slice(0, 4)) || null;
+    if (oy && availableYears().indexOf(oy) >= 0 && oy !== YEAR) YEAR = oy;
+    render();
     setTimeout(function () {
       var tr = document.querySelector('tr[data-roworder="' + soid + '"]');
-      if (!tr) { toast("That order is in a collapsed group on this page", true); return; }
+      if (!tr) { toast("That order isn't on this page" + (oy ? " for " + oy : "") + ". It may be in a folded group, or its year isn't added (+ Add Year).", true); return; }
       tr.scrollIntoView({ block: "center" }); tr.classList.add("row-flash"); setTimeout(function () { tr.classList.remove("row-flash"); }, 1800);
     }, 60);
     return;

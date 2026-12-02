@@ -759,7 +759,7 @@ var ROUTES = {
   },
   "truck": viaRpc("api_truck_add"),
   "assign-truck": viaRpc("api_assign_truck"),
-  "truck/driver": viaRpc("api_truck_driver"),
+  "truck/driver": function (d, route) { return rpc("api_truck_driver", { d: d || {} }, histHeaders(route, d)).then(function (r) { BOOT_DIRTY = true; return r; }); },
   // Former drivers (Active = false are left out of the normal load): [{id, full_name, employee_no, phone, last_day, truck}]
   "driver/former": function () {
     return rest("GET", "drivers?active=eq.false&select=id,full_name,employee_no,phone&order=full_name.asc").then(function (rows) {
@@ -889,7 +889,10 @@ var ROUTES = {
   "history/revert": function (d) { return rpc("api_history_revert", { d: d }); }
 };
 
-var API_WRITES = { seq: 0, open: 0 };
+var API_WRITES = { seq: 0, open: 0, data: 0 };
+// Saves that change nothing you'd undo (marking driver activity read, the ticker, saved report cards, the order-number
+// settings): they don't count as "a change Cmd+Z skipped" (API_WRITES.data, used by the undo history).
+var QUIET_WRITES = { "driver/read": 1, "driver-messages/read": 1, "ticker/set": 1, "saved-report": 1, "saved-report/delete": 1, "order-number-settings": 1 };
 // Routes that only read. A failed read leaves nothing on screen that did not stick, and never holds up the live-update check.
 var READ_ROUTES = { "bootstrap": 1, "bootstrap/poll": 1, "history": 1, "history/preview": 1, "driver/employee-nos": 1, "driver/former": 1,
   "driver/activity": 1, "driver-inbox": 1, "driver-messages": 1, "address/lookup": 1, "location-files": 1, "location-file/url": 1, "ticker/get": 1, "motive/days-list": 1, "transfer/list": 1, "transfer/lines": 1, "saved-report/list": 1 };
@@ -904,7 +907,7 @@ function api(path, body) {
   if (!fn) return Promise.reject(new Error("no route /api/" + route));
   // Saves in flight / saves started: the live-update check waits for these so it never redraws around your own save.
   var isRead = READ_ROUTES[route] === 1 || route.indexOf("report") === 0;
-  if (!isRead) { API_WRITES.seq++; API_WRITES.open++; }
+  if (!isRead) { API_WRITES.seq++; API_WRITES.open++; if (!QUIET_WRITES[route]) API_WRITES.data++; }
   return Promise.resolve().then(function () { return fn(body || {}, route, q); })
     .finally(function () { if (!isRead) API_WRITES.open--; })
     .catch(function (err) {
@@ -974,6 +977,8 @@ var dashboardAuth = {
 // Globals app.js relies on.
 window.api = api;
 window.API_WRITES = API_WRITES;
+// The next load is a complete one (a driver put on / taken off a truck isn't in the quick "what changed" load).
+window.bootNextFull = function () { BOOT_DIRTY = true; };
 window.dept12LoadHistory = loadHistory;
 window.dept12HistoryLoaded = function () { return !!(BOOT && BOOT.history); };
 window.dashboardAuth = dashboardAuth;

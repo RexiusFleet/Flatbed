@@ -755,12 +755,18 @@ function navArrowShortcutAvailable(e, axis, allowShift) {
   if (Object.keys(ROWSEL).some(function (grid) { return (ROWSEL[grid] || []).length; })) return false;
   var active = document.activeElement;
   if (active && (/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) || active.isContentEditable)) return false;
+  // Just left a box or dropdown (Enter / Esc / a redraw): an arrow press then was meant for that box, not to switch pages.
+  if (Date.now() - FIELD_LEFT_AT < 2000) return false;
   if (document.querySelector("#modal.on,#viewer.on,#profile-menu,#palette,#ctxmenu,#rdx-add,#mot-cal,#sgn-pop,.act-pop")) return false;
   if (e.defaultPrevented || (typeof RDX !== "undefined" && RDX.drag)) return false;
   if (!NAV.some(function (section) { return section.k === SEC; }) && SEC !== "settings") return false;
   if (axis === "section-ext") return navVisibleSections().length + (subsOf("settings").length ? 1 : 0) >= 2;
   return axis === "section" ? navVisibleSections().length >= 2 : subsOf(SEC).length >= 2;
 }
+var FIELD_LEFT_AT = 0;
+document.addEventListener("focusout", function (e) {
+  if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) FIELD_LEFT_AT = Date.now();
+}, true);
 document.addEventListener("keydown", function (e) {
   var horiz = e.key === "ArrowLeft" || e.key === "ArrowRight";
   var vert = e.key === "ArrowUp" || e.key === "ArrowDown";
@@ -1754,7 +1760,7 @@ function parseRateCon(text, filename) {
   var RC = window.Dept12RateCon;
   var rc = RC.parse(text, { filename: filename, brokers: brokerList().map(function (b) { return b.name; }) });
   var f = rc.fields;
-  var out = { broker: "", load_no: f.load_no || "", solomon: f.rexius_order_no || "", po: f.po || "",
+  var out = { broker: "", load_no: f.load_no || "", solomon: f.rexius_order_no || "", po: f.po || "", delivery_number: f.delivery_number || "",
               rate: f.rate == null ? null : f.rate, source: [], rc: rc, family: rc.family };
   if (f.broker) {
     var exact = brokerList().filter(function (b) { return b.name === f.broker; })[0];
@@ -2037,7 +2043,12 @@ function drawerChipPreview(o) {
 }
 function refreshDrawerChipPreview() {
   var host = $("#dw-chip-preview"), o = DRAWER_OID && order(DRAWER_OID);
-  if (host && o) host.innerHTML = drawerChipMarkup(o);
+  if (!host || !o) return;
+  // The card can gain or lose a line (a note): scroll by the same amount so the boxes below don't jump under the mouse.
+  var body = host.closest(".dw-body"), h0 = host.offsetHeight;
+  host.innerHTML = drawerChipMarkup(o);
+  var dh = host.offsetHeight - h0;
+  if (body && dh) body.scrollTop += dh;
 }
 /* Every drawer field's blur handler saves, then wants the drawer to reflect
    the (possibly server-recomputed, e.g. a denormalized name) fresh value.
@@ -2250,6 +2261,7 @@ function afApply(o, p) {
   function simple(key, val) { if (o[key] != null && o[key] !== "") return; if (val == null || val === "") return; body[key] = val; }
   simple("broker_load_no", p.load_no);
   simple("po_number", p.po);
+  simple("delivery_number", p.delivery_number);
   simple("rexius_order_no", p.solomon);
   if (!o.broker_party_id && p.broker_id) body.broker_party_id = p.broker_id;
   if ((o.external_rate == null || o.external_rate === "") && p.rate != null) {
@@ -2791,6 +2803,9 @@ function setDrawerHtml(h) {
   var same = d.classList.contains("on") && DRAWER_SHOWN === DRAWER_OID;
   var top = same && body ? body.scrollTop : 0;
   var keep = same ? drawerFocusKey(document.activeElement, d) : null;
+  // Where the box you're in sits on screen: after the redraw it's put back there (a line more or less above it, like the
+  // order-number bar going away, used to move every box under the mouse).
+  var anchorY = keep && document.activeElement ? document.activeElement.getBoundingClientRect().top : null;
   d.innerHTML = h; DRAWER_SHOWN = DRAWER_OID;
   if (top) { var nb = d.querySelector(".dw-body"); if (nb) nb.scrollTop = top; }
   if (keep) {
@@ -2798,6 +2813,7 @@ function setDrawerHtml(h) {
     if (el) {
       if (keep.typed != null) el.value = keep.typed;          // unsaved typing wins; it saves when you leave the box, as before
       el.focus({ preventScroll: true });
+      if (anchorY != null) { var b2 = d.querySelector(".dw-body"), dy = el.getBoundingClientRect().top - anchorY; if (b2 && Math.abs(dy) > 1) b2.scrollTop += dy; }
       if (keep.typed != null) Object.keys(keep.ds).forEach(function (k) { el.dataset[k] = keep.ds[k]; });
       else if (keep.ds.undoPrev != null && el.value === keep.ds.undoPrev) el.dataset.undoPrev = keep.ds.undoPrev;
       if (keep.pos && keep.pos[0] != null) { try { el.setSelectionRange(keep.pos[0], keep.pos[1]); } catch (x) {} }
@@ -4598,8 +4614,8 @@ function vBilling() {
     (readyN ? '<span class="bill-ready">' + readyN + " ready</span>" : "") + "</div>";
   h += '<div class="grid-wrap"><table class="data order-tracker billing-tracker"><thead><tr>' +
     '<th style="width:36px"></th>' + trackerOpenTh() +
-    '<th style="width:128px">Order #</th><th style="width:210px">Broker / Customer</th><th style="width:138px">Paperwork</th>' +
-    '<th style="width:170px">Invoice #</th><th style="width:196px"></th></tr></thead><tbody>';
+    '<th style="width:124px">Order #</th><th>Broker / Customer</th><th style="width:128px">Paperwork</th>' +
+    '<th style="width:150px">Invoice #</th><th style="width:184px"></th></tr></thead><tbody>';
   shown.forEach(function (o) {
     var have = haveOf(o), ready = have.pod && have.invoice;
     var bars = paperworkBars(have);
@@ -4612,7 +4628,7 @@ function vBilling() {
       '<td><div class="cell"><input type="checkbox" data-group="' + o.id + '"' + (GROUP.indexOf(o.id) >= 0 ? " checked" : "") + "></div></td>" +
       trackerOpenTd(o) +
       '<td><div class="cell n">' + esc(o.rexius_order_no || "—") + "</div></td>" +
-      '<td><div class="cell" style="font-weight:600">' + esc(buildChip(o).title) + "</div></td>" +
+      '<td><div class="cell bill-name" title="' + esc(buildChip(o).title) + '">' + esc(buildChip(o).title) + "</div></td>" +
       '<td><div class="cell"><div class="bill-pw" role="img" aria-label="' + (ready ? "POD and invoice on file" : "Paperwork missing") + '">' + bars + "</div></div></td>" +
       '<td><div class="cell bill-invcell n">' + invCell + "</div></td>" +
       '<td><div class="cell" style="display:flex;gap:4px"><button class="btn sm" data-bill-dl="' + o.id + '"' + (packageDocs(o.id).length ? "" : " disabled") + ">Download</button>" +
@@ -5833,12 +5849,19 @@ function rdxCmp(cur, old, days) {
   return '<span class="rc-cmp ' + (p === 0 ? "flat" : p > 0 ? "up" : "down") + '"><b>' + (p === 0 ? "= no change" : (p > 0 ? "&uarr; " : "&darr; ") + Math.abs(p) + "%") + "</b> vs the " + (days === 1 ? "day" : days + " days") + " before</span>";
 }
 // A ranked list: the name and its count (or miles, or dollars), most first.
-function rdxList(map, unit) {
-  var list = Object.keys(map).map(function (k) { return [k, map[k]]; }).sort(function (a, b) { return b[1] - a[1] || a[0].localeCompare(b[0]); }), top = list.slice(0, 12);
+// "N more" opens the whole list on that card (it was plain text, so the rest couldn't be seen); "Show Less" folds it back.
+var RDX_OPEN = {};
+document.addEventListener("click", function (e) {
+  var b = e.target.closest && e.target.closest("[data-rdxmore]"); if (!b) return;
+  var id = b.getAttribute("data-rdxmore"); RDX_OPEN[id] = !RDX_OPEN[id]; render();
+});
+function rdxList(map, unit, id) {
+  var list = Object.keys(map).map(function (k) { return [k, map[k]]; }).sort(function (a, b) { return b[1] - a[1] || a[0].localeCompare(b[0]); }), open = id && RDX_OPEN[id], top = open ? list : list.slice(0, 12);
   if (!top.length) return '<div class="rdx-sub">None in these dates</div>';
   return '<div class="rdx-list">' + top.map(function (x) {
     return '<span class="rdx-nm" title="' + esc(x[0]) + '">' + esc(x[0]) + '</span><span class="rdx-v">' + (unit === "$" ? rdxMoney(x[1]) : rdxNum(x[1]) + unit) + "</span>";
-  }).join("") + "</div>" + (list.length > top.length ? '<div class="rdx-sub">' + (list.length - top.length) + " more</div>" : "");
+  }).join("") + "</div>" + (list.length > 12 && id ? '<button type="button" class="rdx-sub rdx-more" data-rdxmore="' + esc(id) + '">' + (open ? "Show Less" : (list.length - 12) + " More") + "</button>"
+    : list.length > top.length ? '<div class="rdx-sub">' + (list.length - top.length) + " more</div>" : "");
 }
 // cards whose numbers use the ELD's miles
 var RDX_ELD = { miles: 1, rpm: 1, trucks: 1, ext_rpm: 1, ext_miles: 1 };
@@ -5849,7 +5872,7 @@ function rdxCardHtml(g, id, o, b, days) {
     if (RDX_ELD[id] && o.unpulled) sub = '<span class="rdx-warn">' + o.unpulled + " day" + (o.unpulled === 1 ? "" : "s") + " not pulled from the ELD</span>";
     body = '<div class="rdx-big">' + v[0] + '</div><div class="rdx-sub">' + (sub || "&nbsp;") + "</div>";
   }
-  else { var m = rdxListMap(id, o); body = rdxList(m[0], m[1]); }
+  else { var m = rdxListMap(id, o); body = rdxList(m[0], m[1], id); }
   return '<section class="rdx-card' + (c.kind === "list" ? " list" : "") + '" data-rdx="' + g + "|" + id + '"><div class="rdx-hd"><h3>' + esc(c.title) + '</h3><span class="rdx-acts">' +
     (c.kind === "num" ? sbPinBtn("d:" + id) : "") + '<button type="button" class="rdx-x" data-rdxdel="' + id + '" title="Remove from the dashboard" aria-label="Remove ' + esc(c.title) + '">&times;</button></span></div>' + body + "</section>";
 }
@@ -7915,8 +7938,11 @@ function customTdCol(c, table, id, custom) {
   custom = custom || {};
   var v = custom[c.key], a = 'data-cust="' + esc(table + "|" + id + "|" + c.key) + '"';
   if (c.type === "select") {
+    // A value that's no longer one of the options still shows (it used to look blank while still saved), like Fork does.
+    var copts = (c.options || []).slice();
+    if (v != null && v !== "" && copts.map(String).indexOf(String(v)) < 0) copts.push(String(v));
     return '<td><div class="cell"><select class="cell-i" ' + a + '><option value=""></option>' +
-      (c.options || []).map(function (o) {
+      copts.map(function (o) {
         return "<option" + (String(v) === String(o) ? " selected" : "") + ">" + esc(o) + "</option>";
       }).join("") + "</select></div></td>";
   }
@@ -7970,6 +7996,9 @@ function paintRowSel(grid, scope) {
     archive.textContent = (restore ? "Restore Selected" : "Archive Selected") +
       (count ? " (" + count + ")" : "");
   }
+  // Show Archived: its Delete Selected follows the picked rows too (it stayed greyed until the next refresh).
+  var adel = document.querySelector('[data-delarchived="' + grid + '"]');
+  if (adel) { adel.disabled = !count; adel.textContent = count ? "Delete Selected (" + count + ")" : "Delete Selected"; }
   var odel = document.querySelector('[data-orderdelrows="' + grid + '"]');
   if (odel) { odel.disabled = !count; odel.textContent = count ? "Delete Selected (" + count + ")" : "Delete Selected"; }
   var ocan = document.querySelector('[data-ordercancelrows="' + grid + '"]');
@@ -8546,12 +8575,10 @@ document.addEventListener("keydown", function (e) {
   // single cell. Only over a grid selection, so real text copy/paste (e.g.
   // inside an input elsewhere) is never touched — EDITING already returned
   // above, and the INPUT/SELECT check above that covers everything else.
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "c" && hasGridSel) {
-    e.preventDefault(); copySelection(); return;
-  }
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "v" && hasGridSel) {
-    e.preventDefault(); pasteSelection(); return;
-  }
+  // The browser's own copy / paste then fires (see gridClipboard in 10-select.js), so cells go to and come from the real
+  // clipboard (Excel, email). If the browser doesn't fire it, the app copies / pastes its own way a moment later.
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "c" && hasGridSel) { gridClipArm("copy"); return; }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "v" && hasGridSel) { gridClipArm("paste"); return; }
   if (e.key === "Escape") {
     // Deselect whatever's selected (D196, Nate: "id like to make it to
     // where hitting escape deselects the selection") — the marquee/single-
@@ -8609,7 +8636,7 @@ function afFormHtml(p) {
   var brokers = brokerList().map(function (b) { return '<option value="' + esc(b.name) + '">'; }).join("");
   return '<datalist id="afr-brokers">' + brokers + "</datalist>" +
     '<div class="fields">' + row("Broker", "broker", p.broker || "", { list: "afr-brokers", hint: "broker" }) + row("Order #", "solomon", p.solomon || "", { ph: "Optional" }) +
-    row("Load #", "load_no", p.load_no || "") + row("PU / PO", "po", p.po || "") +
+    row("Load #", "load_no", p.load_no || "") + row("PU / PO", "po", p.po || "") + row("Delivery #", "delivery_number", p.delivery_number || "") +
     row("Rate", "rate", p.rate == null ? "" : fmtMoney(p.rate), { low: p.rate != null && (p.rate > 3000 || p.rate < 150) || (p.rate != null && conf.rate === "check") }) + "</div>" +
     stop("pickup", "Pickup") + stop("delivery", "Drop");
 }
@@ -8639,7 +8666,7 @@ function afFormBind(root, p) {
   return { hints: hints, collect: function () {
     var out = Object.assign({}, p), name = q("broker"), hit = name ? brokerHit(name) : null;
     out.broker = hit ? hit.b.name : name; out.broker_id = hit ? hit.b.id : undefined;
-    out.solomon = q("solomon"); out.load_no = q("load_no"); out.po = q("po");
+    out.solomon = q("solomon"); out.load_no = q("load_no"); out.po = q("po"); out.delivery_number = q("delivery_number");
     var rt = q("rate").replace(/[^0-9.]/g, ""); out.rate = rt === "" || isNaN(Number(rt)) ? null : Number(rt);
     out.pickup = stopObj("pickup"); out.delivery = stopObj("delivery");
     return out;
@@ -9318,10 +9345,14 @@ document.addEventListener("click", function (e) {
   var so = e.target.closest("[data-showorder]");
   if (so) {   // jump from the side window to this order's row on its Orders page
     var soid = so.getAttribute("data-showorder"), oo = order(soid); if (!oo) return;
-    closeDrawer(); SEC = "orders"; SUB = oo.is_transfer ? "xfer" : (oo.kind === "internal" ? "int" : "ext"); SEL = null; render();
+    closeDrawer(); SEC = "orders"; SUB = oo.is_transfer ? "xfer" : (oo.kind === "internal" ? "int" : "ext"); SEL = null;
+    // An order from another year: switch the page to its year first (it used to say "collapsed group" and stay put).
+    var yy = orderYearCode(oo), oy = yy ? 2000 + Number(yy) : Number(String(oo.order_date || oo.delivery_date || "").slice(0, 4)) || null;
+    if (oy && availableYears().indexOf(oy) >= 0 && oy !== YEAR) YEAR = oy;
+    render();
     setTimeout(function () {
       var tr = document.querySelector('tr[data-roworder="' + soid + '"]');
-      if (!tr) { toast("That order is in a collapsed group on this page", true); return; }
+      if (!tr) { toast("That order isn't on this page" + (oy ? " for " + oy : "") + ". It may be in a folded group, or its year isn't added (+ Add Year).", true); return; }
       tr.scrollIntoView({ block: "center" }); tr.classList.add("row-flash"); setTimeout(function () { tr.classList.remove("row-flash"); }, 1800);
     }, 60);
     return;
@@ -10187,7 +10218,7 @@ document.addEventListener("click", function (e) {
     var label = ($("#modal [data-cf=label]").value || "").trim();
     if (!label) { toast("Column name is required", true); return; }
     var body = { label: label, type: $("#modal [data-cf=type]").value,
-      options: ($("#modal [data-cf=options]").value || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean) };
+      options: ($("#modal [data-cf=options]").value || "").split(",").map(function (s) { return s.trim(); }).filter(function (s, i, a) { return s && a.map(function (x) { return x.toLowerCase(); }).indexOf(s.toLowerCase()) === i; }) };
     var call;
     if (t.dataset.colid) { body.id = t.dataset.colid; call = api("grid/column/update", body); }
     else { body.grid = t.dataset.grid; call = api("grid/column", body); }
@@ -10206,7 +10237,7 @@ document.addEventListener("click", function (e) {
     var flabel = ($("#modal [data-cf=label]").value || "").trim();
     if (!flabel) { toast("Field name is required", true); return; }
     api("field", { entity_id: t.dataset.entityid, label: flabel, type: $("#modal [data-cf=type]").value,
-      options: ($("#modal [data-cf=options]").value || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean) })
+      options: ($("#modal [data-cf=options]").value || "").split(",").map(function (s) { return s.trim(); }).filter(function (s, i, a) { return s && a.map(function (x) { return x.toLowerCase(); }).indexOf(s.toLowerCase()) === i; }) })
       .then(reload).then(function () { closeModal(); }).catch(function (err) { toast(err.message, true); });
     return;
   }
@@ -10225,6 +10256,12 @@ document.addEventListener("click", function (e) {
       cd[f.dataset.cf] = f.type === "checkbox" ? f.checked : f.value;
     });
     if (!cd.name || !cd.name.trim()) { toast("Name is required", true); return; }
+    cd.name = cd.name.trim();
+    // Miles boxes take a number only (letters used to come back as a raw database error).
+    var badMiles = ["standard_miles", "miles_from_umatilla"].filter(function (k) { return cd[k] != null && String(cd[k]).trim() !== "" && !/^\s*\d+(\.\d+)?\s*$/.test(String(cd[k]).replace(/,/g, "")); })[0];
+    if (badMiles) { toast((badMiles === "standard_miles" ? "Miles" : "Umatilla Miles") + " must be a number, like 42 or 42.5.", true); return; }
+    ["standard_miles", "miles_from_umatilla"].forEach(function (k) { if (cd[k] != null) cd[k] = String(cd[k]).replace(/,/g, "").trim(); });
+    if (cd.ap_email && cd.ap_email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cd.ap_email.trim())) { toast("AP email doesn't look like an email address.", true); return; }
     var custGrid = t.dataset.custkind === "external" ? "external" : "bagger";
     var dupKey = cd.name.trim().toLowerCase().replace(/\s+/g, " ");
     var dup = (DB.parties || []).filter(function (p) { return String(p.name || "").trim().toLowerCase().replace(/\s+/g, " ") === dupKey; })[0];
@@ -10974,11 +11011,11 @@ document.addEventListener("blur", function (e) {
     .catch(function (err) { toast(err.message, true); });
 }, true);
 /* Employee # and Phone (Fleet, and the spare-drivers list): saved when you leave the box. A refused number (already someone else's) puts the old one back.
-   A ten-digit phone is tidied to (541) 555-0123; anything else is kept as typed. */
+   A ten-digit phone is tidied to 541-555-0123, the same as every other phone box; anything else is kept as typed. */
 function empTidyPhone(v) {
   var d = String(v).replace(/\D/g, "");
   if (d.length === 11 && d.charAt(0) === "1") d = d.slice(1);
-  return d.length === 10 && !/[a-z]/i.test(v) ? "(" + d.slice(0, 3) + ") " + d.slice(3, 6) + "-" + d.slice(6) : String(v).trim();
+  return d.length === 10 && !/[a-z]/i.test(v) ? d.slice(0, 3) + "-" + d.slice(3, 6) + "-" + d.slice(6) : String(v).trim();
 }
 document.addEventListener("blur", function (e) {
   var i = e.target.closest && e.target.closest("[data-empno],[data-empphone]");
@@ -11018,7 +11055,7 @@ document.addEventListener("keydown", function (e) {
   if (e.key === "Tab") go = all[all.indexOf(i) + (e.shiftKey ? -1 : 1)];
   else if (e.key === "Enter" || e.key === "ArrowDown") go = same[same.indexOf(i) + 1];
   else if (e.key === "ArrowUp") go = same[same.indexOf(i) - 1];
-  else if (e.key === "Escape") { i.value = i.dataset.was || ""; i.blur(); return; }
+  else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); i.value = i.dataset.was || ""; i.select(); return; }   // stays in the box
   else return;
   e.preventDefault(); e.stopPropagation();
   if (go) { go.focus(); go.select(); } else i.blur();
@@ -11295,14 +11332,24 @@ document.addEventListener("input", function (e) {
    original action used, so the DB stays the source of truth — the stack never
    holds "phantom" state that Postgres doesn't know about. A new action clears
    the redo stack (linear history, same as an editor). Cmd/Ctrl-Z / -Shift-Z. */
-var HIST = { undo: [], redo: [], LIMIT: 50, busy: false };
+var HIST = { undo: [], redo: [], LIMIT: 50, busy: false, seen: 0 };
+/* HIST.seen = how many saves had happened when the history last changed. A save since then that isn't in the history
+   (a day note, deleting an order...) can't be undone with Cmd+Z: the first Cmd+Z says so instead of quietly undoing an
+   older, unrelated change; a second Cmd+Z goes on to that older one. */
+function histSaves() { return (window.API_WRITES && window.API_WRITES.data) || 0; }
 function histPush(label, undoFn, redoFn) {
   HIST.undo.push({ label: label, undo: undoFn, redo: redoFn });
   if (HIST.undo.length > HIST.LIMIT) HIST.undo.shift();
   HIST.redo = [];
+  HIST.seen = histSaves();
 }
 function histRun(verb) {
   if (HIST.busy) return;
+  if (verb === "undo" && HIST.undo.length && histSaves() > HIST.seen) {
+    HIST.seen = histSaves();
+    toast("Your last change can't be undone with Cmd+Z. Press Cmd+Z again to undo: " + HIST.undo[HIST.undo.length - 1].label, true);
+    return;
+  }
   var from = verb === "undo" ? HIST.undo : HIST.redo;
   var e = from.pop();
   if (!e) { toast("Nothing to " + verb); return; }
@@ -11317,7 +11364,7 @@ function histRun(verb) {
   }).catch(function (err) {
     from = verb === "undo" ? HIST.undo : HIST.redo;
     from.push(e); toast("Can't " + verb + ": " + (err && err.message || err), true);
-  }).then(function () { HIST.busy = false; });
+  }).then(function () { HIST.busy = false; HIST.seen = histSaves(); });
 }
 function histUndo() { histRun("undo"); }
 function histRedo() { histRun("redo"); }
@@ -11470,7 +11517,13 @@ function gridCellSet(table, id, field, value) {
   // Update the local row in place instead of reload() (D84/D87 pattern) — a full
   // bootstrap refetch + whole-grid rebuild on every single cell commit made a
   // 300-row Database grid unscrollable (scroll position reset every edit, D87).
-  return api("row", { table: table, id: id, values: vals }).then(function (row) { patchLocalRow(table, id, row); });
+  return api("row", { table: table, id: id, values: vals }).then(function (row) {
+    patchLocalRow(table, id, row);
+    // Show it at once (undo / redo / fill used to keep showing the old text until the next refresh).
+    var td = document.querySelector('#main td[data-table="' + table + '"][data-id="' + id + '"][data-field="' + CSS.escape(field) + '"]');
+    var cellEl = td && !td.classList.contains("editing") && td.querySelector(".cell");
+    if (cellEl && typeof cellDisplayHtml === "function") cellEl.innerHTML = cellDisplayHtml(value == null ? "" : String(value));
+  });
 }
 function orderFieldSet(oid, field, value) {
   var body = { id: oid }; body[field] = value;
@@ -12460,6 +12513,45 @@ function copySelection() {
   cells.forEach(function (td) { td.classList.add("copy-marquee"); });
   toast(cells.length === 1 ? "Cell copied" : "Range copied");
 }
+/* Real clipboard (Excel, Google Sheets, email): copied cells go out as rows of tab-separated values; pasted text that isn't
+   what the app itself just copied is read the same way (one line per row, tabs between columns) and tiled over the selection. */
+var GRIDCLIP = { t: 0, armed: "", tsv: "" };
+function gridClipArm(kind) {
+  clearTimeout(GRIDCLIP.t); GRIDCLIP.armed = kind;
+  GRIDCLIP.t = setTimeout(function () { var k = GRIDCLIP.armed; GRIDCLIP.armed = ""; if (k === "copy") copySelection(); else if (k === "paste") pasteSelection(); }, 120);
+}
+function clipToTsv(grid) {
+  return grid.map(function (row) { return row.map(function (v) { v = v == null ? "" : String(v); return /[\t\n"]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join("\t"); }).join("\n");
+}
+function tsvToGrid(text) {
+  var rows = [], row = [], cell = "", q = false, t = String(text || "").replace(/\r\n?/g, "\n");
+  for (var i = 0; i < t.length; i++) {
+    var ch = t[i];
+    if (q) { if (ch === '"' && t[i + 1] === '"') { cell += '"'; i++; } else if (ch === '"') q = false; else cell += ch; }
+    else if (ch === '"' && cell === "") q = true;
+    else if (ch === "\t") { row.push(cell); cell = ""; }
+    else if (ch === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; }
+    else cell += ch;
+  }
+  if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
+  var w = Math.max.apply(null, rows.map(function (r) { return r.length; }).concat([1]));
+  rows = rows.map(function (r) { while (r.length < w) r.push(""); return r; });
+  return rows.length ? { grid: rows, h: rows.length, w: w } : null;
+}
+document.addEventListener("copy", function (e) {
+  if (GRIDCLIP.armed !== "copy") return;
+  clearTimeout(GRIDCLIP.t); GRIDCLIP.armed = "";
+  copySelection();
+  if (VALCLIP && e.clipboardData) { GRIDCLIP.tsv = clipToTsv(VALCLIP.grid); e.clipboardData.setData("text/plain", GRIDCLIP.tsv); e.preventDefault(); }
+});
+document.addEventListener("paste", function (e) {
+  if (GRIDCLIP.armed !== "paste") return;
+  clearTimeout(GRIDCLIP.t); GRIDCLIP.armed = "";
+  var text = e.clipboardData ? e.clipboardData.getData("text/plain") : "";
+  e.preventDefault();
+  if (text && text.replace(/\n$/, "") !== GRIDCLIP.tsv) { var g = tsvToGrid(text.replace(/\n$/, "")); if (g) { VALCLIP = g; clearCopyHighlight(); } }
+  pasteSelection();
+});
 function pasteSelection() {
   if (!VALCLIP) { toast("Nothing copied", true); return; }
   var cells = selectionCells();
