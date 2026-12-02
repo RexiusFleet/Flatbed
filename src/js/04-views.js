@@ -893,7 +893,7 @@ function dvLighten(hex) {
 function dvPlace(l) {
   return l ? [l.name, l.address, [l.city, l.state].filter(Boolean).join(" ")].filter(Boolean).join(", ") : "";
 }
-// A stop's phone at the end of its PICK / DROP line, the same as drivers get (driver.js placePhone): the order's own number, or the place's.
+// A stop's phone at the end of its PICK / DROP line, the same as drivers get (driver.js placePhone): the place's phone.
 function dvPhone(o, locId) { var ph = locId ? stopPhone(o, locId) : ""; return ph ? ", " + esc(ph) : ""; }
 /* The chip text and fill a driver gets for one slot. */
 function dvChip(o, v, truck, day) {

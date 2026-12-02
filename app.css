@@ -2214,8 +2214,5 @@ body.rdx-dragging,body.rdx-dragging *{cursor:grabbing!important;user-select:none
 @media(max-width:980px){.afr-loc{font-size:var(--fs-h3)}}
 /* A stop's phone at the end of its PICK / DROP line: tap to call. */
 .stop-tel{color:inherit;text-decoration:underline;text-underline-offset:2px}
-/* Side window Pickup / Drop: the stop's phone (the place's, or this order's own, shown in the accent). */
+/* Side window Pickup / Drop: the stop's phone (saved to the place). */
 .route-tbl td.rt-phone .cell-i{font-variant-numeric:tabular-nums}
-.route-tbl td.rt-phone .cell-i.rt-own{color:var(--brand);font-weight:600}
-.rt-phone-ask{margin-top:7px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
-.rt-phone-btns{display:inline-flex;gap:6px;margin-left:auto}
