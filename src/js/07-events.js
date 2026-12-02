@@ -1590,10 +1590,14 @@ document.addEventListener("keydown", function (e) {
     opts.forEach(function (o, i) { o.classList.toggle("on", i === idx); });
     opts[idx].scrollIntoView({ block: "nearest" });
   } else if (e.key === "Enter") {
+    // Only the highlighted option (the broker list highlights its best match; the Pick/Drop list only an exact name or one
+    // you moved to with the arrows). Nothing highlighted: Enter just closes the list, Tab moves on without picking.
     e.preventDefault();
-    activateLocOpt(panel.querySelector(".loc-opt.on") || opts[0]);
+    var onOpt = panel.querySelector(".loc-opt.on");
+    if (onOpt) activateLocOpt(onOpt); else panel.style.display = "none";
   } else if (e.key === "Tab") {
-    activateLocOpt(panel.querySelector(".loc-opt.on") || opts[0]);
+    var onTab = panel.querySelector(".loc-opt.on");
+    if (onTab) activateLocOpt(onTab); else panel.style.display = "none";
   }
 });
 document.addEventListener("click", function (e) {

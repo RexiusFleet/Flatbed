@@ -2320,10 +2320,14 @@ function renderLocSuggest(inp, force) {
     return '<div class="loc-opt" data-locpick="' + l.id + '"><b>' + esc(l.name) + "</b>" +
       (sub ? '<span class="c">' + esc(sub) + "</span>" : "") + "</div>";
   }).join("");
-  var exact = matches.some(function (l) { return (l.name || "").toLowerCase() === qv; });
-  if (qv && !exact)
-    html += '<div class="loc-opt create" data-loccreate="' + esc(inp.value.trim()) + '">+ Add New Location<span class="c">' +
-      esc(inp.value.trim()) + "</span></div>";
+  /* "+ Add New Location" is always offered once something is typed, at the top so it never scrolls away under the matches
+     (Nate: a new place with a name like one already on the list kept getting the old one). Nothing is pre-selected unless a
+     place has exactly the typed name: Enter / Tab only take a place you picked with the arrows (or that exact one), so a
+     similar name can't fill in the old place by accident. Clicking works as always. */
+  var exactId = (matches.filter(function (l) { return (l.name || "").trim().toLowerCase() === qv; })[0] || {}).id;
+  if (qv)
+    html = '<div class="loc-opt create" data-loccreate="' + esc(inp.value.trim()) + '">+ Add New Location<span class="c">' +
+      esc(inp.value.trim()) + "</span></div>" + html;
   panel.innerHTML = html;
   panel.style.display = html ? "block" : "none";
   // getBoundingClientRect() forces a synchronous layout — on a 1000+ row
@@ -2335,7 +2339,10 @@ function renderLocSuggest(inp, force) {
   // elsewhere never leaves the panel showing a stale position (found
   // live: changing zoom while a panel from an earlier focus was still
   // open left it exactly where the old zoom had put it).
-  if (html) { markFirstLocOpt(panel); if (!wasOpen || force) positionLocSuggest(inp, panel); }
+  if (html) {
+    if (exactId) { var ex = panel.querySelector('[data-locpick="' + exactId + '"]'); if (ex) ex.classList.add("on"); }
+    if (!wasOpen || force) positionLocSuggest(inp, panel);
+  }
 }
 function handleLocPick(opt) {
   var inp = SUGGEST_INPUT;
@@ -2671,7 +2678,7 @@ function driverNotesHtml(oid) {
   if (!list.length) return h + '<p class="drvnote-empty">Note from driver</p></div>';
   return h + '<div class="drvnote-list">' + list.map(function (n) {
     var d = new Date(n.at);
-    var po = order(oid), plus = po && !po.is_transfer ? '<button type="button" class="pn-plus" data-pndn="' + esc(n.id) +
+    var po = order(oid), plus = po && !po.is_transfer ? '<button type="button" class="pn-plus" tabindex="-1" data-pndn="' + esc(n.id) +
       '" title="Add this note to a customer or location" aria-label="Add this note to a customer or location">+</button>' : "";
     return '<div class="drvnote"><div class="drvnote-hd"><b>' + esc(n.driver || "Driver") + "</b><span>" +
       esc((n.truck ? n.truck + " · " : "") + fmtDate(d) + " " +
@@ -2719,7 +2726,7 @@ function fld(name, label, val, ph, type) {
     '" value="' + esc(val == null ? "" : val) + '" placeholder="' + esc(ph || "") + '">';
   // Private notes and Dispatch Note get a + that files the note to the customer or a location (not on one-off transfers).
   if (o && !o.is_transfer && (name === "driver_note" || (name === "notes" && label === "Private notes")))
-    inp = '<span class="fld-pn">' + inp + '<button type="button" class="pn-plus" data-pnfield="' + name + '"' + (val ? "" : " disabled") +
+    inp = '<span class="fld-pn">' + inp + '<button type="button" class="pn-plus" tabindex="-1" data-pnfield="' + name + '"' + (val ? "" : " disabled") +
       ' title="Add this note to a customer or location" aria-label="Add this note to a customer or location">+</button></span>';
   return "<label>" + esc(label) + "</label>" + inp;
 }
@@ -2731,11 +2738,47 @@ function frFld(name, label, val, ph) {
 /* Redrawing the drawer for the order already open (a save, + Add Drop, a
    Bill With change…) keeps its scroll position instead of jumping to the top. */
 var DRAWER_SHOWN = null;
+/* Every side window redraw goes through here (after a save, the 4-second live refresh, a route change...). Redrawing replaces
+   the boxes, so on the same order the cursor is put back in the same box, at the same spot, with anything typed there and not
+   saved yet: Tab keeps going to the next box (not back to Close) and typing is never cut off. */
+function drawerFocusKey(el, root) {
+  if (!el || el === document.body || !root.contains(el) || !/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(el.tagName) && !el.isContentEditable) return null;
+  var sel = el.tagName.toLowerCase();
+  if (el.id) sel = "#" + CSS.escape(el.id);
+  else {
+    // Only what says WHICH box it is: what the box remembers while you type (the value it started with, a parsed date, the
+    // place picked from a list...) changes, and the redrawn box wouldn't be found by it.
+    [].forEach.call(el.attributes, function (a) {
+      if ((/^data-/.test(a.name) && !/^data-(undo|last|locid|partyid|af$|sel|on$|open|dirty|pick|date-typed)/.test(a.name)) || a.name === "name")
+        sel += "[" + a.name + '="' + CSS.escape(a.value) + '"]';
+    });
+    if (el.tagName === "INPUT" && el.getAttribute("type")) sel += '[type="' + CSS.escape(el.getAttribute("type")) + '"]';
+  }
+  var same = [].slice.call(root.querySelectorAll(sel));
+  var typing = el.tagName !== "SELECT" && el.type !== "checkbox" && el.type !== "radio" && "value" in el && el.value !== el.defaultValue;
+  var pos = null; try { pos = [el.selectionStart, el.selectionEnd]; } catch (x) {}
+  // What the box held when you entered it (undo, and "did it change?" on save) and a typed date's parsed value carry over too,
+  // or the redrawn box would think nothing changed and skip the save.
+  var ds = {}; ["undoPrev", "undoPrevIso", "lastIso"].forEach(function (k) { if (el.dataset && el.dataset[k] != null) ds[k] = el.dataset[k]; });
+  return { sel: sel, i: Math.max(0, same.indexOf(el)), typed: typing ? el.value : null, pos: pos, ds: ds };
+}
 function setDrawerHtml(h) {
   var d = $("#drawer"), body = d.querySelector(".dw-body");
-  var top = d.classList.contains("on") && DRAWER_SHOWN === DRAWER_OID && body ? body.scrollTop : 0;
+  var same = d.classList.contains("on") && DRAWER_SHOWN === DRAWER_OID;
+  var top = same && body ? body.scrollTop : 0;
+  var keep = same ? drawerFocusKey(document.activeElement, d) : null;
   d.innerHTML = h; DRAWER_SHOWN = DRAWER_OID;
   if (top) { var nb = d.querySelector(".dw-body"); if (nb) nb.scrollTop = top; }
+  if (keep) {
+    var el = d.querySelectorAll(keep.sel)[keep.i];
+    if (el) {
+      if (keep.typed != null) el.value = keep.typed;          // unsaved typing wins; it saves when you leave the box, as before
+      el.focus({ preventScroll: true });
+      if (keep.typed != null) Object.keys(keep.ds).forEach(function (k) { el.dataset[k] = keep.ds[k]; });
+      else if (keep.ds.undoPrev != null && el.value === keep.ds.undoPrev) el.dataset.undoPrev = keep.ds.undoPrev;
+      if (keep.pos && keep.pos[0] != null) { try { el.setSelectionRange(keep.pos[0], keep.pos[1]); } catch (x) {} }
+    }
+  }
 }
 function closeDrawer() {
   $("#drawer").classList.remove("on"); $("#scrim").classList.remove("on");
@@ -7170,8 +7213,8 @@ function routeSectionHtml(o, sug, locked) {
     h += '<tr class="rt-row' + (sel === i ? " rt-sel" : "") + '" data-rtrow="' + i + '"><td class="rowgut' + (sel === i ? " on" : "") + (canDrag ? " rt-drag" : "") + '" data-rtsel="' + i + '"' +
       (canDrag ? ' draggable="true" title="Click to select this row, drag to reorder"' : ' title="Click to select this row"') + ">" + (i + 1) + "</td>" +
       '<td class="rt-type"><div class="rt-seg" role="group" aria-label="Stop ' + (i + 1) + ' type">' +
-        '<button type="button" class="' + (isP ? "on" : "") + '" data-routetype="' + i + '|pickup"' + (lockType ? " disabled" : "") + ">Pick</button>" +
-        '<button type="button" class="' + (!isP ? "on" : "") + '" data-routetype="' + i + '|delivery"' + (lockType ? " disabled" : "") + ">Drop</button></div></td>" +
+        '<button type="button" tabindex="-1" class="' + (isP ? "on" : "") + '" data-routetype="' + i + '|pickup"' + (lockType ? " disabled" : "") + ">Pick</button>" +
+        '<button type="button" tabindex="-1" class="' + (!isP ? "on" : "") + '" data-routetype="' + i + '|delivery"' + (lockType ? " disabled" : "") + ">Drop</button></div></td>" +
       '<td class="rt-loc">' + locCombo(oid, field, st.location_id, suggest) +
         (l && routeAddr(l) ? '<div class="rt-addr">' + esc(routeAddr(l)) + "</div>" : "") + "</td>" +
       '<td class="rt-appt"><input class="cell-i" type="text" maxlength="120" data-stopappt="' + i + '" placeholder="e.g. 10/8 7-9 AM" value="' + esc(st.appt || "") + '">' +
@@ -11071,10 +11114,14 @@ document.addEventListener("keydown", function (e) {
     opts.forEach(function (o, i) { o.classList.toggle("on", i === idx); });
     opts[idx].scrollIntoView({ block: "nearest" });
   } else if (e.key === "Enter") {
+    // Only the highlighted option (the broker list highlights its best match; the Pick/Drop list only an exact name or one
+    // you moved to with the arrows). Nothing highlighted: Enter just closes the list, Tab moves on without picking.
     e.preventDefault();
-    activateLocOpt(panel.querySelector(".loc-opt.on") || opts[0]);
+    var onOpt = panel.querySelector(".loc-opt.on");
+    if (onOpt) activateLocOpt(onOpt); else panel.style.display = "none";
   } else if (e.key === "Tab") {
-    activateLocOpt(panel.querySelector(".loc-opt.on") || opts[0]);
+    var onTab = panel.querySelector(".loc-opt.on");
+    if (onTab) activateLocOpt(onTab); else panel.style.display = "none";
   }
 });
 document.addEventListener("click", function (e) {
