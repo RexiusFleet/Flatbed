@@ -542,7 +542,9 @@ function openTransferOrder(o) {
      the carrier name→cost sequence; the generic data-of/data-fr handlers
      now guard against it too via refreshOrderDrawerAfterSave). Patches
      just the title + chip preview instead (refreshDrawerTitle). */
+  // The IF number first, plain to see: two loads with the same Load info ("Bag Plant to Umatilla Yard # 47") are told apart by it.
   h += '<div><div class="sec-h">Transfer details</div><div class="fields">' +
+    '<label>IF #</label><div class="if-no dw-if-no">' + esc(o.transfer_no || "—") + "</div>" +
     '<label>Department</label><select data-transferdept="' + o.id + '">' +
     '<option value="">— pick department —</option>' +
     departmentsForPicker(o.transfer_department_id).map(function (dpt) {

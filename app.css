@@ -2216,3 +2216,5 @@ body.rdx-dragging,body.rdx-dragging *{cursor:grabbing!important;user-select:none
 .stop-tel{color:inherit;text-decoration:underline;text-underline-offset:2px}
 /* Side window Pickup / Drop: the stop's phone (saved to the place). */
 .route-tbl td.rt-phone .cell-i{font-variant-numeric:tabular-nums}
+/* Internal Freight side window: the IF number as the first line of Transfer details. */
+.dw-if-no{font-size:var(--fs-body-lg);padding:4px 0}
