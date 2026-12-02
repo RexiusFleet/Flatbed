@@ -230,6 +230,7 @@ var GRIDSORT = {};
    "+Create" instead of Pick/Drop List's own toolbar — {oid, field} to also
    assign onto once the location is saved, or null for a bare add. */
 var MODAL_LOC_TARGET = null;
+var MODAL_CUST_TARGET = null;   // set by addCustomerModal(kind, target) when opened from an order's Customer / Broker box
 /* The <input> a loccombo/partycombo suggestion panel is currently open for
    (see locSuggestPanel, 03-drawer-billing.js) — the panel itself is a
    single shared element parked in document.body, not a per-combo child,
@@ -2124,7 +2125,9 @@ function openInternalOrder(o) {
 
   /* Editable tracker fields lead the body now (Nate's ask) — the day-to-day
      dispatch fields come before the customer reference lookup, not after. */
+  // Customer first: the same search as the Bag Orders page's Customer column, with "+ Add New Customer" for one not on file.
   h += '<div><div class="sec-h">Order details</div><div class="fields">' +
+    "<label>Customer</label>" + partyCombo(o.id, "customer_party_id", o.customer_party_id, "Search customers") +
     fld("pallet_count", "PAL", o.pallet_count, "") +
     fld("order_date", "Ordered", o.order_date && String(o.order_date).slice(0, 10), "", "date") +
     fld("delivery_date", "Delivered", o.delivery_date && String(o.delivery_date).slice(0, 10), "", "date") +
@@ -2412,9 +2415,11 @@ function handleLocPick(opt) {
    never found "BI-MART #607". Reuses the exact loccombo/.loc-suggest UI
    (D42) rather than building a second combo widget — same type-ahead
    panel, click-to-pick, positioned-under-input mechanics — just searching
-   parties instead of locations, and no "+ Create" option (a brand-new
-   customer/broker already has its own "+ Add customer" flow; a combo that
-   can also silently create one is a second, easier-to-fat-finger path to
+   parties instead of locations. A name that isn't on file offers "+ Add New Customer" / "+ Add New Broker" at the top: it
+   never creates anything by itself, it opens the full Add Customer form (which refuses a name already on file) with the
+   name filled in, and saving it puts the new customer on this order. It is never highlighted on its own, so Tab / Enter
+   can't open it by accident. (Before, there was no way to add one from an order: a combo that
+   could silently create one was judged a second, easier-to-fat-finger path to
    the same duplicate-party risk locCombo's create option doesn't have to
    worry about, since a location has no separate identity to collide with). */
 function partySubsetFor(field) {
@@ -2444,12 +2449,25 @@ function renderPartySuggest(inp, force) {
   var matches = !qv ? [] : pool.filter(function (p) {
     return (p.name || "").toLowerCase().indexOf(qv) >= 0;
   }).slice(0, 8);
-  var html = matches.map(function (p) {
+  var exact = (DB.parties || []).some(function (p) { return (p.name || "").trim().toLowerCase().replace(/\s+/g, " ") === qv.replace(/\s+/g, " "); });
+  var add = qv && !exact && !inp.disabled ? '<div class="loc-opt create" data-partycreate="' + esc(inp.value.trim()) + '">+ Add New ' +
+    (inp.dataset.partycombo === "broker_party_id" ? "Broker" : "Customer") + '<span class="c">' + esc(inp.value.trim()) + "</span></div>" : "";
+  var html = add + matches.map(function (p) {
     return '<div class="loc-opt" data-partypick="' + p.id + '">' + esc(p.name) + "</div>";
   }).join("");
   panel.innerHTML = html;
   panel.style.display = html ? "block" : "none";
-  if (html) { markFirstLocOpt(panel); if (!wasOpen || force) positionLocSuggest(inp, panel); }
+  if (html) {
+    var firstPick = panel.querySelector("[data-partypick]"); if (firstPick) firstPick.classList.add("on");   // the best match, never "+ Add New"
+    if (!wasOpen || force) positionLocSuggest(inp, panel);
+  }
+}
+// "+ Add New Customer / Broker": the Add Customer form, named, and finishing the pick on this order when saved.
+function handlePartyCreate(opt) {
+  var inp = SUGGEST_INPUT; if (!inp) return;
+  locSuggestPanel().style.display = "none";
+  var field = inp.dataset.partycombo;
+  addCustomerModal(field === "broker_party_id" ? "external" : "bagger", { name: opt.dataset.partycreate, oid: inp.dataset.oid, field: field });
 }
 function handlePartyPick(opt) {
   var inp = SUGGEST_INPUT;
@@ -7772,9 +7790,19 @@ function saveCustomFields(grid, table, id, cd) {
   }).filter(Boolean);
   return Promise.all(calls);
 }
-function addCustomerModal(kind) {
+/* Forklift choices: the Bagger Customers column's own dropdown list when one is set up (right-click the column), otherwise
+   the three the database takes: Forklift, NF (no forklift), Spyder. */
+function forkliftOptions() {
+  var f = fieldBySlugKey("bagger", "forklift");
+  var list = f && f.type === "select" && f.options && f.options.length ? f.options : ["Forklift", "NF", "Spyder"];
+  return [["", "—"]].concat(list.map(function (o) { return [o, /^nf$/i.test(o) ? o + " (No Forklift)" : o]; }));
+}
+// target (optional): { name, oid, field } when opened from an order's Customer / Broker box: the name is filled in, and
+// saving also puts the new customer on that order.
+function addCustomerModal(kind, target) {
+  MODAL_CUST_TARGET = target || null;
   var ext = kind === "external", grid = ext ? "external" : "bagger";
-  var body = mfield("name", "Name", "text");
+  var body = mfield("name", "Name", "text", { value: target && target.name || "" });
   if (ext) {
     body += mfield("rexius_customer_no", "Rexius Customer #", "text") +
       mfield("ap_email", "AP email", "text") + mfield("phone", "Phone", "text") +
@@ -7785,7 +7813,7 @@ function addCustomerModal(kind) {
     body += mfield("address", fieldLabel("bagger", "address", "Address"), "text") +
       mfield("city", fieldLabel("bagger", "city", "City"), "text") + mfield("state", "State", "text") +
       mfield("category_id", fieldLabel("bagger", "category_id", "Time Window"), "select", { options: timeOptions }) +
-      mfield("forklift", fieldLabel("bagger", "forklift", "Forklift"), "text") +
+      mfield("forklift", fieldLabel("bagger", "forklift", "Forklift"), "select", { options: forkliftOptions() }) +
       mfield("standard_miles", fieldLabel("bagger", "standard_miles", "Miles"), "text") +
       mfield("miles_from_umatilla", fieldLabel("bagger", "miles_from_umatilla", "Umatilla Miles"), "text") +
       mfield("phone", fieldLabel("bagger", "phone", "Phone"), "text") +
@@ -7797,6 +7825,8 @@ function addCustomerModal(kind) {
     "</h2></div><div class=\"modal-body\">" + body + "</div>" +
     '<div class="modal-ft"><button class="btn" id="modal-cancel">Cancel</button>' +
     '<button class="btn pri" id="modal-save" data-custkind="' + kind + '">Add Customer</button></div>');
+  // Named already (from an order): start on the next box.
+  setTimeout(function () { var f = document.querySelector('#modal [data-cf="' + (target && target.name ? (ext ? "rexius_customer_no" : "address") : "name") + '"]'); if (f) f.focus(); }, 0);
 }
 
 /* Pick/Drop List "Add location" popup (mirrors addCustomerModal) — replaces the
@@ -10451,8 +10481,19 @@ document.addEventListener("click", function (e) {
       toast("\u201c" + dup.name + "\u201d already exists " + where + ". Open that row instead of adding it again.", true); return;
     }
     if (t.disabled) return; t.disabled = true;      // a second click while saving must not add it twice
-    api("customer", cd).then(function (party) { return saveCustomFields(custGrid, "parties", party.id, cd); })
-      .then(reload).then(function () { closeModal(); toast("Customer added"); })
+    var custTarget = MODAL_CUST_TARGET, newPartyId = null;
+    api("customer", cd).then(function (party) { newPartyId = party.id; return saveCustomFields(custGrid, "parties", party.id, cd); })
+      .then(function () {
+        // Opened from an order's Customer / Broker box: put the new one on that order too.
+        if (!custTarget || !custTarget.oid) return null;
+        var body = { id: custTarget.oid }; body[custTarget.field] = newPartyId;
+        return api("order/update", body).then(function (row) { patchOrderLocal(custTarget.oid, row); });
+      })
+      .then(reload).then(function () {
+        MODAL_CUST_TARGET = null; closeModal();
+        if (custTarget && custTarget.oid && DRAWER_OID === custTarget.oid) openOrder(custTarget.oid);
+        toast(custTarget && custTarget.oid ? "\u201c" + cd.name + "\u201d added and put on this order" : "Customer added");
+      })
       .catch(function (err) { t.disabled = false; toast(/parties_name|duplicate key/i.test(err.message || "") ? "A customer with that name already exists." : err.message, true); });
     return;
   }
@@ -11431,6 +11472,7 @@ document.addEventListener("focus", function (e) {
 function activateLocOpt(opt) {
   if (!opt) return;
   if (opt.dataset.partypick) handlePartyPick(opt);
+  else if (opt.dataset.partycreate != null) handlePartyCreate(opt);
   else handleLocPick(opt);
 }
 document.addEventListener("keydown", function (e) {
@@ -11462,6 +11504,8 @@ document.addEventListener("click", function (e) {
   if (opt) { handleLocPick(opt); return; }
   var popt = e.target.closest && e.target.closest("[data-partypick]");
   if (popt) { handlePartyPick(popt); return; }
+  var pcre = e.target.closest && e.target.closest("[data-partycreate]");
+  if (pcre) { handlePartyCreate(pcre); return; }
   if (!(e.target.closest && e.target.closest(".loccombo")))
     [].forEach.call(document.querySelectorAll(".loc-suggest"), function (p) { p.style.display = "none"; });
   var gopt = e.target.closest && e.target.closest("[data-gsi]");

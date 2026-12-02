@@ -434,9 +434,19 @@ function saveCustomFields(grid, table, id, cd) {
   }).filter(Boolean);
   return Promise.all(calls);
 }
-function addCustomerModal(kind) {
+/* Forklift choices: the Bagger Customers column's own dropdown list when one is set up (right-click the column), otherwise
+   the three the database takes: Forklift, NF (no forklift), Spyder. */
+function forkliftOptions() {
+  var f = fieldBySlugKey("bagger", "forklift");
+  var list = f && f.type === "select" && f.options && f.options.length ? f.options : ["Forklift", "NF", "Spyder"];
+  return [["", "—"]].concat(list.map(function (o) { return [o, /^nf$/i.test(o) ? o + " (No Forklift)" : o]; }));
+}
+// target (optional): { name, oid, field } when opened from an order's Customer / Broker box: the name is filled in, and
+// saving also puts the new customer on that order.
+function addCustomerModal(kind, target) {
+  MODAL_CUST_TARGET = target || null;
   var ext = kind === "external", grid = ext ? "external" : "bagger";
-  var body = mfield("name", "Name", "text");
+  var body = mfield("name", "Name", "text", { value: target && target.name || "" });
   if (ext) {
     body += mfield("rexius_customer_no", "Rexius Customer #", "text") +
       mfield("ap_email", "AP email", "text") + mfield("phone", "Phone", "text") +
@@ -447,7 +457,7 @@ function addCustomerModal(kind) {
     body += mfield("address", fieldLabel("bagger", "address", "Address"), "text") +
       mfield("city", fieldLabel("bagger", "city", "City"), "text") + mfield("state", "State", "text") +
       mfield("category_id", fieldLabel("bagger", "category_id", "Time Window"), "select", { options: timeOptions }) +
-      mfield("forklift", fieldLabel("bagger", "forklift", "Forklift"), "text") +
+      mfield("forklift", fieldLabel("bagger", "forklift", "Forklift"), "select", { options: forkliftOptions() }) +
       mfield("standard_miles", fieldLabel("bagger", "standard_miles", "Miles"), "text") +
       mfield("miles_from_umatilla", fieldLabel("bagger", "miles_from_umatilla", "Umatilla Miles"), "text") +
       mfield("phone", fieldLabel("bagger", "phone", "Phone"), "text") +
@@ -459,6 +469,8 @@ function addCustomerModal(kind) {
     "</h2></div><div class=\"modal-body\">" + body + "</div>" +
     '<div class="modal-ft"><button class="btn" id="modal-cancel">Cancel</button>' +
     '<button class="btn pri" id="modal-save" data-custkind="' + kind + '">Add Customer</button></div>');
+  // Named already (from an order): start on the next box.
+  setTimeout(function () { var f = document.querySelector('#modal [data-cf="' + (target && target.name ? (ext ? "rexius_customer_no" : "address") : "name") + '"]'); if (f) f.focus(); }, 0);
 }
 
 /* Pick/Drop List "Add location" popup (mirrors addCustomerModal) — replaces the

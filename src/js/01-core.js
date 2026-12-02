@@ -224,6 +224,7 @@ var GRIDSORT = {};
    "+Create" instead of Pick/Drop List's own toolbar — {oid, field} to also
    assign onto once the location is saved, or null for a bare add. */
 var MODAL_LOC_TARGET = null;
+var MODAL_CUST_TARGET = null;   // set by addCustomerModal(kind, target) when opened from an order's Customer / Broker box
 /* The <input> a loccombo/partycombo suggestion panel is currently open for
    (see locSuggestPanel, 03-drawer-billing.js) — the panel itself is a
    single shared element parked in document.body, not a per-combo child,

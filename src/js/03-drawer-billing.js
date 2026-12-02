@@ -183,7 +183,9 @@ function openInternalOrder(o) {
 
   /* Editable tracker fields lead the body now (Nate's ask) — the day-to-day
      dispatch fields come before the customer reference lookup, not after. */
+  // Customer first: the same search as the Bag Orders page's Customer column, with "+ Add New Customer" for one not on file.
   h += '<div><div class="sec-h">Order details</div><div class="fields">' +
+    "<label>Customer</label>" + partyCombo(o.id, "customer_party_id", o.customer_party_id, "Search customers") +
     fld("pallet_count", "PAL", o.pallet_count, "") +
     fld("order_date", "Ordered", o.order_date && String(o.order_date).slice(0, 10), "", "date") +
     fld("delivery_date", "Delivered", o.delivery_date && String(o.delivery_date).slice(0, 10), "", "date") +
@@ -471,9 +473,11 @@ function handleLocPick(opt) {
    never found "BI-MART #607". Reuses the exact loccombo/.loc-suggest UI
    (D42) rather than building a second combo widget — same type-ahead
    panel, click-to-pick, positioned-under-input mechanics — just searching
-   parties instead of locations, and no "+ Create" option (a brand-new
-   customer/broker already has its own "+ Add customer" flow; a combo that
-   can also silently create one is a second, easier-to-fat-finger path to
+   parties instead of locations. A name that isn't on file offers "+ Add New Customer" / "+ Add New Broker" at the top: it
+   never creates anything by itself, it opens the full Add Customer form (which refuses a name already on file) with the
+   name filled in, and saving it puts the new customer on this order. It is never highlighted on its own, so Tab / Enter
+   can't open it by accident. (Before, there was no way to add one from an order: a combo that
+   could silently create one was judged a second, easier-to-fat-finger path to
    the same duplicate-party risk locCombo's create option doesn't have to
    worry about, since a location has no separate identity to collide with). */
 function partySubsetFor(field) {
@@ -503,12 +507,25 @@ function renderPartySuggest(inp, force) {
   var matches = !qv ? [] : pool.filter(function (p) {
     return (p.name || "").toLowerCase().indexOf(qv) >= 0;
   }).slice(0, 8);
-  var html = matches.map(function (p) {
+  var exact = (DB.parties || []).some(function (p) { return (p.name || "").trim().toLowerCase().replace(/\s+/g, " ") === qv.replace(/\s+/g, " "); });
+  var add = qv && !exact && !inp.disabled ? '<div class="loc-opt create" data-partycreate="' + esc(inp.value.trim()) + '">+ Add New ' +
+    (inp.dataset.partycombo === "broker_party_id" ? "Broker" : "Customer") + '<span class="c">' + esc(inp.value.trim()) + "</span></div>" : "";
+  var html = add + matches.map(function (p) {
     return '<div class="loc-opt" data-partypick="' + p.id + '">' + esc(p.name) + "</div>";
   }).join("");
   panel.innerHTML = html;
   panel.style.display = html ? "block" : "none";
-  if (html) { markFirstLocOpt(panel); if (!wasOpen || force) positionLocSuggest(inp, panel); }
+  if (html) {
+    var firstPick = panel.querySelector("[data-partypick]"); if (firstPick) firstPick.classList.add("on");   // the best match, never "+ Add New"
+    if (!wasOpen || force) positionLocSuggest(inp, panel);
+  }
+}
+// "+ Add New Customer / Broker": the Add Customer form, named, and finishing the pick on this order when saved.
+function handlePartyCreate(opt) {
+  var inp = SUGGEST_INPUT; if (!inp) return;
+  locSuggestPanel().style.display = "none";
+  var field = inp.dataset.partycombo;
+  addCustomerModal(field === "broker_party_id" ? "external" : "bagger", { name: opt.dataset.partycreate, oid: inp.dataset.oid, field: field });
 }
 function handlePartyPick(opt) {
   var inp = SUGGEST_INPUT;

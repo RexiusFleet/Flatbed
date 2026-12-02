@@ -610,8 +610,19 @@ document.addEventListener("click", function (e) {
       toast("\u201c" + dup.name + "\u201d already exists " + where + ". Open that row instead of adding it again.", true); return;
     }
     if (t.disabled) return; t.disabled = true;      // a second click while saving must not add it twice
-    api("customer", cd).then(function (party) { return saveCustomFields(custGrid, "parties", party.id, cd); })
-      .then(reload).then(function () { closeModal(); toast("Customer added"); })
+    var custTarget = MODAL_CUST_TARGET, newPartyId = null;
+    api("customer", cd).then(function (party) { newPartyId = party.id; return saveCustomFields(custGrid, "parties", party.id, cd); })
+      .then(function () {
+        // Opened from an order's Customer / Broker box: put the new one on that order too.
+        if (!custTarget || !custTarget.oid) return null;
+        var body = { id: custTarget.oid }; body[custTarget.field] = newPartyId;
+        return api("order/update", body).then(function (row) { patchOrderLocal(custTarget.oid, row); });
+      })
+      .then(reload).then(function () {
+        MODAL_CUST_TARGET = null; closeModal();
+        if (custTarget && custTarget.oid && DRAWER_OID === custTarget.oid) openOrder(custTarget.oid);
+        toast(custTarget && custTarget.oid ? "\u201c" + cd.name + "\u201d added and put on this order" : "Customer added");
+      })
       .catch(function (err) { t.disabled = false; toast(/parties_name|duplicate key/i.test(err.message || "") ? "A customer with that name already exists." : err.message, true); });
     return;
   }
@@ -1590,6 +1601,7 @@ document.addEventListener("focus", function (e) {
 function activateLocOpt(opt) {
   if (!opt) return;
   if (opt.dataset.partypick) handlePartyPick(opt);
+  else if (opt.dataset.partycreate != null) handlePartyCreate(opt);
   else handleLocPick(opt);
 }
 document.addEventListener("keydown", function (e) {
@@ -1621,6 +1633,8 @@ document.addEventListener("click", function (e) {
   if (opt) { handleLocPick(opt); return; }
   var popt = e.target.closest && e.target.closest("[data-partypick]");
   if (popt) { handlePartyPick(popt); return; }
+  var pcre = e.target.closest && e.target.closest("[data-partycreate]");
+  if (pcre) { handlePartyCreate(pcre); return; }
   if (!(e.target.closest && e.target.closest(".loccombo")))
     [].forEach.call(document.querySelectorAll(".loc-suggest"), function (p) { p.style.display = "none"; });
   var gopt = e.target.closest && e.target.closest("[data-gsi]");
