@@ -987,7 +987,7 @@ document.addEventListener("click", function (e) {
     api("order/copy", { order_id: t.dataset.copyOrder }).then(function (o) {
       return reload().then(function () {
         openOrder(o.id);
-        toast(o.is_transfer ? "Copied — fill in miles and the transfer $." :
+        toast(o.is_transfer ? "Copied as " + ((order(o.id) || o).transfer_no || "a new IF #") + "." :
           (o.kind === "internal" ? "Copied — fill in the new order #." :
             "Copied — fill in the new load # and order # when the rate comes in."));
       });
