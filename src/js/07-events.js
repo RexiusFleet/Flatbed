@@ -1,3 +1,9 @@
+/* A click on the dim area around a popup, the side window or the viewer closes it, but only when the press started AND ended there
+   too: selecting text in a box and letting go outside the popup ends as a "click" on the dim area and must not close it. */
+var PRESS_TARGET = null, RELEASE_TARGET = null;
+document.addEventListener("pointerdown", function (e) { PRESS_TARGET = e.target; RELEASE_TARGET = null; }, true);
+document.addEventListener("pointerup", function (e) { RELEASE_TARGET = e.target; }, true);
+function pressedOn(el) { return !PRESS_TARGET || (PRESS_TARGET === el && (!RELEASE_TARGET || RELEASE_TARGET === el)); }
 /* ═══ 07-events ═══ */
 /* ── Events ──────────────────────────────────────────────────────────────── */
 /* A second click on a save button right after the first (a double click) is dropped, so nothing is saved or added twice. */
@@ -169,11 +175,11 @@ document.addEventListener("click", function (e) {
      or backdrop. */
   var vw = e.target.closest("[data-viewpath]");
   if (vw) { openViewer(vw.dataset.viewpath, vw.dataset.viewname); return; }
-  if (e.target.id === "viewer" || e.target.id === "viewer-close") { closeViewer(); return; }
+  if ((e.target.id === "viewer" && pressedOn(e.target)) || e.target.id === "viewer-close") { closeViewer(); return; }
   /* Modal backdrop click closes it. #modal now sits above #scrim (D46 z-index
      bug: the scrim covered the card and ate every click), so clicking the dim
      area around the card lands on #modal itself, not the scrim. */
-  if (e.target.id === "modal") { closeModal(); return; }
+  if (e.target.id === "modal") { if (pressedOn(e.target)) closeModal(); return; }
   /* A chip click opens the drawer, from anywhere it appears — Scheduler,
      Current Week, Driver Tabs, or the staging rail (D137 follow-up: every
      view onto a load is now click-to-edit-consistent, not just the two
@@ -249,8 +255,8 @@ document.addEventListener("click", function (e) {
     "#navtoggle,[data-navto],[data-navsec],[data-navcycle],[data-bill-done],[data-bill-dl],[data-reopen-bill]," +
     "#bill-dl-sel,#bill-done-sel,#bill-combine-sel");
   if (!t) return;
-  if (t.id === "scrim") { closeDrawer(); closeModal(); return; }
-  if (t.id === "nav-scrim") { closeMobileNav(); return; }
+  if (t.id === "scrim") { if (pressedOn(t)) { closeDrawer(); closeModal(); } return; }
+  if (t.id === "nav-scrim") { if (pressedOn(t)) closeMobileNav(); return; }
   if (t.dataset.routeEdit) { openOrder(t.dataset.routeEdit); return; }   // the route is edited in the side window
   if (t.id === "dw-close") { closeDrawer(); return; }
   if (t.dataset.cwStep) {
@@ -644,7 +650,13 @@ document.addEventListener("click", function (e) {
       });
     }).then(reload).then(function () {
       closeModal(); toast(locTarget || stopTarget ? "Location added and set" : "Location added");
-      if (stopTarget) drawerStopPick(stopTarget.oid, stopTarget.field, newLocId);
+      var tgt = locTarget || stopTarget;
+      if (tgt) delete LOC_TYPED[tgt.oid + "|" + tgt.field];
+      // Carry on in that row's Appointment, like picking a place from the list does.
+      var ri = tgt ? (/^stop:(\d+)$/.exec(tgt.field) || [])[1] || (tgt.field === "pickup_location_id" ? "0" : tgt.field === "delivery_location_id" ? "1" : null) : null;
+      var apptSel = ri != null ? '[data-stopappt="' + ri + '"]' : null;
+      if (stopTarget) drawerStopPick(stopTarget.oid, stopTarget.field, newLocId, apptSel);
+      else if (locTarget && DRAWER_OID === locTarget.oid) routeReopen(locTarget.oid, apptSel);
     })
       .catch(function (err) { t.disabled = false; toast(err.message, true); });
     return;
@@ -1534,14 +1546,25 @@ document.addEventListener("input", function (e) {
     }
   }
   var inp = e.target.closest && e.target.closest("[data-loccombo]");
-  if (inp) { inp.removeAttribute("data-locid"); renderLocSuggest(inp); }
+  if (inp) {
+    inp.removeAttribute("data-locid"); renderLocSuggest(inp);
+    var tk = inp.dataset.oid + "|" + inp.dataset.loccombo;
+    if (inp.value.trim()) LOC_TYPED[tk] = inp.value; else delete LOC_TYPED[tk];
+  }
   var pinp = e.target.closest && e.target.closest("[data-partycombo]");
   if (pinp) { pinp.removeAttribute("data-partyid"); renderPartySuggest(pinp); }
 }, true);
 /* Emptying an order's Pickup or Drop box and leaving it clears that location (it is optional). */
 document.addEventListener("change", function (e) {
   var inp = e.target.closest && e.target.closest("[data-loccombo]");
-  if (!inp || inp.value.trim() || /^stop:/.test(inp.dataset.loccombo)) return;
+  if (!inp || inp.value.trim()) return;
+  delete LOC_TYPED[inp.dataset.oid + "|" + inp.dataset.loccombo];
+  // A stop of a multi-stop route: emptying its box clears that stop's place too.
+  if (/^stop:/.test(inp.dataset.loccombo)) {
+    var so = order(inp.dataset.oid), si = +inp.dataset.loccombo.split(":")[1];
+    if (so && so.route_mode === "custom") { var sw = drawerRouteStops(so); if (sw[si] && sw[si].location_id) drawerStopPick(so.id, inp.dataset.loccombo, null); }
+    return;
+  }
   var oid = inp.dataset.oid, field = inp.dataset.loccombo, o = order(oid);
   if (!o || !o[field]) return;
   var body = { id: oid }; body[field] = null;

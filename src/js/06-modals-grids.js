@@ -13,7 +13,14 @@ function openModal(html) {
    address under it), column 4 a free-text appointment. Every order opens with a Pick on top (locked) and a
    Drop under it; "+ Add Stop" adds a Drop row that can be flipped to a Pick. Every edit saves right away. */
 var ROUTE_SEL = null;   // { oid, i }: the highlighted row
+/* Route edits save in order, each built from the one before it. Every edit sends the whole list of stops, so two quick
+   edits (a stop's place, then its appointment right away) used to race: the second was built before the first came back
+   and put the old place back. ROUTE_WANT holds the newest wanted list while saves are going; ROUTE_SEQ skips a save that
+   a newer edit already covers. */
+var ROUTE_WANT = {}, ROUTE_SEQ = {}, ROUTE_CHAIN = {};
+function routeCopy(stops) { return stops.map(function (s) { return Object.assign({}, s); }); }
 function drawerRouteStops(o) {
+  if (ROUTE_WANT[o.id]) return routeCopy(ROUTE_WANT[o.id]);
   if (o.route_mode === "custom") return orderStops(o.id).map(function (s) {
     return { stop_type: s.stop_type, location_id: s.location_id, reference_number: s.reference_number || "", appt: s.notes || "",
       scheduled_at: s.scheduled_at, appointment_required: s.appointment_required, pallet_count: s.pallet_count };
@@ -56,7 +63,8 @@ function routeSectionHtml(o, sug, locked) {
         '<button type="button" tabindex="-1" class="' + (isP ? "on" : "") + '" data-routetype="' + i + '|pickup"' + (lockType ? " disabled" : "") + ">Pick</button>" +
         '<button type="button" tabindex="-1" class="' + (!isP ? "on" : "") + '" data-routetype="' + i + '|delivery"' + (lockType ? " disabled" : "") + ">Drop</button></div></td>" +
       '<td class="rt-loc">' + locCombo(oid, field, st.location_id, suggest) +
-        (l && routeAddr(l) ? '<div class="rt-addr">' + esc(routeAddr(l)) + "</div>" : "") + "</td>" +
+        (locTyped(oid, field, st.location_id) != null ? '<div class="rt-addr rt-unsaved">Not set: pick it from the list, or + Add New Location</div>'
+          : l && routeAddr(l) ? '<div class="rt-addr">' + esc(routeAddr(l)) + "</div>" : "") + "</td>" +
       '<td class="rt-appt"><input class="cell-i" type="text" maxlength="120" data-stopappt="' + i + '" placeholder="e.g. 10/8 7-9 AM" value="' + esc(st.appt || "") + '">' +
         "</td></tr>";
   });
@@ -101,24 +109,33 @@ function routeApply(oid, stops, sel, focusSel) {
   saveDrawerRoute(oid, stops, focusSel);
 }
 function saveDrawerRoute(oid, stops, focusSel) {
+  ROUTE_WANT[oid] = routeCopy(stops);
+  var seq = ROUTE_SEQ[oid] = (ROUTE_SEQ[oid] || 0) + 1;
+  ROUTE_CHAIN[oid] = (ROUTE_CHAIN[oid] || Promise.resolve()).then(function () {
+    if (seq !== ROUTE_SEQ[oid]) return;                       // a newer edit saves the whole list
+    return routeSaveNow(oid, ROUTE_WANT[oid]).then(function () {
+      if (seq !== ROUTE_SEQ[oid]) return;
+      return reload().then(function () { delete ROUTE_WANT[oid]; routeReopen(oid, focusSel); });
+    });
+  }).catch(function (err) { delete ROUTE_WANT[oid]; toast(err.message, true); return reload().then(function () { routeReopen(oid); }); });
+}
+function routeSaveNow(oid, stops) {
   var simple = stops.length === 2 && stops[0].stop_type === "pickup" && stops[1].stop_type === "delivery";
   var clean = stops.map(function (s) {
     return { stop_type: s.stop_type, location_id: s.location_id || null, reference_number: s.reference_number || "",
       scheduled_at: s.scheduled_at || null, appointment_required: !!s.appointment_required,
       pallet_count: s.pallet_count == null ? "" : s.pallet_count, notes: simple ? "" : (s.appt || "") };
   });
-  api("order/route", { order_id: oid, stops: clean, route_mode: simple ? "simple" : "custom" })
-    .then(function () { return simple ? api("order/update", { id: oid, pick_appt_text: stops[0].appt || "", drop_appt_text: stops[1].appt || "" }) : null; })
-    .then(reload)
-    .then(function () { routeReopen(oid, focusSel); })
-    .catch(function (err) { toast(err.message, true); routeReopen(oid); });
+  return api("order/route", { order_id: oid, stops: clean, route_mode: simple ? "simple" : "custom" })
+    .then(function () { return simple ? api("order/update", { id: oid, pick_appt_text: stops[0].appt || "", drop_appt_text: stops[1].appt || "" }) : null; });
 }
 // A location picked in one of the stop boxes ("stop:<index>").
-function drawerStopPick(oid, field, locId) {
+function drawerStopPick(oid, field, locId, focusSel) {
   var o = order(oid); if (!o) return;
   var i = +field.split(":")[1], w = drawerRouteStops(o); if (!w[i]) return;
-  w[i].location_id = locId;
-  routeApply(oid, w, ROUTE_SEL && ROUTE_SEL.oid === oid ? ROUTE_SEL.i : null);
+  delete LOC_TYPED[oid + "|" + field];
+  w[i].location_id = locId || null;
+  routeApply(oid, w, ROUTE_SEL && ROUTE_SEL.oid === oid ? ROUTE_SEL.i : null, focusSel);
 }
 function routeDeleteSelected() {
   var o = DRAWER_OID && order(DRAWER_OID); if (!o || !ROUTE_SEL || ROUTE_SEL.oid !== o.id) return;

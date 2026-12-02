@@ -323,10 +323,20 @@ function afApply(o, p) {
     return Object.keys(body).length ? api("order/update", Object.assign({ id: o.id }, body)) : null;
   }).then(function (row) { return { o: Object.assign(o, row || {}), n: {} }; });
 }
+/* A name typed in a Pick/Drop box that wasn't picked from the list or added yet. Redraws used to wipe it silently (or it sat
+   there looking set when it wasn't): it now stays in the box, outlined, with a "not set" line in the side window, until you
+   pick a place, add it with + Add New Location, or empty the box. Kept for this page only (oid|field -> text). */
+var LOC_TYPED = {};
+function locTyped(oid, field, currentId) {
+  var t = LOC_TYPED[oid + "|" + field], cur = currentId ? locById(currentId) : null;
+  if (t == null || !String(t).trim() || (cur && String(t).trim().toLowerCase() === String(cur.name || "").trim().toLowerCase())) return null;
+  return t;
+}
 function locCombo(oid, field, currentId, suggest) {
-  var cur = currentId ? locById(currentId) : null;
-  var val = cur ? cur.name : (suggest ? [suggest.name, suggest.city].filter(Boolean).join(", ") : "");
-  return '<div class="loccombo"><input class="cell-i loc-in" data-loccombo="' + field + '" data-oid="' + oid +
+  var cur = currentId ? locById(currentId) : null, typed = locTyped(oid, field, currentId);
+  var val = typed != null ? typed : cur ? cur.name : (suggest ? [suggest.name, suggest.city].filter(Boolean).join(", ") : "");
+  return '<div class="loccombo"><input class="cell-i loc-in' + (typed != null ? " loc-unsaved" : "") + '"' +
+    (typed != null ? ' title="Not set yet: pick it from the list, or + Add New Location"' : "") + ' data-loccombo="' + field + '" data-oid="' + oid +
     '" data-locid="' + (currentId || "") + '"' + (!currentId && val ? ' data-suggested="1"' : "") +
     ' value="' + esc(val) + '" placeholder="Search Picks and Drops" autocomplete="off"></div>';
 }
@@ -351,6 +361,12 @@ function markFirstLocOpt(panel) {
    subtree. SUGGEST_INPUT (01-core.js) tracks which combo it's currently
    serving, since pick handlers can no longer find the input by walking up
    from the clicked option (the panel isn't a DOM descendant of it). */
+// Clicking an option keeps the cursor in the box (it would blur to nothing), so after the pick it moves on to that row's
+// Appointment like Tab does, instead of the next Tab starting over at Close.
+document.addEventListener("mousedown", function (e) {
+  var o = e.target.closest && e.target.closest("#loc-suggest-portal .loc-opt");
+  if (o) e.preventDefault();
+}, true);
 function locSuggestPanel() {
   var p = document.getElementById("loc-suggest-portal");
   if (!p) {
@@ -415,6 +431,7 @@ function handleLocPick(opt) {
   locSuggestPanel().style.display = "none";
   var body = { id: oid };
   if (opt.dataset.locpick) {
+    delete LOC_TYPED[oid + "|" + field];
     var l = locById(opt.dataset.locpick);
     inp.value = l ? l.name : ""; inp.dataset.locid = opt.dataset.locpick;
     if (/^stop:/.test(field)) { drawerStopPick(oid, field, opt.dataset.locpick); return; }

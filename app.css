@@ -1495,6 +1495,9 @@ th.tsortable:hover{color:var(--ink);background:var(--panel)}
 .route-tbl .loccombo .loc-in:focus{outline:none;box-shadow:inset 0 0 0 2px var(--focus)}
 .route-tbl .loccombo .loc-in[data-suggested]{border:0;font-style:italic;font-weight:400}
 .rt-addr{padding:0 8px 7px;font-size:var(--fs-caption);color:var(--ink-3);line-height:1.35;overflow-wrap:anywhere}
+/* A typed name that isn't set yet (not picked from the list, not added): outlined, with a line under it in the side window. */
+.loc-in.loc-unsaved{box-shadow:inset 0 0 0 1.5px var(--warn)}
+.rt-addr.rt-unsaved{color:var(--warn);font-weight:600}
 .route-tbl td.rt-appt .cell-i{border:0;border-radius:0;background:transparent;padding:7px 8px;width:100%;font-size:var(--fs-body-sm)}
 .route-tbl td.rt-appt .cell-i:focus{outline:none;box-shadow:inset 0 0 0 2px var(--focus)}
 .rt-tools{display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap}
