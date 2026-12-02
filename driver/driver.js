@@ -1188,7 +1188,9 @@
     // (no scan button, no notes of their own).
     function popCard(key) {
         var p = S.payload, k = String(key).split("|"); if (!p) return null;
-        var t = (p.current_week || []).filter(function (x) { return String(x.truck_id) === k[0]; })[0], di = p.dates.indexOf(k[1]);
+        // The driver's own tab row (full chip, PO / PU #, Delivery #, note); Current Week's short row only if there is none.
+        var mine = function (x) { return String(x.truck_id) === k[0]; };
+        var t = (p.drivers || []).filter(mine)[0] || (p.current_week || []).filter(mine)[0], di = p.dates.indexOf(k[1]);
         if (!t || di < 0) return null;
         var r = t.rows[di * p.slots_per_day + (+k[2] - 1)] || {}, dp = dParts(k[1]);
         S.chipTitle[key] = String(r.chip || "").split("\n")[0];
