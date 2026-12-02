@@ -974,7 +974,9 @@ tr.row-dead .cell-i{color:var(--ink-3)}
 .login-gate{display:flex;align-items:center;justify-content:center;min-height:100%}
 .login-card{width:280px;text-align:center;padding:22px;border:1px solid var(--rule-2);border-radius:var(--r-md);background:var(--panel)}
 .login-card .brand{justify-content:center;margin-bottom:16px}
-.login-card h2{margin:0 0 6px;font-size:var(--fs-h3)}
+.login-card h2{margin:0 0 12px;font-size:var(--fs-h3)}
+/* Sign-in: the logo and "Flatbed Trucking" (no "Dept 12"), shown on phones too (the header hides the name there). */
+.login-card .brand-copy{display:flex}
 .login-card p{margin:0 0 14px;font-size:var(--fs-body-sm);color:var(--ink-2)}
 .login-card input{width:100%;margin-bottom:10px;background:var(--paper);color:var(--ink);
   border:1px solid var(--rule-2);border-radius:var(--r-md);padding:8px 10px;font-size:var(--fs-body)}

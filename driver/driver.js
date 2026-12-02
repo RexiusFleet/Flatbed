@@ -652,10 +652,10 @@
     /* The same sign-in card as the dashboard (renderLoginGate in supabase-api.js): same markup, same app.css styles, same accounts. */
     function vAppLogin() {
         return '<div class="drv-login login-gate"><div class="login-card">' +
-            '<div class="brand" aria-label="Dept 12 Flatbed Trucking">' +
+            '<div class="brand" aria-label="Flatbed Trucking">' +
             '<span class="brand-mark"><img src="../rexius-logo.svg" alt="Rexius"></span>' +
-            '<span class="brand-copy"><b>Dept 12</b><span>Flatbed Trucking</span></span></div>' +
-            "<h2>Sign in</h2><p>Sign in with your Dept 12 account.</p>" +
+            '<span class="brand-copy"><b>Flatbed Trucking</b></span></div>' +
+            "<h2>Sign in</h2>" +
             '<input id="login-email" type="email" autocomplete="username" placeholder="Email">' +
             '<input id="login-password" type="password" autocomplete="current-password" placeholder="Password">' +
             '<button class="btn pri" id="login-go" type="button">Continue</button><div id="login-err" class="login-err">' + esc(APP.err) + "</div></div></div>";
