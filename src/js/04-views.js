@@ -107,7 +107,7 @@ function cellIsOff(key) { var v = CELLS[key]; return !!(v && !v.oid && v.fmt && 
 function cellInner(key, drv) {
   var v = CELLS[key];
   if (!v) return offLabelFor(key);
-  if (v.oid) { var o = order(v.oid); if (o) return drv ? drvCwChipHtml(o, key) : chipHtml(o, true, 'data-from="' + key + '"', v.cat, v.fmt, pushColorFor(o, v), !!v.pushedAt); }
+  if (v.oid) { var o = order(v.oid); if (o) return drv ? drvCwChipHtml(o, key) : chipHtml(o, true, 'data-from="' + key + '"', v.cat, v.fmt, pushColorFor(o, v), v.pushedAt || false); }
   if (v.fmt && v.fmt.off) return '<div class="off-label">' + esc((v.text || "").trim() || "OFF") + "</div>";
   var fill = effFill(v), fm = v.fmt || {};
   var st = "";
@@ -439,7 +439,10 @@ function toolbarHtml(title, opts) {
    (driver_views), refreshed every minute. */
 function driverViews() { return DRIVER_VIEWS; }
 function lastPushMs() {
-  var ms = LAST_PUBLISH_MS || 0;
+  // The last full Publish Schedule (Publish one driver doesn't count: it is left out of LAST_PUBLISH_MS). Loads' own stamps
+  // are only the fallback before that time is known.
+  if (LAST_PUBLISH_MS) return LAST_PUBLISH_MS;
+  var ms = 0;
   (DB.loads || []).forEach(function (l) { var t = l.pushed_at ? Date.parse(l.pushed_at) : 0; if (t > ms) ms = t; });
   return ms;
 }
@@ -596,7 +599,8 @@ function pubRefresh(force) {
   PUB.busy = true;
   api("history?limit=100", {}).then(function (r) {
     var evs = (r && r.events) || [], n = evs.filter(function (e) { return pubCounts(e, base); }).length;
-    var nd = {}; evs.forEach(function (e) { pubOrderIds(e, base).forEach(function (id) { nd[id] = true; }); });
+    // order id -> time of its latest edit since the last full publish (a chip compares it with its own load's published time)
+    var nd = {}; evs.forEach(function (e) { var t = new Date(e.occurred_at).getTime(); pubOrderIds(e, base).forEach(function (id) { if (!(nd[id] >= t)) nd[id] = t; }); });
     pubSetDirty(nd);
     var oldest = evs.length ? new Date(evs[evs.length - 1].occurred_at).getTime() : 0;
     PUB.n = n; PUB.more = !!(r && r.has_more) && oldest > base;
@@ -1040,9 +1044,12 @@ function vDriverView() {
   // the real risk. #cw-start/#cw-days/data-cw-step already update these
   // globals from anywhere (07-events.js) — reusing the exact same ids here
   // means the two views' controls are the same control, not a synced copy.
+  var dvT = DB.trucks.filter(function (x) { return x.id === DRIVER_VIEW; })[0];
   var h = toolbarHtml("Driver Tabs", {
     className: "cw-toolbar",
     context: "",
+    primary: dvT ? '<button class="btn sm" type="button" data-pub-truck="' + dvT.id + '" title="Send just this driver\'s tab (and their Current Week column); everyone else keeps what they have">' +
+      icon("sync") + "Publish " + esc(dFirst(dvT.driver_name) || "Truck " + dvT.number) + " Only</button>" : "",
     secondary: syncDatesBtnHtml()
   });
   h += '<div style="flex:1;min-height:0;overflow:auto;padding:10px 14px 14px">';

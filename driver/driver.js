@@ -448,6 +448,11 @@
     }
     // Rows a day shows. Each day has its own count (a 4th row only on the day that has one); a schedule saved before that list
     // existed shows the same number every day.
+    // The days one driver's tab shows: its own (set when that driver alone was published for other days), else everyone's.
+    function tabWin(d) {
+        var p = S.payload;
+        return d && d.dates && d.dates.length ? { dates: d.dates, slots_per_day: d.slots_per_day || p.slots_per_day, day_slots: d.day_slots || null } : p;
+    }
     function daySlots(p, di) { var n = p.day_slots && +p.day_slots[di]; return n > 0 && n <= p.slots_per_day ? n : p.slots_per_day; }
     function todayIso() { var d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
     function dateTimeLabel(d) {
@@ -1136,7 +1141,7 @@
         return out;
     }
     function vDriverGrid(d) {
-        var p = S.payload, today = todayIso();
+        var p = tabWin(d), today = todayIso();
         var h = '<div class="drv-scroll"><div class="drv-pad" style="padding-top:10px">' +
             '<div class="dv dv-head"><div class="hd">' + esc(dFirst(d.driver) || "Load") + '</div><div class="hd">Rexius Order #</div><div class="hd">Dispatch Notes</div><div class="hd">PO / PU #</div>' +
             '<div class="hd">Delivery #</div><div class="hd">Load #</div><div class="hd">Driver Notes</div></div>';
@@ -1174,7 +1179,7 @@
         return h + "</div></div>";
     }
     function vDriverCards(d) {
-        var p = S.payload, today = todayIso(), h = '<div class="drv-scroll"><div class="drv-pad"><div class="drv-days">';
+        var p = tabWin(d), today = todayIso(), h = '<div class="drv-scroll"><div class="drv-pad"><div class="drv-days">';
         p.dates.forEach(function (ds, di) {
             var rows = d.rows.slice(di * p.slots_per_day, di * p.slots_per_day + daySlots(p, di)), keys = dayLoadKeys(d, ds, rows), total = keys.length;
             h += '<div class="dvx-wrap"><section class="drv-day">' + dayHeadHtml(ds, today, "drv-day-hd", total);
@@ -1214,9 +1219,10 @@
         var p = S.payload, k = String(key).split("|"); if (!p) return null;
         // The driver's own tab row (full chip, PO / PU #, Delivery #, note); Current Week's short row only if there is none.
         var mine = function (x) { return String(x.truck_id) === k[0]; };
-        var t = (p.drivers || []).filter(mine)[0] || (p.current_week || []).filter(mine)[0], di = p.dates.indexOf(k[1]);
+        var t = (p.drivers || []).filter(mine)[0], tw = tabWin(t), di = t ? tw.dates.indexOf(k[1]) : -1;
+        if (di < 0) { t = (p.current_week || []).filter(mine)[0]; tw = p; di = t ? p.dates.indexOf(k[1]) : -1; }   // a day their own tab doesn't have
         if (!t || di < 0) return null;
-        var r = t.rows[di * p.slots_per_day + (+k[2] - 1)] || {}, dp = dParts(k[1]);
+        var r = t.rows[di * tw.slots_per_day + (+k[2] - 1)] || {}, dp = dParts(k[1]);
         S.chipTitle[key] = String(r.chip || "").split("\n")[0];
         var fields = [["Rexius Order #", rexiusOrderNo(key)], ["PO / PU #", r.po_number],
         ["Delivery #", r.delivery_number], ["Load #", loadNo(key)]].filter(function (f) { return f[1]; });

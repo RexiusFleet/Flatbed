@@ -50,6 +50,20 @@ every 2 minutes (a small "when was it last published" call; the full schedule
 is loaded only when that is newer), with a full reload every 90 minutes as a
 backup. There is no Refresh button.
 
+**Publish one driver:** right-click a truck's column header or any cell in its
+column (or Driver Tabs → Publish *Name* Only), pick the first day (today to
+start) and how many days. Only that driver's tab (for those days) and their
+column on Current Week (for the days everyone already has) are sent; every
+other driver keeps what they had. That copy is marked `partial`, so the
+dashboard's "last publish", changes count and the Drivers See From window still
+follow the last full Publish Schedule. Only that truck's loads count as
+published (`loads.pushed_at`), and a chip goes back to the published look when
+its own load is published after its last edit.
+
+**Every dispatcher sees the same window:** each publish saves the Drivers See
+From date and Days it was sent with (`payload.dash_window`), and every
+dashboard switches to the newest one within 15 seconds (`adoptPublishedWindow`).
+
 ### What calls what
 
 | When you… | The browser (file → function) | Which calls, on Supabase |
@@ -59,9 +73,10 @@ backup. There is no Refresh button.
 | save anything (then refresh) | same `api("bootstrap")` | `api_bootstrap_since` — only rows changed since the last fetch, found through the History log |
 | scroll / jump / search back past ~90 days | `app.js` → `ensureHistory()` | `api_bootstrap_history` — the older history, once per session |
 | change anything | `app.js` → `api("<route>", {...})` | `supabase-api.js` → `ROUTES["<route>"]` → a Database function or table |
-| click **Sync Delivery Dates** | `app.js` → `runSyncAll` → `api("sync-delivery-dates")`, then `motEnsure` (pulls only Motive days not saved yet), then `mrvOpen` (the mileage review window: miles and cost per delivered order, Save confirms) | `api_sync_delivery_dates`; Edge Function `motive-sync` (mode "days") → Motive; `api_motive_days_save` / `_list` (table `motive_daily`); `api_freight`; `orders.miles_confirmed_at` |
+| click **Sync Delivery Dates** (on the page bar of Scheduler, Current Week, Driver Tabs and the three order pages: `syncDatesBtnHtml`) | `app.js` → `runSyncAll` → `api("sync-delivery-dates")`, then `motEnsure` (pulls only Motive days not saved yet), then `mrvOpen` (the mileage review window: miles and cost per delivered order, Save confirms) | `api_sync_delivery_dates`; Edge Function `motive-sync` (mode "days") → Motive; `api_motive_days_save` / `_list` (table `motive_daily`); `api_freight`; `orders.miles_confirmed_at` |
 | open **Motive** (sidebar, below Database) | `vMotive` (date presets `MOT_PER`, `motRangeHtml`, one Mon–Sun table per week `motWeekGrid`, the one-day view `motDayHtml`, a truck-day's orders `motOrdersHtml`), Pull From Motive → `motPullVisible` → `motPull` | `api_motive_days_list`; Pull From Motive → `motive-sync` (mode "days") → `api_motive_days_save` |
-| click **Publish Schedule** | `api("sheets/push-driver-tabs")` (the route keeps its old name) → `publish-schedule.js` | `driver_week_dates` / `driver_week_data`, then `api_publish_schedule` |
+| click **Publish Schedule** | `api("sheets/push-driver-tabs")` (the route keeps its old name) → `buildPublish` → `publish-schedule.js` | `driver_week_dates` / `driver_week_data`, then `api_publish_schedule` (it also adds TARP / CURTAIN VAN per order, `payload.order_flags`) |
+| **Publish one driver** (right-click a truck's header or a cell, or Driver Tabs) | `app.js` → `publishTruckAsk`, `publishTruckGo`, `publishTruckRun`; `api("sheets/publish-truck")` builds twice (`buildPublish`: the picked days, and everyone's days) | `public_published_schedule`, `driver_week_dates` / `driver_week_data`, then `api_publish_truck` |
 | drop / view a PDF | `api("document")`, `openViewer`, `fetchStoredFile` | Storage bucket `documents` + `api_document_save` |
 | open Reports | `vReports` → `api("report-rows")`; the cards (`rdxHtml`, from the list `RDX_CAT`) | `api_report_rows` (falls back to `api_report` "dump" if that function is missing); which cards show and their order is the saved row `__dashboard2` (`api_saved_report_*`) |
 | open **Billing → Internal Transfers** | `vTransfers` (year picker `trfYear`, Ready to transfer through a delivery date, `trfDue`, What goes out by department with each order, Add Miles And Costs → `trfNoCost` / `ncOpen`), Mark Transfer Done → `trfMarkModal` | `api_transfer_list` / `_create` / `_lines` / `_delete`; Missing a cost saves through `api_freight` |
@@ -179,7 +194,7 @@ silently override each other (the later file wins): search before naming.
 | **Edge Functions → Secrets** | `MOTIVE_API_KEY` (needs an admin to add). |
 | **Authentication → Users** | The logins. Add people here (turn "Allow new users to sign up" OFF: that is the whole gate). Every signed-in login is treated the same, including the company app's `flatbedauth@rexius.com`. The old `dept12_private.allowed_logins` / `app_logins` lists and `dept12_check_request()` exist but are not used. |
 | **Storage → documents** | Uploaded PDFs, in folders named by order ID. |
-| **SQL Editor** | Where we paste database changes. Files in `supabase/sql/` (local): `2026-10-19_01` employee numbers, `2026-10-21_01` driver phone, `_02` lock the public key out of everything but the open driver functions, `_03` app login (flatbedauth) + `app_*` functions, `_04` delete a driver, `_05` CUTOVER (closes the open driver functions; run only when the company app is live), `_06` rollback of the cutover, `_07` temporary dispatcher access for flatbedauth. `2026-10-23_02` lets a signed-in login download documents marked Show To Driver (function `dept12_doc_driver_visible`, storage rule `documents_driver_read`), `2026-10-23_05` adds each scan's file location to what drivers see back (`public_driver_activity`), so a scan opens from any phone, `2026-10-23_04` makes every signed-in login work the same on the driver functions and driver scans (`dept12_app_caller()` = signed in). `2026-10-23_07` lets any document be deleted, `_08` makes saving a note / registering a scan safe to repeat (no duplicates after a lost reply), `_10` and `_12` add outside-carrier loads to `driver_week_data` (`_12`: any load marked `is_carrier`, named or not), `_11` the page banner (`dept12_private.ticker`), `2026-10-23_13` transfer adjustments (`transfer_adjustments`: cost changes made after a transfer go out as plus / minus lines in the next batch). `2026-11-03_01` the Map column on the Pick/Drop List (`fields` row for `locations.map_url`) and the pickup / drop map links in Publish Schedule (`api_publish_schedule` keep-list). `2026-11-03_02` internal freight numbers: `orders.transfer_year`, `transfer_seq`, `transfer_no` (IF-YY-NN, year of the Ordered date, lowest free number, never edited) set by the trigger `orders_transfer_number` (`dept12_transfer_number`), and `transfer_no` added to `dept12_boot_orders`. |
+| **SQL Editor** | Where we paste database changes. Files in `supabase/sql/` (local): `2026-10-19_01` employee numbers, `2026-10-21_01` driver phone, `_02` lock the public key out of everything but the open driver functions, `_03` app login (flatbedauth) + `app_*` functions, `_04` delete a driver, `_05` CUTOVER (closes the open driver functions; run only when the company app is live), `_06` rollback of the cutover, `_07` temporary dispatcher access for flatbedauth. `2026-10-23_02` lets a signed-in login download documents marked Show To Driver (function `dept12_doc_driver_visible`, storage rule `documents_driver_read`), `2026-10-23_05` adds each scan's file location to what drivers see back (`public_driver_activity`), so a scan opens from any phone, `2026-10-23_04` makes every signed-in login work the same on the driver functions and driver scans (`dept12_app_caller()` = signed in). `2026-10-23_07` lets any document be deleted, `_08` makes saving a note / registering a scan safe to repeat (no duplicates after a lost reply), `_10` and `_12` add outside-carrier loads to `driver_week_data` (`_12`: any load marked `is_carrier`, named or not), `_11` the page banner (`dept12_private.ticker`), `2026-10-23_13` transfer adjustments (`transfer_adjustments`: cost changes made after a transfer go out as plus / minus lines in the next batch). `2026-11-03_01` the Map column on the Pick/Drop List (`fields` row for `locations.map_url`) and the pickup / drop map links in Publish Schedule (`api_publish_schedule` keep-list). `2026-11-03_02` internal freight numbers: `orders.transfer_year`, `transfer_seq`, `transfer_no` (IF-YY-NN, year of the Ordered date, lowest free number, never edited) set by the trigger `orders_transfer_number` (`dept12_transfer_number`), and `transfer_no` added to `dept12_boot_orders`. `2026-12-03_01` a login meant only for the bag plant page (`dept12_private.page_only_logins`; undo `_02`), `_04` the Curtain Van column (`orders.curtain_van`, saved by `api_order_update`), `_05` Publish one driver (`api_publish_truck`) and TARP / CURTAIN VAN added by `api_publish_schedule`. |
 
 ---
 
@@ -206,7 +221,7 @@ find it with `grep -n "function name" src/js/*.js`, edit it there, then run
 | New Order button (header): External / Bag Order / Internal Freight | `app.js` → `newOrderModal`, `newExternalModal`, `newBagPanel`, `newBagGo` (a bag order number that exists opens that order; a new one is added) |
 | The + that files a note to a customer or pick/drop (writes the stamped line into the existing Notes column) | `app.js` → `pnTargets`, `pnOpen`, `pnGo`, `pnSectionHtml` |
 | Staging rail: new orders added automatically, labeled groups, shared between dispatchers | `app.js` → `reload()` (`AUTOSTAGE_OFF`), `renderRail`, `stageFromDB` / `stageSyncUp`; the list is stored on the orders themselves (`orders.autofill._staged`, no extra table) and read back in `reload()` → `stageFromDB` |
-| A chip going back to the plain look after an edit until you publish again | `app.js` → `PUB.dirty`, `pubOrderIds`, `pubSetDirty`, and the `pushed` check at the top of `chipHtml` |
+| A chip going back to the plain look after an edit until you publish again | `app.js` → `PUB.dirty` (order id → time of its last edit), `pubOrderIds`, `pubSetDirty`, and the `pushed` check at the top of `chipHtml` (compares with that load's own `pushed_at`) |
 | Driver page: loads and typed notes | `driver/driver.js` → `vDriverGrid`, `vDriverCards`, `tabChipHtml`; `driver/driver.css` → `.dvx-note-row` |
 | Invoice reading | `app.js` → `extractInvoiceInfo` |
 | The PDF/OCR libraries loading on first use (none load with the page) | `app.js` → `loadVendor`, `VENDOR` (`src/js/02-chips-extract.js`); driver page: `driver/scanner.js` → `loadPdfLib` |
@@ -231,6 +246,11 @@ find it with `grep -n "function name" src/js/*.js`, edit it there, then run
 | Fleet: add driver, add truck, put a driver on a truck, rename, Make Inactive / Reinstate, Former drivers | `app.js` → `addDriverModal`, `addTruckModal`, `spareDriversHtml`, `formerDriversHtml`; `supabase-api.js` → `driver/former` |
 | Drivers shown by first name (Matt S. when two share one) | `app.js` and `driver/driver.js` → `dFirst` |
 | Employee # and Phone boxes (Fleet) and their keyboard flow | `app.js` → `empInput`, `empEnsure`, `empBusy`, the `data-empno` / `data-empphone` handlers |
+| Tarp load / Curtain van checkboxes, the TARP and CURTAIN VAN boxes | Side window (`03-drawer-billing.js`), External Orders column (`04-views.js`, `tsortTh("ext", "curtain"…)`), chip flags (`02-chips-extract.js` → `buildChip`); `orders.curtain_van` is loaded with the extra columns (`supabase-api.js` → `EXTRA_COLS`); drivers see them from `payload.order_flags` (`driver/driver.js` → `loadFlags`) |
+| Numbers on a Scheduler note (right-click → Add numbers: PO / PU #, Delivery #) | `06-modals-grids.js` → `noteNumbersModal`, `noteNumbersSave` (saved as `fmt.pu` / `fmt.del` on the note); `04-views.js` → `noteNumsHtml`; `publish-schedule.js` puts them on the driver's tab row; `driver/driver.js` → `vDriverGrid` / `vDriverCards` show them in the PO / PU # and Delivery # spots |
+| One driver's tab with its own days (after Publish one driver) | `driver/driver.js` → `tabWin` (used by `vDriverGrid`, `vDriverCards`, `popCard`) |
+| Scheduler edits showing at once (typing, colors and formats, a load's driver note, moving a load): drawn first, saved behind, put back with the error if the save fails | `08-undo.js` → `scheduleNote` / `noteLocal`, `driverNoteSet`, `moveLoad`; `11-toolbar.js` → `fmtApply` |
+| Header search finds numbers with or without dashes (1212260012 = 12-1226-0012) | `05-settings-nav-search.js` → `searchResults` (`has`, `qd`) |
 
 ---
 

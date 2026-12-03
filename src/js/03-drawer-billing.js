@@ -48,7 +48,7 @@ function schedDateForOrder(oid) {
 function drawerChipMarkup(o) {
   var found = schedValueForOrder(o.id), v = found && found.value;
   return chipHtml(o, false, "", v && v.cat,
-    (v && v.fmt) || {}, pushColorFor(o, v), !!(v && v.pushedAt));
+    (v && v.fmt) || {}, pushColorFor(o, v), (v && v.pushedAt) || false);
 }
 /* Outside-carrier section (D115/D122) — only renders once an order is
    actually sitting on the carrier lane (is_carrier, before or after it has a

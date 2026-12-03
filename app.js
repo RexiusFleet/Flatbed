@@ -1053,7 +1053,7 @@ function patchOrderLocal(oid, row) {
   if (row && lastPushMs()) {
     var edited = PUB_ORDER_FIELDS.some(function (f) { return f in row && String(o[f] == null ? "" : o[f]) !== String(row[f] == null ? "" : row[f]); }) ||
       (o.is_transfer && "notes" in row && String(o.notes || "") !== String(row.notes || ""));
-    if (edited) PUB.dirty[oid] = true;
+    if (edited) PUB.dirty[oid] = Date.now();
   }
   if (row) {
     for (var k in row) o[k] = row[k];
@@ -1558,7 +1558,10 @@ function buildChip(o) {
            note: notes.join(" · "), needsNumber: !o.rexius_order_no && !o.is_transfer };
 }
 function chipHtml(o, drag, extra, catColor, fmt, pushColor, pushed) {
-  if (pushed && PUB.dirty[o.id]) pushed = false;   // changed since the last publish: back to the plain look until it is published again
+  // Changed since its load was last published (a full publish or Publish one driver): back to the plain look until published again.
+  // `pushed` is the load's published time; PUB.dirty holds when the order was last edited.
+  var ed = PUB.dirty[o.id];
+  if (pushed && ed && (ed === true || typeof pushed !== "string" || ed > Date.parse(pushed))) pushed = false;
   var ch = buildChip(o), w = WIN[ch.win] || WIN.anytime;
   fmt = fmt || {};
   // Driver tab note (D140) — the one note that's actually pushed to the
@@ -2037,7 +2040,7 @@ function schedDateForOrder(oid) {
 function drawerChipMarkup(o) {
   var found = schedValueForOrder(o.id), v = found && found.value;
   return chipHtml(o, false, "", v && v.cat,
-    (v && v.fmt) || {}, pushColorFor(o, v), !!(v && v.pushedAt));
+    (v && v.fmt) || {}, pushColorFor(o, v), (v && v.pushedAt) || false);
 }
 /* Outside-carrier section (D115/D122) — only renders once an order is
    actually sitting on the carrier lane (is_carrier, before or after it has a
@@ -3124,7 +3127,7 @@ function cellIsOff(key) { var v = CELLS[key]; return !!(v && !v.oid && v.fmt && 
 function cellInner(key, drv) {
   var v = CELLS[key];
   if (!v) return offLabelFor(key);
-  if (v.oid) { var o = order(v.oid); if (o) return drv ? drvCwChipHtml(o, key) : chipHtml(o, true, 'data-from="' + key + '"', v.cat, v.fmt, pushColorFor(o, v), !!v.pushedAt); }
+  if (v.oid) { var o = order(v.oid); if (o) return drv ? drvCwChipHtml(o, key) : chipHtml(o, true, 'data-from="' + key + '"', v.cat, v.fmt, pushColorFor(o, v), v.pushedAt || false); }
   if (v.fmt && v.fmt.off) return '<div class="off-label">' + esc((v.text || "").trim() || "OFF") + "</div>";
   var fill = effFill(v), fm = v.fmt || {};
   var st = "";
@@ -3456,7 +3459,10 @@ function toolbarHtml(title, opts) {
    (driver_views), refreshed every minute. */
 function driverViews() { return DRIVER_VIEWS; }
 function lastPushMs() {
-  var ms = LAST_PUBLISH_MS || 0;
+  // The last full Publish Schedule (Publish one driver doesn't count: it is left out of LAST_PUBLISH_MS). Loads' own stamps
+  // are only the fallback before that time is known.
+  if (LAST_PUBLISH_MS) return LAST_PUBLISH_MS;
+  var ms = 0;
   (DB.loads || []).forEach(function (l) { var t = l.pushed_at ? Date.parse(l.pushed_at) : 0; if (t > ms) ms = t; });
   return ms;
 }
@@ -3613,7 +3619,8 @@ function pubRefresh(force) {
   PUB.busy = true;
   api("history?limit=100", {}).then(function (r) {
     var evs = (r && r.events) || [], n = evs.filter(function (e) { return pubCounts(e, base); }).length;
-    var nd = {}; evs.forEach(function (e) { pubOrderIds(e, base).forEach(function (id) { nd[id] = true; }); });
+    // order id -> time of its latest edit since the last full publish (a chip compares it with its own load's published time)
+    var nd = {}; evs.forEach(function (e) { var t = new Date(e.occurred_at).getTime(); pubOrderIds(e, base).forEach(function (id) { if (!(nd[id] >= t)) nd[id] = t; }); });
     pubSetDirty(nd);
     var oldest = evs.length ? new Date(evs[evs.length - 1].occurred_at).getTime() : 0;
     PUB.n = n; PUB.more = !!(r && r.has_more) && oldest > base;
@@ -4057,9 +4064,12 @@ function vDriverView() {
   // the real risk. #cw-start/#cw-days/data-cw-step already update these
   // globals from anywhere (07-events.js) — reusing the exact same ids here
   // means the two views' controls are the same control, not a synced copy.
+  var dvT = DB.trucks.filter(function (x) { return x.id === DRIVER_VIEW; })[0];
   var h = toolbarHtml("Driver Tabs", {
     className: "cw-toolbar",
     context: "",
+    primary: dvT ? '<button class="btn sm" type="button" data-pub-truck="' + dvT.id + '" title="Send just this driver\'s tab (and their Current Week column); everyone else keeps what they have">' +
+      icon("sync") + "Publish " + esc(dFirst(dvT.driver_name) || "Truck " + dvT.number) + " Only</button>" : "",
     secondary: syncDatesBtnHtml()
   });
   h += '<div style="flex:1;min-height:0;overflow:auto;padding:10px 14px 14px">';
@@ -9350,7 +9360,7 @@ document.addEventListener("click", function (e) { var b = e.target.closest && e.
 function docDriverOn(d) { return !!(d && d.extracted_fields && d.extracted_fields.driver_visible === true); }
 /* "Show To Driver" is a switch. The flag is kept in the document's own extracted_fields. The order's load chip gets a "Not Published" badge until Publish Schedule
    sends it (the publish counter and the chip repaint at once, without waiting for the next history check). */
-function docPaperDirty(oid) { if (!oid) return; PUB.dirty[oid] = true; pubRefresh(true); pubRepaintChips([oid]); }
+function docPaperDirty(oid) { if (!oid) return; PUB.dirty[oid] = Date.now(); pubRefresh(true); pubRepaintChips([oid]); }
 document.addEventListener("click", function (e) {
   var b = e.target.closest && e.target.closest("[data-docdriver]"); if (!b) return;
   var id = b.getAttribute("data-docdriver"), d = (DB.documents || []).filter(function (x) { return x.id === id; })[0];
@@ -10100,7 +10110,7 @@ document.addEventListener("click", function (e) {
   }
   var t = e.target.closest("[data-sec],[data-sub],[data-stage],[data-report],[data-open],[data-pkgrow],[data-route-edit]," +
     "[data-pkg],[data-nodelivery],[data-restore-order],[data-tracker-collapse],[data-tracker-collapse-more],[data-tsort]," +
-    "[data-copy-order],[data-addcust],[data-addcol]," +
+    "[data-copy-order],[data-addcust],[data-addcol],[data-pub-truck]," +
     "[data-addrow],[data-delrows],[data-archiverows],[data-delarchived],[data-archiveview],[data-orderdelrows],[data-ordercancelrows],[data-delete-doc],[data-frreset],[data-catadd],[data-catdel],[data-sortsave],[data-sortclear]," +
     "[data-addsheet],[data-sheet-addrow],[data-sheet-addcol],[data-sheet-rename]," +
     "[data-managecols],[data-colup],[data-coldown],[data-adddb]," +
@@ -10728,6 +10738,7 @@ document.addEventListener("click", function (e) {
     }).catch(function (err) { toast(err.message, true); });
     return;
   }
+  if (t.dataset && t.dataset.pubTruck) { publishTruckAsk(t.dataset.pubTruck); return; }
   if (t.id === "push-driver-tabs") {
     // Publish Schedule: saves what drivers and the bag plant see.
     if (t.disabled) return;
@@ -11988,6 +11999,8 @@ function openCtxMenu(x, y, key) {
   // A note can carry a PO / PU # and Delivery # for the driver; they go out with Publish Schedule.
   var realTruck = DB.trucks.some(function (t) { return t.id === truckId; }), fmN = (cv && cv.fmt) || {};
   if (!hasChip && !cellOff && !isOff && realTruck && !many) items.push({ a: "nums", t: fmN.pu || fmN.del ? "Edit numbers" : "Add numbers" });
+  var colT = realTruck && DB.trucks.filter(function (t) { return t.id === truckId; })[0];
+  if (colT) items.push({ a: "pubtruck", t: "Publish " + (dFirst(colT.driver_name) || "Truck " + colT.number) + " only" });
   var m = document.createElement("div");
   m.id = "ctxmenu"; m.className = "ctxmenu";
   m.innerHTML = items.map(function (it) { return '<button data-a="' + it.a + '">' + it.t + "</button>"; }).join("");
@@ -12006,6 +12019,7 @@ function openCtxMenu(x, y, key) {
     else if (a === "paste") pasteCell(key);
     else if (a === "toload") pasteLoadModal(key, cv.text);
     else if (a === "nums") noteNumbersModal(key);
+    else if (a === "pubtruck") publishTruckAsk(truckId);
     else if (a === "clear") clearCellKey(key);
   });
 }
@@ -12301,11 +12315,54 @@ document.addEventListener("contextmenu", function (e) {
     }
   }
 
+  /* A truck's column header: publish just that driver. */
+  var trkTh = e.target.closest && e.target.closest("th.trkcol[data-truckid]");
+  if (trkTh) {
+    var pt = DB.trucks.filter(function (x) { return x.id === trkTh.dataset.truckid; })[0];
+    if (pt) {
+      e.preventDefault();
+      openMenu(e.clientX, e.clientY, [{ label: "Publish " + (dFirst(pt.driver_name) || "Truck " + pt.number) + " only", run: function () { publishTruckAsk(pt.id); } }]);
+      return;
+    }
+  }
   var td = e.target.closest && e.target.closest("td[data-key]:not([data-field])");
   if (!td) return;
   e.preventDefault();
   openCtxMenu(e.clientX, e.clientY, td.dataset.key);
 });
+/* Publish one driver: that truck's tab and its Current Week column go out now; everyone else keeps what they have. */
+function publishTruckAsk(truckId) {
+  var t = DB.trucks.filter(function (x) { return x.id === truckId; })[0]; if (!t) return;
+  var who = dFirst(t.driver_name) || "Truck " + t.number;
+  openModal('<div class="modal-hd"><h2>Publish ' + esc(who) + ' Only</h2></div><div class="modal-body">' +
+    '<p style="font-size:var(--fs-label);color:var(--ink-3);margin:0 0 10px;line-height:1.5">' + esc(who) + "'s tab shows these days. " + esc(who) +
+    "'s column on Current Week is updated for the days everyone has now. Everyone else keeps what they have until the next Publish Schedule.</p>" +
+    '<label class="mf"><span>First Day</span><input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate id="pt-start" data-last-iso="' + TODAY + '" value="' + esc(isoToMdy(TODAY)) + '"></label>' +
+    '<label class="mf"><span>Days</span><input type="number" id="pt-days" min="1" max="14" step="1" value="' + CW_DAYS + '"></label></div>' +
+    '<div class="modal-ft"><span style="flex:1"></span><button class="btn" id="modal-cancel">Cancel</button>' +
+    '<button class="btn pri" id="pt-go" data-truck="' + esc(truckId) + '">Publish ' + esc(who) + " Only</button></div>");
+  setTimeout(function () { var i = $("#pt-days"); if (i) i.focus(); }, 0);
+}
+function publishTruckGo() {
+  var b = $("#pt-go"); if (!b) return;
+  var si = $("#pt-start"), start = (si && si.dataset.lastIso) || TODAY;
+  var days = Math.max(1, Math.min(14, parseInt(($("#pt-days") || {}).value, 10) || CW_DAYS));
+  var t = DB.trucks.filter(function (x) { return x.id === b.dataset.truck; })[0]; if (!t) return;
+  closeModal();
+  publishTruckRun(t.id, dFirst(t.driver_name) || "Truck " + t.number, start, days);
+}
+document.addEventListener("click", function (e) { if (e.target.closest && e.target.closest("#pt-go")) publishTruckGo(); });
+document.addEventListener("keydown", function (e) { if (e.key === "Enter" && e.target && (e.target.id === "pt-days" || e.target.id === "pt-start")) { e.preventDefault(); setTimeout(publishTruckGo, 0); } });
+function publishTruckRun(truckId, who, start, days) {
+  toast("Publishing " + who + "…");
+  api("sheets/publish-truck", { truck_id: truckId, start_date: start, days: days }).then(function (r) {
+    if (r && r.published_at) { try { localStorage.setItem("cwAdoptedAt", r.published_at); } catch (e) { /* private mode */ } }
+    return reload().then(function () {
+      DRIVER_SIG = "x"; loadDriverActivity(); pubRefresh(true);
+      toast(who + "'s tab is published" + (r && r.current_week_updated === false ? ". Their Current Week column stays as it was: the days changed since the last Publish Schedule." : ""));
+    });
+  }).catch(function (e) { toast(e.message, true); });
+}
 /* pointerdown, not mousedown (D259 fix) — found live: clicking a Scheduler
    cell to dismiss an open #ctxmenu/#palette silently failed to close either
    one, because selStart's own pointerdown handler (10-select.js) calls

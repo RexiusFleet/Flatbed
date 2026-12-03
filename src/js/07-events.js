@@ -229,7 +229,7 @@ document.addEventListener("click", function (e) {
   }
   var t = e.target.closest("[data-sec],[data-sub],[data-stage],[data-report],[data-open],[data-pkgrow],[data-route-edit]," +
     "[data-pkg],[data-nodelivery],[data-restore-order],[data-tracker-collapse],[data-tracker-collapse-more],[data-tsort]," +
-    "[data-copy-order],[data-addcust],[data-addcol]," +
+    "[data-copy-order],[data-addcust],[data-addcol],[data-pub-truck]," +
     "[data-addrow],[data-delrows],[data-archiverows],[data-delarchived],[data-archiveview],[data-orderdelrows],[data-ordercancelrows],[data-delete-doc],[data-frreset],[data-catadd],[data-catdel],[data-sortsave],[data-sortclear]," +
     "[data-addsheet],[data-sheet-addrow],[data-sheet-addcol],[data-sheet-rename]," +
     "[data-managecols],[data-colup],[data-coldown],[data-adddb]," +
@@ -857,6 +857,7 @@ document.addEventListener("click", function (e) {
     }).catch(function (err) { toast(err.message, true); });
     return;
   }
+  if (t.dataset && t.dataset.pubTruck) { publishTruckAsk(t.dataset.pubTruck); return; }
   if (t.id === "push-driver-tabs") {
     // Publish Schedule: saves what drivers and the bag plant see.
     if (t.disabled) return;

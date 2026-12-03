@@ -52,7 +52,7 @@ function patchOrderLocal(oid, row) {
   if (row && lastPushMs()) {
     var edited = PUB_ORDER_FIELDS.some(function (f) { return f in row && String(o[f] == null ? "" : o[f]) !== String(row[f] == null ? "" : row[f]); }) ||
       (o.is_transfer && "notes" in row && String(o.notes || "") !== String(row.notes || ""));
-    if (edited) PUB.dirty[oid] = true;
+    if (edited) PUB.dirty[oid] = Date.now();
   }
   if (row) {
     for (var k in row) o[k] = row[k];
@@ -557,7 +557,10 @@ function buildChip(o) {
            note: notes.join(" · "), needsNumber: !o.rexius_order_no && !o.is_transfer };
 }
 function chipHtml(o, drag, extra, catColor, fmt, pushColor, pushed) {
-  if (pushed && PUB.dirty[o.id]) pushed = false;   // changed since the last publish: back to the plain look until it is published again
+  // Changed since its load was last published (a full publish or Publish one driver): back to the plain look until published again.
+  // `pushed` is the load's published time; PUB.dirty holds when the order was last edited.
+  var ed = PUB.dirty[o.id];
+  if (pushed && ed && (ed === true || typeof pushed !== "string" || ed > Date.parse(pushed))) pushed = false;
   var ch = buildChip(o), w = WIN[ch.win] || WIN.anytime;
   fmt = fmt || {};
   // Driver tab note (D140) — the one note that's actually pushed to the

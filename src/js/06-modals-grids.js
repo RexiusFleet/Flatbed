@@ -2043,7 +2043,7 @@ document.addEventListener("click", function (e) { var b = e.target.closest && e.
 function docDriverOn(d) { return !!(d && d.extracted_fields && d.extracted_fields.driver_visible === true); }
 /* "Show To Driver" is a switch. The flag is kept in the document's own extracted_fields. The order's load chip gets a "Not Published" badge until Publish Schedule
    sends it (the publish counter and the chip repaint at once, without waiting for the next history check). */
-function docPaperDirty(oid) { if (!oid) return; PUB.dirty[oid] = true; pubRefresh(true); pubRepaintChips([oid]); }
+function docPaperDirty(oid) { if (!oid) return; PUB.dirty[oid] = Date.now(); pubRefresh(true); pubRepaintChips([oid]); }
 document.addEventListener("click", function (e) {
   var b = e.target.closest && e.target.closest("[data-docdriver]"); if (!b) return;
   var id = b.getAttribute("data-docdriver"), d = (DB.documents || []).filter(function (x) { return x.id === id; })[0];
