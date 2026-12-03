@@ -116,9 +116,21 @@ function sbFetch(path, opts, retried) {
       return refreshSession().then(function () { return sbFetch(path, opts, true); },
                                    function (e) { if (!authRejected(e)) throw e; signedOut(); throw signedOutError(); });
     }
-    if (!r.ok) return errorFrom(r).then(function (e) { throw e; });
+    if (!r.ok) return errorFrom(r).then(function (e) { if (e.body && e.body.code === "page_only") pageOnlyOut(e.message); throw e; });
     return r;
   });
+}
+/* A bag plant login (dept12_private.page_only_logins) signed in here: the database refuses it everything but the bag plant
+   page. Forget it on this computer only (no /logout: that would sign out everyone sharing the login) and say why. */
+var PAGE_ONLY_OUT = false;
+function pageOnlyOut(msg) {
+  if (PAGE_ONLY_OUT) return;
+  PAGE_ONLY_OUT = true;
+  saveSession(null);
+  BOOT = null;
+  renderLoginGate();
+  var er = document.querySelector("#login-err");
+  if (er) er.textContent = (msg || "This login is only for the bag plant page.") + " Sign in with your own login.";
 }
 function jsonOf(r) {
   return r.text().then(function (t) { return t ? JSON.parse(t) : null; });
@@ -962,7 +974,8 @@ function localLogout() {
   saveSession(null);
   BOOT = null;
   if (!tok) return Promise.resolve();
-  return fetch(SB_URL + "/auth/v1/logout", { method: "POST", headers: { "apikey": SB_KEY, "Authorization": "Bearer " + tok } })
+  // scope=local: only this computer's sign-in ends (two people may share a login on other devices).
+  return fetch(SB_URL + "/auth/v1/logout?scope=local", { method: "POST", headers: { "apikey": SB_KEY, "Authorization": "Bearer " + tok } })
     .catch(function () {});
 }
 function renderLoginGate() {
