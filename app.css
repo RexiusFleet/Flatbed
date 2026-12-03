@@ -1161,9 +1161,6 @@ details[open]>summary.sec-h::before{content:"\25BE"}
 
 /* Settings — profile, appearance, and connections share one working surface. */
 .settings-shell{width:min(100%,1040px);margin:0 auto;padding:4px 2px 32px}
-.settings-head{display:flex;align-items:end;justify-content:space-between;margin-bottom:18px}
-.settings-head h2{font-size:var(--fs-h1);letter-spacing:-.035em;line-height:1.15}
-.settings-head p{margin-top:4px;color:var(--ink-2);font-size:var(--fs-body)}
 .settings-section-title{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;margin-bottom:14px}
 .settings-section-title p{color:var(--ink-2);font-size:var(--fs-body)}
 .settings-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-bottom:14px}
@@ -1186,8 +1183,7 @@ details[open]>summary.sec-h::before{content:"\25BE"}
 .setting-choice{min-height:34px;padding:0 13px;border-radius:calc(var(--r-md) - 2px);color:var(--ink-2);font-size:var(--fs-body-sm);font-weight:700}
 .setting-choice:hover{background:var(--panel-2);color:var(--ink)}
 .setting-choice.on{background:var(--brand);color:var(--brand-ink);box-shadow:var(--e1)}
-.theme-note,.setting-help,.settings-save-note{color:var(--ink-3);font-size:var(--fs-label);line-height:1.45}
-.theme-note{margin-top:14px;padding-top:12px;border-top:1px solid var(--rule)}
+.setting-help,.settings-save-note{color:var(--ink-3);font-size:var(--fs-label);line-height:1.45}
 .setting-help{margin-top:9px}.setting-help.bad{color:var(--bad);font-weight:650}
 .settings-save-note{text-align:center;margin-top:16px}
 .accent-editor{display:flex;align-items:flex-end;gap:10px}
@@ -1408,7 +1404,6 @@ body.nav-collapsed .nav-footer-btn>span:last-child{display:none}
 
 /* Driver Tabs mirrors the driver page (driver/driver.css supplies the rest). */
 .dv-embed .dv-cell{max-height:none;overflow:visible}
-.dv-embed .dv-cust-note{margin-top:4px;font-size:var(--fs-label);color:var(--ink-2)}
 .dv-embed .drv-note-item{margin-top:4px;padding:3px 6px;border-radius:var(--r-sm);background:var(--panel-2);font-size:var(--fs-label)}
 .dv-embed .drv-note-item span{display:block;font-family:var(--mono);font-size:var(--fs-caption);color:var(--ink-3)}
 .dv-embed .dv-cell.mono{font-family:var(--mono);font-size:var(--fs-label)}
@@ -1629,7 +1624,6 @@ th.tsortable:hover{color:var(--ink);background:var(--panel)}
 .mot-grid td{white-space:nowrap}
 .mot-grid tfoot td{font-family:var(--mono);text-align:right;color:var(--ink-2)}.mot-grid tfoot td:first-child{text-align:left}
 .mot-page .rpt-months{margin:14px 14px 0}
-.mot-foot{padding:0 14px}
 .mot-pad{padding:0 0 4px}
 .mot-det h3{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .mot-ord{display:grid;grid-template-columns:118px minmax(110px,170px) minmax(0,1fr) auto;align-items:baseline;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--rule);font:inherit;font-size:var(--fs-body-sm);color:var(--ink);cursor:pointer}
@@ -1665,16 +1659,8 @@ button.mot-ord:hover{background:var(--brand-soft)}
 .mot-dayh{display:flex;align-items:center;gap:10px;margin-top:10px;padding:10px 14px 4px;border-top:1px solid var(--rule-2);font-size:var(--fs-body-sm)}
 .mot-page>.mot-dayh:first-child,.mot-page>.note-bar+.mot-dayh{border-top:0}
 .mot-dayh b{font-weight:650;color:var(--ink)}.mot-dayh span{flex:1;min-width:0;font-family:var(--mono);font-size:var(--fs-label);color:var(--ink-3)}.mot-dayh .btn{flex:none}
-.mot-daily tfoot td{font-family:var(--mono);background:var(--panel-2);height:32px}
-.mot-daily td.n{font-family:var(--mono)}
-.mot-idlel{padding:6px 14px 0;font-size:var(--fs-label);color:var(--ink-3)}
-@media(max-width:980px){.mot-dayh{padding:10px 0 4px}.mot-idlel{padding:6px 0 0}}
+@media(max-width:980px){.mot-dayh{padding:10px 0 4px}}
 /* Billing → Internal Transfers: the tally above the department table */
-.trf-tiles{padding:4px 0 12px}
-.trf-depts th:not(:first-child),.trf-depts td:not(:first-child){text-align:right}
-.trf-depts tr.trf-dep-fixed td{cursor:default}
-button.trf-nc{text-align:left;font:inherit;color:inherit;cursor:pointer}
-button.trf-nc:hover{border-color:var(--warn)}
 button.trf-past{width:100%;border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer;text-align:left}
 .trf-past i{font-style:normal;color:var(--ink-3);width:12px;display:inline-block}
 .trf-past:hover .lbl{color:var(--ink)}
@@ -1773,27 +1759,11 @@ details[open]::details-content{block-size:auto}
 
 /* Scheduler bar: running $/mi (collapsible) beside the date controls, Internal Rate at the right edge */
 .toolbar.sched-bar{flex-wrap:nowrap;container-type:inline-size}
-.sched-stats{display:flex;align-items:center;min-width:0;align-self:stretch}
-.sched-statwrap{display:flex;align-items:center;gap:6px;min-width:0}
-.ss-rates{display:flex;justify-content:flex-end;overflow:hidden;max-width:560px;opacity:1;transition:max-width var(--motion-panel) var(--ease-ui),opacity var(--motion-ui) var(--ease-ui)}
-.sched-statwrap.closed .ss-rates{max-width:0;opacity:0}
-.ss-grp{display:flex;align-items:center;gap:2px}
-.ss{display:flex;flex-direction:column;justify-content:center;padding:0 9px;line-height:1.2;white-space:nowrap}
-.ss .lbl{font-size:var(--fs-caption);letter-spacing:.1em}
-.ss-v{font-family:var(--mono);font-weight:700;font-size:var(--fs-body);font-variant-numeric:tabular-nums;color:var(--ink)}
 .ifr-bar{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
 .ifr-body{display:inline-flex;align-items:center;gap:6px;overflow:hidden;padding:2px 1px;max-width:380px;opacity:1;transition:max-width var(--motion-panel) var(--ease-ui),opacity var(--motion-ui) var(--ease-ui)}
 .ifr-bar.closed .ifr-body{max-width:0;opacity:0;padding-left:0;padding-right:0}
-@container (max-width:760px){.sched-stats{display:none}}
-.ss-none{font-size:var(--fs-label);color:var(--ink-3);padding:0 8px;white-space:nowrap}
 /* Pin buttons on Reports cards and tiles: hidden until hover, filled with the accent color when pinned */
 .rpt-card{position:relative}
-.rpt-pin{position:absolute;right:8px;bottom:8px;width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;border-radius:var(--r-sm);
-  border:1px solid transparent;color:var(--ink-3);cursor:pointer;opacity:0;z-index:2}
-.rpt-card:hover .rpt-pin,.rpt-pin:focus-visible{opacity:1}
-.rpt-pin:hover{color:var(--ink);border-color:var(--rule-2);background:var(--panel-2)}
-.rpt-pin.on{opacity:1;color:var(--brand-ink);background:var(--brand);border-color:transparent}
-.rpt-pin.on:hover{filter:brightness(1.06);color:var(--brand-ink);background:var(--brand)}
 
 /* Header: last publish and changes since, kept small and quiet */
 .hdr-pub{display:inline-flex;align-items:center;gap:3px;white-space:nowrap;font-size:var(--fs-caption);color:var(--ink-3);line-height:1}
@@ -1816,24 +1786,11 @@ details[open]::details-content{block-size:auto}
 #modal.rpt-modal .modal-card{max-width:1040px;border-radius:var(--r-lg)}
 
 /* Reports → Transfer */
-.trf-status{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:16px;min-height:60px;margin:0 0 14px;padding-bottom:12px;border-bottom:1px solid var(--rule)}
-.trf-state{display:flex;align-items:center;gap:12px;min-width:0}
 .trf-range{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;white-space:nowrap}
 .trf-range .rpt-date{width:112px;flex:none}
 .trf-range .rpt-seg{display:inline-flex;width:156px;flex:none}
 .trf-range .rpt-seg button{flex:1;text-align:center;white-space:nowrap}
-@media (max-width:900px){.trf-status{grid-template-columns:1fr}.trf-range{flex-wrap:wrap;white-space:normal}}
-.trf-flag-h{display:flex;align-items:baseline;gap:10px;margin:0 0 6px}
 .trf-flag-sub{font-size:var(--fs-body-sm);color:var(--ink-2)}
-.trf-flags{border-left:3px solid var(--warn)}
-.trf-out td{color:var(--ink-3)}
-.trf-bn{font-size:var(--fs-caption);color:var(--ink-3)}
-.trf-status .lbl{font-family:var(--mono);font-size:var(--fs-caption);letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2)}
-.trf-dot{width:10px;height:10px;border-radius:50%;background:var(--good);flex:none}
-.trf-dot.soon{background:var(--warn)}
-.trf-dot.due{background:var(--bad)}
-.trf-big{font-size:var(--fs-body-lg);font-weight:650}
-.trf-sub{font-size:var(--fs-body-sm);color:var(--ink-2)}
 .trf-card{padding:0;overflow:hidden;overflow-x:auto;-webkit-overflow-scrolling:touch;margin-bottom:12px}   /* a narrow screen scrolls the table sideways instead of cutting columns off */
 .trf-tbl{width:100%;border-collapse:collapse;font-size:var(--fs-body-sm)}
 .trf-tbl th{text-align:right;font-family:var(--mono);font-size:var(--fs-caption);letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2);font-weight:600;padding:9px 14px;background:var(--panel-2);border-bottom:1px solid var(--rule-2)}
@@ -1842,7 +1799,6 @@ details[open]::details-content{block-size:auto}
 .trf-dep td{background:var(--panel-2);font-weight:650;cursor:pointer}
 .trf-dep i,.trf-b i{display:inline-block;font-style:normal;margin-right:7px;color:var(--ink-3);transition:transform var(--motion-ui) var(--ease-ui)}
 .trf-dep.open i,.trf-b.open i{transform:rotate(180deg)}
-.trf-trk td:first-child{padding-left:34px}
 .trf-tot td{font-weight:650;border-top:1px solid var(--rule-2);border-bottom:0}
 .trf-none{text-align:center!important;color:var(--ink-3);padding:20px!important}
 .trf-h{display:flex;align-items:baseline;gap:10px;margin:18px 0 6px}
@@ -2100,11 +2056,10 @@ body.rdx-dragging,body.rdx-dragging *{cursor:grabbing!important;user-select:none
 .rdx-hd{display:flex;align-items:center;gap:4px;min-height:24px;margin:0 0 8px}
 .rdx-card h3{flex:1;min-width:0;margin:0;font-size:var(--fs-body);font-weight:650;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rdx-acts{display:inline-flex;align-items:center;gap:2px;flex:none}
-.rdx-acts .rpt-pin{position:static}
 .rdx-x{width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;padding:0;border:1px solid transparent;border-radius:var(--r-sm);background:none;color:var(--ink-3);font-size:var(--fs-body-lg);line-height:1;cursor:pointer;opacity:0}
-.rdx-card:hover .rdx-x,.rdx-card:hover .rpt-pin,.rdx-x:focus-visible{opacity:1}
+.rdx-card:hover .rdx-x,.rdx-x:focus-visible{opacity:1}
 .rdx-x:hover{color:var(--bad);border-color:var(--rule-2);background:var(--panel-2)}
-@media(pointer:coarse){.rdx-x,.rdx-acts .rpt-pin{opacity:1}}
+@media(pointer:coarse){.rdx-x{opacity:1}}
 .rdx-none{padding:14px;border:1px dashed var(--rule-2);border-radius:var(--r-lg);font-size:var(--fs-label);color:var(--ink-3);text-align:center}
 /* Add Card: the list under the button */
 .rdx-addm{min-width:240px}
@@ -2215,7 +2170,6 @@ body.rdx-dragging,body.rdx-dragging *{cursor:grabbing!important;user-select:none
 .afr-appt input{width:100%;box-sizing:border-box}
 @media(max-width:980px){.afr-loc{font-size:var(--fs-h3)}}
 /* A stop's phone at the end of its PICK / DROP line: tap to call. */
-.stop-tel{color:inherit;text-decoration:underline;text-underline-offset:2px}
 /* Side window Pickup / Drop: the stop's phone (saved to the place). */
 .route-tbl td.rt-phone .cell-i{font-variant-numeric:tabular-nums}
 /* Internal Freight side window: the IF number as the first line of Transfer details. */
@@ -2223,3 +2177,20 @@ body.rdx-dragging,body.rdx-dragging *{cursor:grabbing!important;user-select:none
 /* Internal Freight side window: the load's color swatch (its own, or its department's). */
 .xfer-color .xfer-swatch{width:auto;min-width:160px;height:30px;min-height:30px;border:1px solid var(--rule-2);border-radius:var(--r-sm);padding:0 12px;
   font-family:inherit;font-size:var(--fs-body-sm);font-weight:600;background:var(--panel);color:var(--ink)}
+
+/* Internal Transfers (vTransfers): what is ready, then any orders with no cost, then what goes out by department */
+.trf-hero{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px;align-items:center;background:var(--panel);border:1px solid var(--rule);border-radius:var(--r-md);padding:16px 18px;margin:12px 0}
+.trf-hero .lbl{display:block;font-family:var(--mono);font-size:var(--fs-caption);letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2);margin-bottom:4px}
+.trf-amt b{display:block;font:650 var(--fs-h1) var(--mono);font-variant-numeric:tabular-nums}
+.trf-amt span:last-child{font-size:var(--fs-body-sm);color:var(--ink-2)}
+.trf-thru{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.trf-last{font-size:var(--fs-label);color:var(--ink-3)}
+.trf-last.late{color:var(--bad)}
+.trf-alert{display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--rule);border-left:3px solid var(--warn);border-radius:var(--r-md);padding:8px 12px;margin:0 0 12px;font-size:var(--fs-body-sm)}
+.trf-alert span{flex:1;min-width:0}
+.trf-ord td{background:var(--paper);cursor:pointer}
+.trf-ord td:first-child{padding-left:34px}
+.trf-ord:hover td{background:var(--panel-2)}
+.trf-note{color:var(--ink-3)}
+.trf-tbl td:not(:first-child){white-space:nowrap}
+@media (max-width:900px){.trf-hero{grid-template-columns:1fr}.trf-thru{align-items:flex-start}}

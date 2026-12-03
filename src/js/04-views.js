@@ -312,7 +312,6 @@ function buildScheduler() {
   var wrap = document.createElement("div");
   wrap.className = "grid-wrap"; wrap.id = "sched-wrap"; wrap.innerHTML = h;
   wrap.addEventListener("scroll", onSchedScroll);
-  wrap.addEventListener("scroll", schedStatsOnScroll);
   schedNeedsScroll = true;  // render() scrolls this to today once it's in the DOM
   return wrap;
 }
@@ -691,101 +690,13 @@ document.addEventListener("click", function (e) {
   var r = e.target.closest("[data-act]");
   if (r) actOpenRow(r);
 });
-/* Scheduler bar: the numbers pinned on Reports, for the year of whatever day is at the top of the board, behind a Numbers toggle.
-   The Internal Rate box lives on the main toolbar (all pages). */
-var SCHED_STAT = { day: TODAY, motYear: "" }, SCHED_RATES_OPEN = (function () { try { return localStorage.getItem("schedRatesOpen") !== "0"; } catch (e) { return true; } })();
-function schedTopDay() {
-  var w = document.getElementById("sched-wrap"); if (!w) return SCHED_STAT.day;
-  var r = w.getBoundingClientRect(), el = document.elementFromPoint(r.left + 40, r.top + 110), tr = el && el.closest && el.closest("tr");
-  while (tr && !/^row-\d{4}-/.test(tr.id)) tr = tr.previousElementSibling;
-  return tr ? tr.id.slice(4) : SCHED_STAT.day;
-}
-function ssItem(label, value, sub, cls) {
-  return '<div class="ss' + (cls ? " " + cls : "") + '"><span class="lbl">' + esc(label) + '</span><span class="ss-v">' + value + (sub ? " <small>" + sub + "</small>" : "") + "</span></div>";
-}
-/* ── Pinned numbers (Scheduler bar) ───────────────────────────────────────
-   What shows on the bar is chosen on Reports: the pin on a dashboard card or tile adds it, the same pin removes it.
-   Up to SB_MAX at once. The list is saved with the saved reports (a row named "__scheduler_bar"), so every device shows the same bar;
-   this device keeps a copy as a fallback. A pinned saved report is "r:<id>" (single number only); there are no built-in numbers. */
-var IFR_OPEN = (function () { try { return localStorage.getItem("ifrOpen") !== "0"; } catch (e) { return true; } })();
-var SB_MAX = 4, SB_DEFAULT = [], SB_SAVE = Promise.resolve();
-function sbPinRow() { return (REP.saved || []).filter(function (r) { return r.name === "__scheduler_bar"; })[0] || null; }
-function sbPins() {
-  var r = sbPinRow();
-  if (r && r.config && Array.isArray(r.config.pins)) return r.config.pins;
-  try { var l = JSON.parse(localStorage.getItem("sbPins") || "null"); if (Array.isArray(l)) return l; } catch (e) {}
-  return SB_DEFAULT.slice();
-}
-// A pin is "d:<card id>" for a number card on the Reports dashboard.
-function sbLabel(k) { var c = /^d:/.test(k) ? rdxCard(k.slice(2)) : null; return c && c.kind === "num" ? c.title : null; }
-function sbSetPins(pins) {
-  try { localStorage.setItem("sbPins", JSON.stringify(pins)); } catch (e) {}
-  var row = sbPinRow();
-  if (row) row.config = { pins: pins }; else REP.saved = (REP.saved || []).concat([{ id: null, name: "__scheduler_bar", config: { pins: pins } }]);
-  SB_SAVE = SB_SAVE.then(function () {
-    var r = sbPinRow(), latest = r && r.config && r.config.pins ? r.config.pins : pins;
-    var idp = r && r.id ? Promise.resolve(r.id) : api("saved-report/list", {}).then(function (rows) {
-      var f = (rows || []).filter(function (x) { return x.name === "__scheduler_bar"; })[0]; return f ? f.id : null; });
-    return idp.then(function (id) {
-      var body = { name: "__scheduler_bar", config: { pins: latest } };
-      if (id) body.id = id;
-      return api("saved-report", body).then(function (res) { var rr = sbPinRow(); if (rr && res && res.id) rr.id = res.id; });
-    });
-  }).catch(function () {});
-}
-// Ready once the report data is in.
-function sbCalc() { return REP.data ? {} : null; }
-function sbValue(k, calc, from, to) {
-  if (!calc) return "…";
-  return sbLabel(k) ? rdxValue(k.slice(2), rdxFigure({ from: from, to: to }))[0] : "—";
-}
-function sbPinIcon() {
-  return '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-    '<path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>';
-}
-function sbPinBtn(key) {
-  var on = sbPins().indexOf(key) >= 0;
-  return '<span class="rpt-pin' + (on ? " on" : "") + '" role="button" tabindex="0" aria-pressed="' + on + '" data-sbpin="' + esc(key) + '" title="' +
-    (on ? "On the Scheduler bar. Click to remove" : "Show on the Scheduler bar") + '">' + sbPinIcon() + "</span>";
-}
-function schedStatsHtml() {
-  var year = SCHED_STAT.day.slice(0, 4), from = year + "-01-01", to = year + "-12-31", calc = sbCalc(from, to);
-  var pins = sbPins().filter(sbLabel).slice(0, SB_MAX);
-  return '<span class="sched-statwrap' + (SCHED_RATES_OPEN ? "" : " closed") + '" id="sched-statwrap">' +
-    '<span class="ss-rates"><span class="ss-grp">' + (pins.length ? pins.map(function (k) { return ssItem(sbLabel(k), sbValue(k, calc, from, to)); }).join("") :
-      '<span class="ss-none">Pin numbers from Reports</span>') + "</span></span>" +
-    '<button class="rail-toggle-icon" id="ss-toggle" aria-expanded="' + SCHED_RATES_OPEN + '" title="' + (SCHED_RATES_OPEN ? "Hide" : "Show") + ' pinned numbers" aria-label="Pinned numbers">' +
-    (SCHED_RATES_OPEN ? "&gt;" : "&lt;") + "</button></span>";
-}
-function schedStatsPaint() {
-  var el = document.getElementById("sched-stats"); if (!el) return;
-  rptSavedLoad();
-  // the report rows (and the year's ELD days) are only needed when something is pinned here: nothing pinned, nothing to fetch
-  if (REP.saved && sbPins().filter(sbLabel).length) {
-    if (!REP.data && !REP.loading && !REP.err) rptDataLoad();
-    else if (REP.stale && !REP.loading) rptDataLoad();
-    var year = SCHED_STAT.day.slice(0, 4);
-    if (SCHED_STAT.motYear !== year) { SCHED_STAT.motYear = year; motLoad(year + "-01-01", year + "-12-31").then(schedStatsPaint, function () {}); }
-  }
-  el.innerHTML = schedStatsHtml();
-}
-var schedStatRaf = 0;
-function schedStatsOnScroll() {
-  if (schedStatRaf) return;
-  schedStatRaf = requestAnimationFrame(function () {
-    schedStatRaf = 0;
-    var d = schedTopDay();
-    if (d !== SCHED_STAT.day && d.slice(0, 4) !== SCHED_STAT.day.slice(0, 4)) { SCHED_STAT.day = d; schedStatsPaint(); }
-    else SCHED_STAT.day = d;
-  });
-}
+var IFR_OPEN = (function () { try { return localStorage.getItem("ifrOpen") !== "0"; } catch (e) { return true; } })();   // the Internal Rate box on the main toolbar
 function vScheduler() {
   return toolbarHtml("Scheduler", {
     className: "home-base-bar sched-bar",
     context: '<input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate id="jump" data-last-iso="' + TODAY +
       '" value="' + esc(isoToMdy(TODAY)) + '">' +
-      '<button class="btn" id="jump-btn">Go</button><button class="btn" id="today-jump">Today</button>',
-    secondary: '<div class="sched-stats" id="sched-stats">' + schedStatsHtml() + "</div>"
+      '<button class="btn" id="jump-btn">Go</button><button class="btn" id="today-jump">Today</button>'
   });
 }
 /* Current Week — an editable window onto the Scheduler (D56, was read-only D28).
@@ -2505,14 +2416,14 @@ function rptDataLoad() {
     REP.data = ((j && j.rows) || []).map(rptEnrich);
   }, function (err) { REP.err = err.message || String(err); })
     .then(function () { REP.loading = false; if (REP.again) { REP.again = false; rptDataLoad(); return; }
-      if (SEC === "reports" || SUB === "transfers") render(); else if (SUB === "sched") schedStatsPaint(); });
+      if (SEC === "reports" || SUB === "transfers") render(); });
 }
 function rptOnReload() { if ((SEC === "reports" || SUB === "transfers") && (REP.data || REP.loading)) rptDataLoad(); else REP.stale = true; }
 function rptSavedLoad() {
   if (REP.saved !== null || REP.savedLoading) return;
   REP.savedLoading = true;
   api("saved-report/list", {}).then(function (rows) { REP.saved = rows || []; REP.noSql = false; }, function () { REP.saved = []; REP.noSql = true; })
-    .then(function () { REP.savedLoading = false; if (SEC === "reports") render(); else if (SUB === "sched") schedStatsPaint(); });
+    .then(function () { REP.savedLoading = false; if (SEC === "reports") render(); });
 }
 /* ── Motive (its own page, below Database): truck-days from Motive, read only ──────────────
    Pick the dates (Yesterday, This Week, Last Week, This Month, Last Month, or your own), and Pull From Motive fetches every finished day in them
@@ -2880,7 +2791,7 @@ function vReports() {
 /* ── Reports dashboard: totals across the top, Internal on the left, External on the right (2026-11-05) ─────────────
    Cards come from one list (RDX_CAT). Add Card puts a card that isn't showing back on; the x on a card takes it off; drag a card onto another
    card in the same group to move it. What shows, in what order, is saved in the saved row "__dashboard2" ({ v: 2, tot: [ids], int: [ids], ext: [ids] }).
-   A number card can be pinned to the Scheduler bar (key "d:<id>"). Miles: Total Miles is the ELD's total for the fleet; internal miles are the miles
+   Miles: Total Miles is the ELD's total for the fleet; internal miles are the miles
    on bag and internal freight orders (a bag order with none typed uses its customer's standard miles); external miles are the rest of the ELD's
    miles (deadhead included). Each RPM is that side's revenue over its miles. */
 var RDX = { eldKey: "", eldLoading: false, drag: null, addOpen: false };
@@ -2919,7 +2830,6 @@ function rdxOrderSave(g, order) {
 function rdxRemove(id) {
   var c = rdxCard(id); if (!c) return;
   rdxOrderSave(c.g, rdxOrder(c.g).filter(function (x) { return x !== id; }));
-  var pins = sbPins(), k = "d:" + id; if (pins.indexOf(k) >= 0) sbSetPins(pins.filter(function (x) { return x !== k; }));
   render(); toast(c.title + " removed");
 }
 function rdxAdd(id) { var c = rdxCard(id); if (!c) return; rdxOrderSave(c.g, rdxOrder(c.g).concat([id])); rdxAddClose(); render(); }
@@ -3016,7 +2926,7 @@ function rdxCardHtml(g, id, o, b, days) {
   }
   else { var m = rdxListMap(id, o); body = rdxList(m[0], m[1], id); }
   return '<section class="rdx-card' + (c.kind === "list" ? " list" : "") + '" data-rdx="' + g + "|" + id + '"><div class="rdx-hd"><h3>' + esc(c.title) + '</h3><span class="rdx-acts">' +
-    (c.kind === "num" ? sbPinBtn("d:" + id) : "") + '<button type="button" class="rdx-x" data-rdxdel="' + id + '" title="Remove from the dashboard" aria-label="Remove ' + esc(c.title) + '">&times;</button></span></div>' + body + "</section>";
+'<button type="button" class="rdx-x" data-rdxdel="' + id + '" title="Remove from the dashboard" aria-label="Remove ' + esc(c.title) + '">&times;</button></span></div>' + body + "</section>";
 }
 function rdxGroupHtml(g, o, b, days) {
   var ids = rdxOrder(g);
@@ -3172,26 +3082,6 @@ function trfDue() {
   return out;
 }
 function trfSigned(n) { return (n < 0 ? "\u2212" : "+") + trfMoney(Math.abs(n)); }
-// The flags above the table: changes made after a transfer, and orders that were missed by the last one.
-function trfFlagsHtml(due) {
-  var h = "", thead = function (cols) { return "<thead><tr>" + cols.map(function (c, i) { return "<th>" + c + "</th>"; }).join("") + "</tr></thead>"; };
-  if (due.changes.length) {
-    var net = 0; due.changes.forEach(function (c) { net += c.diff; });
-    h += '<div class="trf-flag-h"><span class="lbl">Changed after it was transferred</span><span class="trf-flag-sub">' + due.changes.length + " order" + (due.changes.length === 1 ? "" : "s") + " · net " + trfSigned(net) +
-      (due.adjust.length < due.changes.length ? " · the greyed ones are outside the dates below" : "") + "</span></div>" +
-      '<div class="rpt-card trf-card trf-flags"><table class="trf-tbl">' + thead(["Order", "Department / truck", "Was", "Now", "Change"]) + "<tbody>" +
-      due.changes.map(function (c) {
-        return '<tr class="' + (c.inRange ? "" : "trf-out") + '"><td>' + esc(c.no || "—") + (c.batch_no ? ' <span class="trf-bn">batch ' + esc(c.batch_no) + "</span>" : "") + "</td><td>" + esc(c.department) + " · Truck " + esc(c.truck_number) + "</td><td>" + trfMoney(c.from_amount) + "</td><td>" + trfMoney(c.to_amount) + "</td><td><b>" + trfSigned(c.diff) + "</b></td></tr>";
-      }).join("") + "</tbody></table></div>";
-  }
-  if (due.late.length) {
-    var lt = 0; due.late.forEach(function (l) { lt += l.amount; });
-    h += '<div class="trf-flag-h"><span class="lbl">Added after the last transfer</span><span class="trf-flag-sub">' + due.late.length + " order" + (due.late.length === 1 ? "" : "s") + " · " + trfMoney(lt) + " · delivered before the last transfer ended but not in it; they are in the total below</span></div>" +
-      '<div class="rpt-card trf-card trf-flags"><table class="trf-tbl">' + thead(["Order", "Department / truck", "Delivered", "Amount"]) + "<tbody>" +
-      due.late.map(function (l) { return "<tr><td>" + esc(l.no || "—") + "</td><td>" + esc(l.department) + " · Truck " + esc(l.truck_number) + "</td><td>" + esc(isoToMdy(l.delivery_date)) + "</td><td>" + trfMoney(l.amount) + "</td></tr>"; }).join("") + "</tbody></table></div>";
-  }
-  return h;
-}
 function trfAgo(iso) {
   var n = Math.round((new Date(TODAY + "T12:00:00") - new Date(String(iso).slice(0, 10) + "T12:00:00")) / 864e5);
   return n <= 0 ? "today" : n === 1 ? "yesterday" : n + " days ago";
@@ -3212,7 +3102,7 @@ function ncOpen() {
   if (!list.length) { toast("Every delivered order has a cost."); return; }
   NC.edit = {}; NC.month = "";
   var months = {}; list.forEach(function (o) { var k = String(o.delivery_date).slice(0, 7); months[k] = (months[k] || 0) + 1; });
-  openModal('<div class="modal-hd nc-hd"><h2>Missing a cost · ' + trfYear() + '</h2><select id="nc-month" class="rb-sel" aria-label="Month"><option value="">All months (' + list.length + ")</option>" +
+  openModal('<div class="modal-hd nc-hd"><h2>Missing miles or cost · ' + trfYear() + '</h2><select id="nc-month" class="rb-sel" aria-label="Month"><option value="">All months (' + list.length + ")</option>" +
     Object.keys(months).sort().reverse().map(function (k) { return '<option value="' + k + '">' + RPT_MON[+k.slice(5, 7) - 1] + " " + k.slice(0, 4) + " (" + months[k] + ")</option>"; }).join("") + "</select></div>" +
     '<div class="modal-body nc-body"><p class="mrv-lead">Delivered bag orders and internal freight with no cost yet, so they aren\'t in any transfer. Type the miles and the cost follows the Internal Rate, or type the cost. Save, and they show as due on Internal Transfers.</p><div id="nc-list"></div></div>' +
     '<div class="modal-ft"><span class="nc-ct" id="nc-ct"></span><span style="flex:1"></span><button class="btn" id="modal-cancel">Close</button><button class="btn pri" id="nc-save">Save</button></div>');
@@ -3275,18 +3165,14 @@ document.addEventListener("click", function (e) {
       .catch(function (err) { failed++; console.error(err); }).then(next);
   })();
 });
-// What bag orders and internal freight delivered in these dates were charged (their cost), by department and truck, transferred or not.
-function trfCharged(from, to) {
-  var out = { total: 0, depts: {} };
-  (REP.data || []).forEach(function (r) {
-    if (r.order_type !== "Bag Order" && r.order_type !== "Internal Freight") return;
-    var d = r.delivery_date ? String(r.delivery_date).slice(0, 10) : "", amt = rptNum(r.internal_freight_amount) || 0;
-    if (r.stage === "cancelled" || !d || d < from || d > to || !amt) return;
-    var dep = trfDept(r.pivot_department), trk = r.truck_number || "(no truck)", D = out.depts[dep] = out.depts[dep] || { amount: 0, trucks: {} };
-    D.amount += amt; D.trucks[trk] = (D.trucks[trk] || 0) + amt; out.total += amt;
-  });
-  return out;
+// A due order's second label: the bag customer, or the internal freight load's Load Info.
+function trfLineWhat(l) {
+  var o = l.order_id ? order(l.order_id) : null; if (!o) return "";
+  return o.is_transfer ? (o.notes || "") : (o.customer_name || (o.customer_party_id && party(o.customer_party_id) ? party(o.customer_party_id).name : ""));
 }
+/* The page, top to bottom: what is ready to transfer and through which delivery date; delivered orders with no cost (they can't go
+   out until they have one: Add Miles And Costs); what goes out, one row per department, open one for its orders (click an order to
+   open it); past transfers. */
 function vTransfers() {
   if (!REP.data && !REP.loading && !REP.err) rptDataLoad(); else if (REP.stale && !REP.loading) rptDataLoad();
   if (!TRF.loaded && !TRF.loading) trfLoad();
@@ -3304,47 +3190,39 @@ function vTransfers() {
   // a transfer belongs to the year of the last delivery date it covers
   var yrBatches = TRF.batches.filter(function (b) { return String(b.through_date).slice(0, 4) === yr; }), yrSent = yrBatches.reduce(function (a, b) { return a + (Number(b.total) || 0); }, 0);
   var due = trfDue(), last = cur ? TRF.batches[0] : yrBatches[0];
+  var nOrd = due.lines.length, nAdj = due.adjust.length, any = nOrd || nAdj, noCost = trfNoCost().length;
   var days = last ? Math.round((new Date(TODAY + "T12:00:00") - new Date(trfDay(last.done_at) + "T12:00:00")) / 864e5) : null;
-  var nOrd = due.lines.length, nAdj = due.adjust.length, any = nOrd || nAdj, late = any && (days == null || days >= 7);
-  var month = cur ? trfCharged(TODAY.slice(0, 8) + "01", TODAY) : { total: 0, depts: {} }, ytd = trfCharged(yr + "-01-01", cur ? TODAY : yr + "-12-31");
-  var noCost = trfNoCost().length;
-  // the tally
-  h += '<div class="mot-tiles trf-tiles">' +
-    '<div class="mot-tile' + (late ? " bad" : "") + '"><i>Due now</i><b>' + trfMoney(due.total) + "</b><small>" + (any ? nOrd + " order" + (nOrd === 1 ? "" : "s") + (nAdj ? " + " + nAdj + " adj" : "") + (due.from ? " since " + esc(isoToMdy(due.from)) : "") : "Nothing due") + "</small></div>" +
-    '<div class="mot-tile"><i>Transferred in ' + yr + "</i><b>" + trfMoney(yrSent) + "</b><small>" + yrBatches.length + " transfer" + (yrBatches.length === 1 ? "" : "s") + "</small></div>" +
-    '<div class="mot-tile' + (late ? " bad" : "") + '"><i>Last transfer</i><b>' + (last ? esc(isoToMdy(trfDay(last.done_at))) : "—") + "</b><small>" + (last ? trfAgo(trfDay(last.done_at)) + (last.batch_no ? " · batch " + esc(last.batch_no) : "") : "None yet") + "</small></div>" +
-    (noCost ? '<button type="button" class="mot-tile warn trf-nc" data-trf-nocost="1" title="See them and add the costs"><i>Missing a cost</i><b>' + noCost.toLocaleString() + "</b><small>Not in any transfer. Click to add the costs</small></button>" :
-      '<div class="mot-tile"><i>Missing a cost</i><b>0</b><small>Every delivered order has one</small></div>') + "</div>";
-  // the dates "due now" covers
-  h += '<div class="trf-status"><div class="trf-sub">Due now is every delivered bag order and internal freight load not transferred yet' + (TRF.from ? ", from " + esc(isoToMdy(TRF.from)) : "") + ", through " + esc(isoToMdy(TRF.through)) + ".</div>" +
-    '<div class="trf-range"><span class="lbl">From</span>' +
-    '<input type="text" inputmode="numeric" placeholder="Earliest" data-smartdate data-trffrom class="rpt-date" data-last-iso="' + TRF.from + '" value="' + esc(TRF.from ? isoToMdy(TRF.from) : "") + '" title="Leave empty to include everything not transferred yet">' +
-    '<span class="lbl">Through</span>' + (cur ? '<span class="rpt-seg" role="group" aria-label="Through">' +
-    [[motYesterday(), "Yesterday"], [TODAY, "Today"]].map(function (x) { return '<button class="' + (TRF.through === x[0] ? "on" : "") + '" data-trfthru="' + x[0] + '">' + x[1] + "</button>"; }).join("") + "</span>" : "") +
-    '<input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate data-trfdate class="rpt-date" data-last-iso="' + TRF.through + '" value="' + esc(isoToMdy(TRF.through)) + '"></div></div>';
-  h += trfFlagsHtml(due);
-  // by department, trucks underneath: what is due now, and what was charged this month and this year (transferred or not)
-  var deps = {}; [due.depts, month.depts, ytd.depts].forEach(function (o) { Object.keys(o).forEach(function (k) { deps[k] = 1; }); });
-  var dk = Object.keys(deps).sort(function (a, b) { return ((ytd.depts[b] || {}).amount || 0) - ((ytd.depts[a] || {}).amount || 0) || a.localeCompare(b); });
-  var cnt = function (x) { return x ? x.orders + (x.adj ? " + " + x.adj + " adj" : "") : ""; }, money = function (n) { return n ? trfMoney(n) : '<span class="mute">—</span>'; };
-  h += '<div class="trf-h"><span class="lbl">By department · ' + yr + '</span><span class="trf-flag-sub">' + (cur ? "This month and year to date are" : "The year total is") + " what was charged for deliveries in those dates, transferred or not</span></div>" +
-    '<div class="rpt-card trf-card"><table class="trf-tbl trf-depts"><thead><tr><th>Department / truck</th><th>Orders due</th><th>Miles due</th><th>Due now</th>' + (cur ? "<th>This month</th><th>Year to date</th>" : "<th>Year total</th>") + "</tr></thead><tbody>";
-  dk.forEach(function (d) {
-    var D = due.depts[d], M = month.depts[d], Y = ytd.depts[d], trucks = {};
-    [D && D.trucks, M && M.trucks, Y && Y.trucks].forEach(function (o) { if (o) Object.keys(o).forEach(function (k) { trucks[k] = 1; }); });
-    h += '<tr class="trf-dep trf-dep-fixed"><td>' + esc(d) + "</td><td>" + cnt(D) + "</td><td>" + (D ? Math.round(D.miles).toLocaleString() : "") + "</td><td>" + money(D && D.amount) + "</td>" + (cur ? "<td>" + money(M && M.amount) + "</td>" : "") + "<td>" + money(Y && Y.amount) + "</td></tr>";
-    Object.keys(trucks).sort(function (a, b) { return a.localeCompare(b, undefined, { numeric: true }); }).forEach(function (t) {
-      var T = D && D.trucks[t];
-      h += '<tr class="trf-trk"><td>Truck ' + esc(t) + "</td><td>" + cnt(T) + "</td><td>" + (T ? Math.round(T.miles).toLocaleString() : "") + "</td><td>" + money(T && T.amount) + "</td>" + (cur ? "<td>" + money(M && M.trucks[t]) + "</td>" : "") + "<td>" + money(Y && Y.trucks[t]) + "</td></tr>";
+  var plural = function (n, w) { return n.toLocaleString() + " " + w + (n === 1 ? "" : "s"); };
+  h += '<section class="trf-hero"><div class="trf-amt"><span class="lbl">Ready to transfer</span><b>' + trfMoney(due.total) + "</b>" +
+    "<span>" + (any ? plural(nOrd, "order") + (nAdj ? " and " + plural(nAdj, "cost change") : "") + " delivered " + esc(isoToMdy(due.from)) + " through " + esc(isoToMdy(TRF.through)) : "Nothing to transfer through " + esc(isoToMdy(TRF.through))) + "</span></div>" +
+    '<div class="trf-thru"><span class="lbl">Delivered through</span><div class="trf-range">' + (cur ? '<span class="rpt-seg" role="group" aria-label="Through">' +
+      [[motYesterday(), "Yesterday"], [TODAY, "Today"]].map(function (x) { return '<button class="' + (TRF.through === x[0] ? "on" : "") + '" data-trfthru="' + x[0] + '">' + x[1] + "</button>"; }).join("") + "</span>" : "") +
+      '<input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate data-trfdate class="rpt-date" aria-label="Delivered through" data-last-iso="' + TRF.through + '" value="' + esc(isoToMdy(TRF.through)) + '"></div>' +
+      '<span class="trf-last' + (days != null && days >= 7 && any ? " late" : "") + '">' + (last ? "Last transfer " + esc(isoToMdy(trfDay(last.done_at))) + ", " + trfAgo(trfDay(last.done_at)) + (last.batch_no ? " · batch " + esc(last.batch_no) : "") : "No transfers yet") + "</span></div></section>";
+  if (noCost) h += '<div class="trf-alert"><span><b>' + plural(noCost, "delivered order") + "</b> with no miles or cost can't be transferred yet.</span>" +
+    '<button class="btn sm" data-trf-nocost="1">Add Miles And Costs</button></div>';
+  if (any) {
+    TRF.dep = TRF.dep || {};
+    var byDep = {}, late = {};
+    due.late.forEach(function (l) { if (l.order_id) late[l.order_id] = 1; });
+    due.lines.forEach(function (l) { (byDep[l.department] = byDep[l.department] || { lines: [], adj: [] }).lines.push(l); });
+    due.adjust.forEach(function (a) { (byDep[a.department] = byDep[a.department] || { lines: [], adj: [] }).adj.push(a); });
+    h += '<div class="trf-h"><span class="lbl">What goes out</span></div><div class="rpt-card trf-card"><table class="trf-tbl"><thead><tr><th>Department / Order</th><th>Truck</th><th>Delivered</th><th>Orders</th><th>Miles</th><th>Amount</th></tr></thead><tbody>';
+    Object.keys(due.depts).sort().forEach(function (d) {
+      var D = due.depts[d], open = !!TRF.dep[d], B = byDep[d] || { lines: [], adj: [] };
+      h += '<tr class="trf-dep' + (open ? " open" : "") + '" data-trfdep="' + esc(d) + '"><td><i>&darr;</i>' + esc(d) + "</td><td>" + plural(Object.keys(D.trucks).length, "truck") + "</td><td></td><td>" + D.orders + (D.adj ? " + " + D.adj + " adj" : "") + "</td><td>" + Math.round(D.miles).toLocaleString() + "</td><td>" + trfMoney(D.amount) + "</td></tr>";
+      if (!open) return;
+      B.lines.slice().sort(function (a, b) { return String(a.truck_number).localeCompare(String(b.truck_number), undefined, { numeric: true }) || a.delivery_date.localeCompare(b.delivery_date); }).forEach(function (l) {
+        h += '<tr class="trf-ord"' + (l.order_id ? ' data-open="' + l.order_id + '"' : "") + "><td><b>" + esc(l.no || "—") + "</b> " + esc(trfLineWhat(l)) + (late[l.order_id] ? ' <span class="trf-note">missed by the last transfer</span>' : "") + "</td><td>" + esc(l.truck_number) + "</td><td>" + esc(isoToMdy(l.delivery_date)) + "</td><td></td><td>" + (l.miles ? Math.round(l.miles).toLocaleString() : "") + "</td><td>" + trfMoney(l.amount) + "</td></tr>";
+      });
+      B.adj.forEach(function (a) {
+        h += '<tr class="trf-ord"' + (a.order_id ? ' data-open="' + a.order_id + '"' : "") + "><td><b>" + esc(a.no || "—") + '</b> <span class="trf-note">cost changed after batch ' + esc(a.batch_no || "") + ": was " + trfMoney(a.from_amount) + ", now " + trfMoney(a.to_amount) + "</span></td><td>" + esc(a.truck_number) + "</td><td>" + esc(isoToMdy(a.delivery_date)) + "</td><td></td><td></td><td>" + trfSigned(a.diff) + "</td></tr>";
+      });
     });
-  });
-  h += dk.length ? '<tr class="trf-tot"><td>Total</td><td>' + cnt({ orders: nOrd, adj: nAdj }) + "</td><td>" + Math.round(due.miles).toLocaleString() + "</td><td>" + trfMoney(due.total) + "</td>" + (cur ? "<td>" + trfMoney(month.total) + "</td>" : "") + "<td>" + trfMoney(ytd.total) + "</td></tr>" :
-    '<tr><td colspan="' + (cur ? 6 : 5) + '" class="trf-none">Nothing charged in ' + yr + ".</td></tr>";
-  h += "</tbody></table></div>";
-  // past transfers
-  var lastB = yrBatches[0];
+    h += '<tr class="trf-tot"><td>Total</td><td></td><td></td><td>' + nOrd + (nAdj ? " + " + nAdj + " adj" : "") + "</td><td>" + Math.round(due.miles).toLocaleString() + "</td><td>" + trfMoney(due.total) + "</td></tr></tbody></table></div>";
+  }
   h += '<button type="button" class="trf-h trf-past" data-trfpast="1" aria-expanded="' + !!TRF.past + '"><i>' + (TRF.past ? "&uarr;" : "&darr;") + '</i><span class="lbl">Past transfers in ' + yr + " (" + yrBatches.length + ")</span>" +
-    '<span class="trf-flag-sub">' + (lastB ? "Last: " + esc(isoToMdy(trfDay(lastB.done_at))) + (lastB.batch_no ? " · batch " + esc(lastB.batch_no) : "") + " · " + trfMoney(lastB.total) + " · " + lastB.order_count + " order" + (+lastB.order_count === 1 ? "" : "s") : "None yet") + "</span></button>";
+    (yrBatches.length ? '<span class="trf-flag-sub">' + trfMoney(yrSent) + "</span>" : "") + "</button>";
   if (!TRF.past) return h + "</div>";
   h += '<div class="rpt-card trf-card"><table class="trf-tbl trf-hist"><thead><tr><th>Done</th><th>Batch</th><th>Covers</th><th>Orders</th><th>Amount</th><th></th></tr></thead><tbody>';
   if (!yrBatches.length) h += '<tr><td colspan="6" class="trf-none">No transfers in ' + yr + ".</td></tr>";
@@ -3357,6 +3235,10 @@ function vTransfers() {
   });
   return h + "</tbody></table></div></div>";
 }
+document.addEventListener("click", function (e) {
+  var d = e.target.closest && e.target.closest("[data-trfdep]");
+  if (d) { TRF.dep = TRF.dep || {}; TRF.dep[d.dataset.trfdep] = !TRF.dep[d.dataset.trfdep]; render(); }
+});
 function trfBatchDetail(ls) {
   var D = {}; ls.forEach(function (l) { var d = D[l.department || "(no department)"] = D[l.department || "(no department)"] || {}, t = d[l.truck_number || "(no truck)"] = d[l.truck_number || "(no truck)"] || { n: 0, mi: 0, amt: 0 }; if (!l.adjustment) { t.n++; t.mi += +l.miles || 0; } else t.adj = (t.adj || 0) + 1; t.amt += +l.amount || 0; });
   return '<table class="trf-mini"><tbody>' + Object.keys(D).sort().map(function (d) {
@@ -3409,7 +3291,6 @@ document.addEventListener("click", function (e) {
 });
 document.addEventListener("change", function (e) {
   if (e.target.matches && e.target.matches("[data-trfdate]") && e.target.dataset.lastIso) { TRF.through = e.target.dataset.lastIso; render(); }
-  else if (e.target.matches && e.target.matches("[data-trffrom]")) { TRF.from = e.target.dataset.lastIso || ""; render(); }
 });
 document.addEventListener("change", function (e) {
   var el = e.target;

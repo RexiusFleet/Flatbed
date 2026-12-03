@@ -234,8 +234,8 @@ document.addEventListener("click", function (e) {
     "[data-addsheet],[data-sheet-addrow],[data-sheet-addcol],[data-sheet-rename]," +
     "[data-managecols],[data-colup],[data-coldown],[data-adddb]," +
     "#theme,#sync-all,#jump-btn,#today-jump,#logo-home,#add-truck,#add-driver," +
-    "#add-pickdrop,#add-department,#new-order,#xfer-add,#xfer-bulk,#xfer-save-bulk,#dw-close,#group-btn,#scrim,#nav-scrim,#int-add,#int-bulk,#int-save-bulk,#push-driver-tabs," +
-    "#modal-cancel,#modal-save,#modal-save-loc,#modal-save-dept,#modal-save-truck,#modal-save-driver,#col-save,#col-delete,#condfmt-save,#field-save,#field-options-save,#db-save,#confirm-del,#confirm-archive-delete,#confirm-customer-archive,#ss-toggle,#ifr-toggle,[data-sbpin]," +
+    "#add-pickdrop,#add-department,#new-order,#xfer-add,#xfer-bulk,#xfer-save-bulk,#dw-close,#scrim,#nav-scrim,#int-add,#int-bulk,#int-save-bulk,#push-driver-tabs," +
+    "#modal-cancel,#modal-save,#modal-save-loc,#modal-save-dept,#modal-save-truck,#modal-save-driver,#col-save,#col-delete,#condfmt-save,#field-save,#field-options-save,#db-save,#confirm-del,#confirm-archive-delete,#confirm-customer-archive,#ifr-toggle," +
     "#profile-btn,[data-profile],[data-setpref],[data-showsched],[data-screc],[data-screset],[data-scresetall]," +
     "[data-cw-step],[data-schedsize-step],[data-schedsize-reset],[data-accent-pick],[data-accent-save],[data-accent-forget],[data-custom-accent-toggle],[data-numbering-save]," +
     "#navtoggle,[data-navto],[data-navsec],[data-navcycle],[data-bill-done],[data-bill-dl],[data-reopen-bill]," +
@@ -842,21 +842,6 @@ document.addEventListener("click", function (e) {
     toast("Shortcuts reset to defaults"); return;
   }
   if (t.id === "sync-all") { runSyncAll(t); return; }
-  if (t.dataset.sbpin) {
-    var pk = t.dataset.sbpin, pins = sbPins().slice(), pi = pins.indexOf(pk);
-    if (pi >= 0) pins.splice(pi, 1);
-    else { if (pins.length >= SB_MAX) { toast("The Scheduler bar holds " + SB_MAX + ". Unpin one first.", true); return; } pins.push(pk); }
-    sbSetPins(pins);
-    render();
-    return;
-  }
-  if (t.id === "ss-toggle") {
-    var sw = document.getElementById("sched-statwrap"), open = sw.classList.toggle("closed") === false;
-    SCHED_RATES_OPEN = open;
-    try { localStorage.setItem("schedRatesOpen", open ? "1" : "0"); } catch (x) {}
-    t.setAttribute("aria-expanded", open); t.title = open ? "Hide pinned numbers" : "Show pinned numbers"; t.textContent = open ? ">" : "<";
-    return;
-  }
   if (t.id === "ifr-toggle") {
     var ib = document.getElementById("ifr-bar"), iopen = ib.classList.toggle("closed") === false;
     IFR_OPEN = iopen;
@@ -906,7 +891,6 @@ document.addEventListener("click", function (e) {
     }).catch(function (err) { toast(err.message, true); });
     return;
   }
-  if (t.id === "group-btn") { groupMerge(); return; }
   if (t.id === "add-truck") { addTruckModal(); return; }
   if (t.id === "add-driver") { addDriverModal(); return; }
   if (t.id === "modal-save-driver") {
@@ -1022,21 +1006,13 @@ document.addEventListener("change", function (e) {
     }
   }
   if (e.target.dataset && e.target.dataset.group) {
-    // GROUP is shared between Database's row-merge checkboxes (#group-btn)
-    // and Billing's queue checkboxes (#bill-dl-sel) — only one of those
-    // buttons exists on screen at a time, so each lookup is guarded (D260,
-    // found live: checking a Billing row threw "Cannot set properties of
-    // null" on the unguarded #group-btn lookup, which also meant "Download
-    // Selected (N)" never updated its own count since the throw happened
-    // before anything else in this handler could run).
+    // The ticked rows on Billing: each count button is looked up on its own, so a missing one never stops the others.
     var id = e.target.dataset.group, i = GROUP.indexOf(id);
     if (e.target.checked && i < 0) GROUP.push(id); else if (!e.target.checked && i >= 0) GROUP.splice(i, 1);
-    var groupBtn = $("#group-btn"); if (groupBtn) groupBtn.textContent = "Group Merge (" + GROUP.length + ")";
     var dlSelBtn = $("#bill-dl-sel"); if (dlSelBtn) dlSelBtn.textContent = "Download Selected (" + GROUP.length + ")";
     var doneSelBtn = $("#bill-done-sel"); if (doneSelBtn) doneSelBtn.textContent = "Mark Billed (" + GROUP.length + ")";
     var combSelBtn = $("#bill-combine-sel"); if (combSelBtn) combSelBtn.textContent = "Combine Into One PDF (" + GROUP.length + ")";
   }
-  if (e.target.id === "dv-pick") { DRIVER_VIEW = e.target.value; render(); }
   if (e.target.id === "year-pick") {
     if (e.target.value === "__add__") { addNextYear(); return; }
     YEAR = +e.target.value; schedNode = null; render(); return;

@@ -358,13 +358,6 @@ function locCombo(oid, field, currentId, suggest) {
     '" data-locid="' + (currentId || "") + '"' + (!currentId && val ? ' data-suggested="1"' : "") +
     ' value="' + esc(val) + '" placeholder="Search Picks and Drops" autocomplete="off"></div>';
 }
-/* Shared by every .loc-suggest panel (locations, parties, D149) — the first
-   (best) match starts highlighted so Up/Down/Enter/Tab all have something
-   to act on immediately, not just after an explicit ArrowDown. */
-function markFirstLocOpt(panel) {
-  var first = panel.querySelector(".loc-opt");
-  if (first) first.classList.add("on");
-}
 /* ONE shared panel parked directly on <body>, not a child of whichever
    .loccombo is open (D228 follow-up) — a tracker grid's loccombo lives
    inside #main, and #main's own CSS `zoom` (the spreadsheet zoom control)

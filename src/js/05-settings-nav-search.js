@@ -716,7 +716,6 @@ function render() {
     if (!schedNode) { schedNode = buildScheduler(); if (SCHED_KEEP) schedNeedsScroll = false; }
     SCHED_KEEP = false;
     main.appendChild(schedNode);
-    requestAnimationFrame(function () { requestAnimationFrame(function () { SCHED_STAT.day = schedTopDay(); schedStatsPaint(); }); });
     /* On a fresh build, land the viewport on today once it's in the DOM (D53).
        Reusing the cached node instead just restores wherever it was (D141). */
     if (schedNeedsScroll) {
