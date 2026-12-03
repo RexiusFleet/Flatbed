@@ -747,9 +747,9 @@
                     // Drivers: tapping a load opens its full card in a pop-up (loadpop.js), any driver's load.
                     if (!isBagPlant() && window.Dept12LoadPop) go = ' role="button" tabindex="0" data-popkey="' + esc(key) + '"';
                     // Bag plant: the dashboard's chip (title, City → City, order numbers,
-                    // flags), big for bag orders and quieter for everything else.
+                    // flags), big for bag orders and Internal Freight (the bag people load it), quieter for everything else.
                     if (ord && (isBagPlant() || (ord.kind !== "internal" && !ord.is_transfer))) {
-                        var kindCls = !isBagPlant() ? "" : S.loadKind[key] === "bag" ? "bp-bag" : ord.kind !== "internal" && !ord.is_transfer ? "bp-ext" : "bp-other";
+                        var kindCls = !isBagPlant() ? "" : S.loadKind[key] === "bag" || S.loadKind[key] === "xfer" ? "bp-bag" : ord.kind !== "internal" && !ord.is_transfer ? "bp-ext" : "bp-other";
                         h += '<td><div class="cell">' + dashChipHtml(ord, r, go, kindCls, isBagPlant() ? "" : t.driver_color) + "</div></td>"; return;
                     }
                     if (isBagPlant()) { h += bagPlantCell(lines, r, S.loadKind[key]); return; }
