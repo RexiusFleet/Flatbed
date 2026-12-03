@@ -756,6 +756,8 @@ var ROUTES = {
         if (!x.order_id || !x.storage_path || !ef || ef.driver_visible !== true || !/\.pdf$/i.test(nm)) return;
         (payload.docs[x.order_id] = payload.docs[x.order_id] || []).push({ id: x.id, name: x.original_filename || "Paperwork", path: x.storage_path, type: x.doc_type || "" });
       });
+      // The Drivers See From date and Days this was published with, so every dispatcher's dashboard can show the same window.
+      payload.dash_window = { start_date: d.start_date || null, days: d.days == null ? null : d.days };
       return rpc("api_publish_schedule", { d: { payload: payload, raw: raw } }).then(function (res) {
         publishPing(res && res.published_at);
         return { pushed: payload.drivers.map(function (x) { return x.truck; }), week_start: payload.week_start,
@@ -767,10 +769,11 @@ var ROUTES = {
   "driver/activity": function (d) {
     return Promise.all([
       rpc("api_driver_activity", { d: d || {} }),
-      rest("GET", "published_schedules?select=published_at&order=published_at.desc&limit=1")
+      rest("GET", "published_schedules?select=published_at,win:payload->dash_window&order=published_at.desc&limit=1")
         .catch(function () { return []; })
     ]).then(function (r) {
-      var out = r[0] || {}; out.last_publish = r[1] && r[1][0] ? r[1][0].published_at : null; return out;
+      var out = r[0] || {}, last = r[1] && r[1][0];
+      out.last_publish = last ? last.published_at : null; out.last_window = last ? last.win || null : null; return out;
     });
   },
   "driver/scan-bill": function (d) { return rpc("api_scan_bill_set", { d: d || {} }); },

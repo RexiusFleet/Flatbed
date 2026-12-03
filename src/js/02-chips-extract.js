@@ -211,6 +211,7 @@ function loadDriverActivity() {
       r[v.kind] = v.viewed_at;
     });
     LAST_PUBLISH_MS = res.last_publish ? Date.parse(res.last_publish) || 0 : 0;
+    adoptPublishedWindow(res.last_publish, res.last_window);
     DRIVER_SCAN_IDS = {};
     scans.forEach(function (x) { DRIVER_SCAN_IDS[x.id] = true; });
     ACT_ITEMS = actItemsFrom(res);
@@ -247,6 +248,22 @@ function loadDriverActivity() {
     }
     if (!first) { try { render(); } catch (e) { /* mid-load */ } }
   }).catch(function () { /* offline or not signed in yet: try again next minute */ });
+}
+/* Two dispatchers, one window. Drivers See From and Days are kept on each computer, so a publish from the other dispatcher left
+   this dashboard's Current Week and Driver Tabs on a different window than the drivers got. When a newer publish shows up (from
+   anyone), this dashboard takes the window it was published with. Changing the boxes yourself still works until the next publish. */
+function adoptPublishedWindow(at, w) {
+  if (!at || !w || !/^\d{4}-\d{2}-\d{2}$/.test(String(w.start_date || ""))) return;
+  var seen = null; try { seen = localStorage.getItem("cwAdoptedAt"); } catch (e) { /* private mode */ }
+  if (seen === at) return;
+  var days = Math.max(1, Math.min(14, parseInt(w.days, 10) || 3));
+  var same = CW_START === w.start_date && CW_DAYS === days;
+  if (!same && typeof liveBusy === "function" && liveBusy()) return;   // in the middle of something: the next check (15s) takes it
+  try { localStorage.setItem("cwAdoptedAt", at); } catch (e) { /* private mode */ }
+  if (same) return;
+  CW_START = w.start_date; CW_DAYS = days;
+  try { localStorage.setItem("cwStart", CW_START); localStorage.setItem("cwDaysRolling", String(CW_DAYS)); } catch (e) { /* private mode */ }
+  if (DB && DB.orders) { try { render(); } catch (e) { /* mid-load */ } }
 }
 // Every 15 seconds while the dashboard is in front, and right away when you come back to it.
 var ACT_BUSY = false;

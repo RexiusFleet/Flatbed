@@ -868,6 +868,7 @@ document.addEventListener("click", function (e) {
         // chips over to the truck's driver-color tint (pushColorFor); reload so
         // the Scheduler/Current Week/Driver Tabs show it right away.
         return reload().then(function () {
+          if (r.published_at) { try { localStorage.setItem("cwAdoptedAt", r.published_at); } catch (e) { /* private mode */ } }
           DRIVER_SIG = "x"; loadDriverActivity(); PUB.at = 0; PUB.n = 0; PUB.dirty = {};
           toast("Schedule published · " + r.pushed.length + " driver tab(s)");
         });
