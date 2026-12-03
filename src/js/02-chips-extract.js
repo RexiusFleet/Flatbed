@@ -527,6 +527,7 @@ function buildChip(o) {
     nums = (o.broker_load_no || "no load #") + " / " + (o.rexius_order_no || "no order #");
     line = route + " · " + nums;
     if (o.tarp) flags.push("TARP");
+    if (o.curtain_van) flags.push("CURTAIN VAN");
     if (o.backhaul) flags.push("BACKHAUL");   // dispatcher-only: never published to drivers or the bag plant
     pnote = o.notes || "";   // the private note: boxed on the chip so it can't be missed
   } else {

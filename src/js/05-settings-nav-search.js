@@ -881,8 +881,14 @@ function searchResults(qraw) {
       if (td) { selectCell(td); td.scrollIntoView({ block: "center", inline: "nearest" }); }
     }, 60);
   }
+  // A number matches with or without its dashes: 1212260012 finds 12-1226-0012, and 12-1226-0012 finds 1212260012.
+  // (Only for queries with a digit; spaces, dots and slashes are ignored the same way.)
+  var SEP = /[\s\-.\/#]+/g, qd = /\d/.test(q) ? q.replace(SEP, "") : "";
+  if (qd.length < 3) qd = "";
   function has() { for (var i = 0; i < arguments.length; i++) {
-    var v = arguments[i]; if (v != null && String(v).toLowerCase().indexOf(q) >= 0) return true; } return false; }
+    var v = arguments[i]; if (v == null) continue;
+    var s = String(v).toLowerCase();
+    if (s.indexOf(q) >= 0 || (qd && s.replace(SEP, "").indexOf(qd) >= 0)) return true; } return false; }
   DB.orders.forEach(function (o) {
     var cust = o.customer_party_id && party(o.customer_party_id), brok = o.broker_party_id && party(o.broker_party_id);
     if (has(o.rexius_order_no, o.broker_load_no, o.transfer_no, o.po_number, o.delivery_number, o.notes,

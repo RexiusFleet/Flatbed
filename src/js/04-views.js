@@ -522,7 +522,7 @@ function syncHeaderSeen() {
 var PUB = { n: null, at: 0, base: -1, busy: false, dirty: {} };
 var PUB_ORDER_FIELDS = ["pickup_location_id", "delivery_location_id", "pallet_count", "driver_note", "po_number", "delivery_number", "route_mode",
   "pick_appt_text", "drop_appt_text", "pick_appt_date", "pick_appt_from", "pick_appt_to", "drop_appt_date", "drop_appt_from", "drop_appt_to",
-  "customer_party_id", "broker_party_id", "rexius_order_no", "broker_load_no", "tarp"];
+  "customer_party_id", "broker_party_id", "rexius_order_no", "broker_load_no", "tarp", "curtain_van"];
 // An order edit counts when it touches something drivers see. A transfer's "Load info" (notes) is published; other orders' private notes are not.
 function pubOrderEdit(c) {
   var f = c.changed_fields || [];
@@ -1186,6 +1186,7 @@ function tsortValue(o, key) {
     case "rate": return o.external_rate == null || o.external_rate === "" ? null : Number(o.external_rate);
     case "notes": return o.notes || "";
     case "tarp": return o.tarp ? 1 : 0;
+    case "curtain": return o.curtain_van ? 1 : 0;
     case "backhaul": return o.backhaul ? 1 : 0;
     case "pickup": return loc(o.pickup_location_id);
     case "drop": return loc(o.delivery_location_id);
@@ -1302,6 +1303,8 @@ function extOrderRowHtml(o, i, pm) {
     '<td><div class="cell" style="text-align:center"><input type="checkbox" data-oedit="' + o.id +
       '" data-field="tarp"' + (o.tarp ? " checked" : "") + '></div></td>' +
     '<td><div class="cell" style="text-align:center"><input type="checkbox" data-oedit="' + o.id +
+      '" data-field="curtain_van"' + (o.curtain_van ? " checked" : "") + '></div></td>' +
+    '<td><div class="cell" style="text-align:center"><input type="checkbox" data-oedit="' + o.id +
       '" data-field="backhaul"' + (o.backhaul ? " checked" : "") + '></div></td>' +
     '<td><div class="cell">' + (customRoute ? '<button class="route-cell" data-route-edit="' + o.id + '">' +
       esc(routeStopLabel(firstPick)) + '<small>' + esc(routeCompactLabel(o)) + '</small></button>' :
@@ -1313,7 +1316,7 @@ function extOrderRowHtml(o, i, pm) {
     dateOeditCell(o.id, "delivery_date", o.delivery_date && String(o.delivery_date).slice(0, 10)) +
     '<td><div class="cell n">' + nd + "</div></td></tr>";
 }
-var EXT_TRACKER_COLS = 17;  // keep in sync with vOrders' <thead> — colspan for the Billed toggle row
+var EXT_TRACKER_COLS = 18;  // keep in sync with vOrders' <thead> — colspan for the Billed toggle row
 function vOrders(kind) {
   var pm = placement();
   var rows = orders().filter(function (o) {
@@ -1331,14 +1334,14 @@ function vOrders(kind) {
     primary: '<button class="btn pri sm orders-primary-btn" id="new-order">New Order</button>'
   });
   h += '<div class="drop" id="rc-drop" style="margin:8px 14px 10px"><b>Drop a rate con here</b> or click for a new external order</div>';
-  h += '<div class="grid-wrap tracker-scroll"><table class="data order-tracker external-tracker" style="width:2132px"><thead><tr>' +
+  h += '<div class="grid-wrap tracker-scroll"><table class="data order-tracker external-tracker" style="width:2228px"><thead><tr>' +
     trackerSelTh("ext") +
     trackerOpenTh() +
     '<th class="order-actions-col" style="width:220px">Status / Stage</th>' +
     tsortTh("ext", "order", "Order #", 120) + tsortTh("ext", "load", "Load #", 96) +
     tsortTh("ext", "broker", "Broker / Customer", 190) + tsortTh("ext", "po", "PO / PU #", 100) +
     tsortTh("ext", "delnum", "Delivery #", 100) + tsortTh("ext", "rate", "Rate", 100) + tsortTh("ext", "notes", "Private notes", 200) +
-    tsortTh("ext", "tarp", "Tarp", 56) + tsortTh("ext", "backhaul", "Backhaul", 84) +
+    tsortTh("ext", "tarp", "Tarp", 56) + tsortTh("ext", "curtain", "Curtain Van", 96) + tsortTh("ext", "backhaul", "Backhaul", 84) +
     tsortTh("ext", "pickup", "Pickup", 180) + tsortTh("ext", "drop", "Drop", 180) +
     tsortTh("ext", "ordered", "Ordered", 112) + tsortTh("ext", "delivered", "Delivered", 112) +
     tsortTh("ext", "docs", "Docs", 64) +

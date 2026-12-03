@@ -365,7 +365,7 @@ var REPORT_LABELS = {
     broker: "Broker", broker_rexius_no: "Broker Rexius #", broker_phone: "Broker Phone",
     broker_ap_email: "Broker AP Email", broker_manager: "Broker Manager",
     pallet_count: "PAL", stage: "Stage", load_info: "Load Info",
-    driver_note: "Driver Tab Note", tarp: "Tarp",
+    driver_note: "Driver Tab Note", tarp: "Tarp", curtain_van: "Curtain Van",
     order_date: "Ordered", release_date: "Released",
     requested_delivery_date: "Requested Delivery", delivery_date: "Delivered",
     billed_date: "Billed",

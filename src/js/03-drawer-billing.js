@@ -636,6 +636,10 @@ function openOrder(oid) {
     "<label style=\"display:flex;align-items:center;gap:6px;font-size:var(--fs-body-sm);color:var(--ink-2)\">" +
     '<input type="checkbox" data-oedit="' + oid + '" data-field="tarp"' + (o.tarp ? " checked" : "") +
     "> Tarp load</label>" +
+    // A load that rides in a curtain van, so it's told apart from one that must be tarped (it won't fit in a curtain van).
+    "<label style=\"display:flex;align-items:center;gap:6px;font-size:var(--fs-body-sm);color:var(--ink-2)\">" +
+    '<input type="checkbox" data-oedit="' + oid + '" data-field="curtain_van"' + (o.curtain_van ? " checked" : "") +
+    "> Curtain van</label>" +
     "<label title=\"Only you see this. It never goes to drivers or the bag plant.\" style=\"display:flex;align-items:center;gap:6px;font-size:var(--fs-body-sm);color:var(--ink-2)\">" +
     '<input type="checkbox" data-oedit="' + oid + '" data-field="backhaul"' + (o.backhaul ? " checked" : "") +
     "> Backhaul</label></div></div>";
