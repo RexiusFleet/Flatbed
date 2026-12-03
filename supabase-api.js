@@ -581,7 +581,12 @@ var EXTRA_COLS = [
   { has: function (o) { return "miles_confirmed_at" in o; },
     q: "orders?select=id,miles_confirmed_at&miles_confirmed_at=not.is.null",
     apply: function (orders, rows) { var byId = {}; rows.forEach(function (r) { byId[r.id] = r.miles_confirmed_at; });
-      orders.forEach(function (o) { o.miles_confirmed_at = byId[o.id] || null; }); } }
+      orders.forEach(function (o) { o.miles_confirmed_at = byId[o.id] || null; }); } },
+  // Curtain Van (orders.curtain_van, 2026-12-03_04): only the ticked orders come back
+  { has: function (o) { return "curtain_van" in o; },
+    q: "orders?select=id&curtain_van=is.true",
+    apply: function (orders, rows) { var on = {}; rows.forEach(function (r) { on[r.id] = true; });
+      orders.forEach(function (o) { o.curtain_van = !!on[o.id]; }); } }
 ];
 /* Tell every driver / bag plant page that's open that a new schedule is out (Supabase Realtime, channel "schedule-published").
    They then check the publish time and reload the schedule within a second or two; the ping itself changes nothing, so a
