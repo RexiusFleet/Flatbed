@@ -354,19 +354,6 @@ function internalFreightRateHtml() {
     '<input type="number" step="0.01" min="0" id="ifr-min" class="rate-inp" placeholder="0.00" value="' +
       (cfg.minimum_charge ? esc(String(cfg.minimum_charge)) : "") + '" title="Minimum internal freight charge — 0 means no minimum, always miles × rate"></span></span>';
 }
-/* The IFR rate arrow + Sync mileage/Sync delivery dates buttons used to live
-   embedded in the retired .subs tab bar (D200 removed it — Nate: "the order
-   section... those tabs actually have buttons and functionality so we need
-   to move that somewhere that fits the ui"). Sync actions apply across all
-   three order kinds (D154), so each order tracker's own toolbar carries them
-   as a `secondary` block, ahead of that tracker's own bulk-action buttons.
-   D205 moved Internal Rate into the global formatting toolbar's far-right
-   edge on Orders pages, leaving this page toolbar focused on sync/actions.
-   #sync-all is click-delegated by id (07-events.js): it runs both syncs and shows the results window. */
-function ordersToolbarExtras() {
-  return '<button class="btn sm" id="sync-all" title="Pull delivery dates from the schedule, then add miles and cost to the delivered orders">' +
-    icon("sync") + 'Sync Delivery Dates</button>';
-}
 /* ── Motive truck-days and the mileage review ─────────────────────────────
    Motive says how far each truck ran each day (odometers, first on, last off, hours). That is the true total.
    Bag orders and internal freight carry miles typed (or confirmed) on the order; whatever the truck ran beyond
@@ -639,9 +626,10 @@ function mrvSave() {
 }
 
 /* ── Sync Delivery Dates: dates, then Motive's missing days, then the review ── */
+var SYNC_RUNNING = false;
 function runSyncAll(btn) {
-  if (btn.disabled) return;
-  btn.disabled = true; busyStart("Syncing delivery dates…");
+  if (btn.disabled || SYNC_RUNNING) return;
+  SYNC_RUNNING = true; btn.disabled = true; busyStart("Syncing delivery dates…");
   var notes = [];
   api("sync-delivery-dates", {}).catch(function (err) { notes.push("Delivery dates: " + esc(err.message)); })
     .then(reload)
@@ -651,8 +639,8 @@ function runSyncAll(btn) {
       var days = motDaysBetween(motAddDays(TODAY, -31), motYesterday()), dayMap = days;
       return motEnsure(dayMap).catch(function (err) { notes.push("ELD: " + esc(err.message) + ". You can still type the miles by hand."); });
     })
-    .then(function () { btn.disabled = false; busyEnd(); mrvOpen(notes.join(" · ")); })
-    .catch(function (err) { btn.disabled = false; busyEnd(); toast(err.message, true); });
+    .then(function () { SYNC_RUNNING = false; btn.disabled = false; busyEnd(); mrvOpen(notes.join(" · ")); })
+    .catch(function (err) { SYNC_RUNNING = false; btn.disabled = false; busyEnd(); toast(err.message, true); });
 }
 function syncOrderLabel(o) {
   if (o.is_transfer) return [o.transfer_no || o.notes || "Internal freight", (o.transfer_no && o.notes ? o.notes + (o.transfer_department_name ? " · " : "") : "") + (o.transfer_department_name || "")];

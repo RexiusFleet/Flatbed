@@ -251,7 +251,7 @@ function clearCellKey(key) {
    a load with no opening is safely returned to Staging. */
 function dayBaseRows(ds) {
   var dow = new Date(ds + "T00:00:00Z").getUTCDay(), weekend = dow === 0 || dow === 6;
-  return weekend && !WEEKEND_ON[ds] && !(DAYSLOT[ds] || 0) ? 1 : 3;
+  return weekend && !weekendOpen(ds) ? 1 : 3;
 }
 function showDayRows(ds, count) {
   var base = dayBaseRows(ds);
@@ -328,12 +328,13 @@ function openDayMenu(x, y, rowhd) {
   var m = document.createElement("div"); m.id = "ctxmenu"; m.className = "ctxmenu";
   var shown = rowhd.rowSpan || 1;
   var dow = new Date(ds + "T00:00:00Z").getUTCDay(), weekend = dow === 0 || dow === 6;
-  var weekendOpen = weekend && (WEEKEND_ON[ds] || (DAYSLOT[ds] || 0) > 0);
-  var base = weekend && !weekendOpen ? 1 : 3;
+  var wkOpen = weekend && weekendOpen(ds), wkLocked = wkOpen && !!DAYREAL[ds];
+  var base = weekend && !wkOpen ? 1 : 3;
   var past = ds < TODAY, removable = shown > base;
   var hasNote = !!dayNote(ds);
-  m.innerHTML = (weekend ? '<button data-weekend-toggle="' + ds + '"' + (past ? " disabled" : "") + '>' +
-      (WEEKEND_ON[ds] ? "Collapse weekend" : "Activate weekend") + '</button>' : "") +
+  // Collapse works on any open weekend except one with a load or a typed note on it (that would hide them).
+  m.innerHTML = (weekend ? '<button data-weekend-toggle="' + ds + '"' + (past || wkLocked ? " disabled" : "") + (wkLocked ? ' title="It has loads or notes on it"' : "") + '>' +
+      (wkOpen ? "Collapse weekend" : "Activate weekend") + '</button>' : "") +
     '<button data-day-add="' + ds + '"' + (past ? " disabled" : "") + '>Add row to this day</button>' +
     '<button data-day-remove="' + ds + '"' + (removable && !past ? "" : " disabled") + '>Remove row</button>' +
     '<button data-day-note="' + ds + '">' + (hasNote ? "Edit day note…" : "Add day note…") + '</button>';
@@ -348,7 +349,7 @@ function openDayMenu(x, y, rowhd) {
     e.preventDefault(); e.stopPropagation(); closeCtxMenu();
     if (toggle) {
       var tds = toggle.dataset.weekendToggle;
-      if (WEEKEND_ON[tds]) delete WEEKEND_ON[tds]; else WEEKEND_ON[tds] = true;
+      if (weekendOpen(tds)) delete WEEKEND_ON[tds]; else WEEKEND_ON[tds] = true;
       localStorage.setItem("weekendActive", JSON.stringify(WEEKEND_ON));
       schedNode = null; render(); requestAnimationFrame(function () {
         var el = document.getElementById("row-" + tds); if (el) el.scrollIntoView({ block: "center" });

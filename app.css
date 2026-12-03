@@ -1842,8 +1842,22 @@ table.grid thead th .trk{font-size:var(--fs-body-sm);margin-top:1px;display:bloc
 .fmt-pub .lbl{line-height:1}
 .fmt-pub .btn{margin-left:8px}
 /* Publish Schedule sits at the far right and stays in view when the toolbar scrolls. */
-.fmt-pubgo{display:flex;align-items:center;flex:0 0 auto;position:sticky;right:-10px;background:var(--panel);padding-right:10px;margin-right:-10px;z-index:2}
+.fmt-pubgo{display:flex;align-items:center;gap:8px;flex:0 0 auto;position:sticky;right:-10px;background:var(--panel);padding-right:10px;margin-right:-10px;z-index:2}
 .fmt-pub .btn,.fmt-pubgo .btn{margin-left:0}
+/* Internal Rate: room for every digit (no spinner arrows eating the box), and the open box is never cut off. */
+.fmt-ifr .rate-inp{width:68px;-moz-appearance:textfield;appearance:textfield;font-variant-numeric:tabular-nums}
+.fmt-ifr .rate-inp::-webkit-outer-spin-button,.fmt-ifr .rate-inp::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.fmt-ifr .ifr-body{max-width:420px}
+/* Tablets and phones: the group isn't pinned over the other tools (it would cover most of the bar); it leads the bar instead, so it is
+   what you see first, and the rest scrolls sideways after it. Phones also shorten the two labels. */
+/* On a phone the pair is not pinned: it is the last thing on the bar (scroll to it), so it never covers the tools */
+@media(max-width:760px){.fmt-pubgo{position:static;margin-right:0}.toolbar .lbl-long{display:none}}
+/* Page bars on a phone: the title takes only its own width, the date box fits MM/DD/YYYY, and Sync Delivery Dates is just its icon */
+@media(max-width:760px){
+  .toolbar h2,.orders-toolbar h2,.cw-toolbar h2,.toolbar.home-base-bar h2{min-width:0}
+  .sched-bar #jump{width:100px}
+}
+@media(max-width:480px){#sync-all .sync-lbl{display:none}}
 .fmt-pub{margin-right:4px}
 .fmt-pub #cw-start{background:var(--paper);color:var(--ink);border:1px solid var(--rule-2);border-radius:var(--r-sm);padding:3px 7px;font-size:var(--fs-body-sm);box-sizing:border-box;height:var(--ctl-h)}
 .fmt-pub #cw-start:focus{outline:none;border-color:var(--focus)}

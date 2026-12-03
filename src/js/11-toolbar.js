@@ -70,6 +70,8 @@ function targetEls() {
   var out = [];
   els.forEach(function (td) {
     var t = null;
+    // A selection of several cells skips a closed weekend's cells (a big color drag must not color or open a weekend); one clicked cell still works.
+    if (els.length > 1 && td.closest && td.closest("tr.weekend-collapsed")) return;
     if (td.dataset && td.dataset.sheet) t = { kind: "sheet", sid: td.dataset.sheet, r: +td.dataset.r, c: +td.dataset.c };
     // Cells of a database tab you made ("records") have no saved formatting yet, so the format tools skip them.
     else if (td.dataset && td.dataset.field && td.dataset.table && td.dataset.table !== "sheet" && td.dataset.table !== "records" && td.dataset.id)
@@ -441,8 +443,8 @@ function renderFmtBar() {
         '<button class="fb-fs-b" data-cw-step="1" title="Show one more day"' + (CW_DAYS >= 14 ? " disabled" : "") + '>+</button>' +
       '</span></span></div>' +
     '<span style="flex:1"></span>' +
-    '<div class="fmt-ifr">' + internalFreightRateHtml() + "</div>" +
-    '<div class="fmt-pubgo"><span class="fb-sep"></span>' +
+    // Internal Rate and Publish Schedule stay together at the right, so the pinned Publish button never sits on top of the rate boxes.
+    '<div class="fmt-pubgo"><div class="fmt-ifr">' + internalFreightRateHtml() + '</div><span class="fb-sep"></span>' +
       '<button class="btn sm pri" id="push-driver-tabs" type="button" title="Save what drivers and the bag plant see">' + icon("sync") + "Publish Schedule</button></div>";
 }
 /* Font picker (D78) — a custom popover, not a native <select>, because browsers

@@ -215,14 +215,13 @@ function schedMonthHtml(mStart) {
   var d = new Date(Date.UTC(y, mo, 1));
   while (d.getUTCMonth() === mo) {
     var ds = iso(d), dow = d.getUTCDay(), isWeekend = dow === 0 || dow === 6;
-    /* Saturday/Sunday are compact gray rows until explicitly activated or a
-       load/note exists. Activated/occupied weekends become normal 3-slot days. */
-    var weekendOpen = isWeekend && (WEEKEND_ON[ds] || (DAYSLOT[ds] || 0) > 0);
-    var base = isWeekend && !weekendOpen ? 1 : 3;
-    var slots = Math.max(base, DAYSLOT[ds] || 0, DAYADD[ds] || 0);
+    /* Saturday/Sunday are compact gray rows until activated or a load / typed note is on them (weekendOpen). A closed
+       weekend is one row, whatever colors are on its cells. */
+    var wkOpen = isWeekend && weekendOpen(ds), collapsed = isWeekend && !wkOpen;
+    var slots = collapsed ? Math.max(1, DAYADD[ds] || 0) : Math.max(3, DAYSLOT[ds] || 0, DAYADD[ds] || 0);
     for (var s = 1; s <= slots; s++) {
       h += '<tr class="' + (ds === TODAY ? "today " : "") + (ds < TODAY ? "past " : "") +
-        (isWeekend && !weekendOpen ? "weekend-collapsed" : "slotrow") + (s === 1 ? " dstart" : "") + '">';
+        (collapsed ? "weekend-collapsed" : "slotrow") + (s === 1 ? " dstart" : "") + '">';
       if (s === 1) { var dn = dayNote(ds); h += '<td class="rowhd' + (dn ? " has-daynote" : "") +
         '" rowspan="' + slots + '" id="row-' + ds + '"' + (dn ? ' title="' + esc(dn.text) + '"' : "") +
         '><span class="dwk">' + DOW[dow] + '</span><br><span class="dnum">' + ds.slice(8) +
@@ -691,12 +690,19 @@ document.addEventListener("click", function (e) {
   if (r) actOpenRow(r);
 });
 var IFR_OPEN = (function () { try { return localStorage.getItem("ifrOpen") !== "0"; } catch (e) { return true; } })();   // the Internal Rate box on the main toolbar
+/* Sync Delivery Dates: a daily job, so it sits on the page bar of the six places it matters
+   (Scheduler, Current Week, Driver Tabs and the three order pages). */
+function syncDatesBtnHtml() {
+  return '<button class="btn sm" id="sync-all" type="button" aria-label="Sync Delivery Dates" title="Pull delivery dates from the schedule (yesterday and older), then add miles and cost to the delivered orders">' +
+    icon("sync") + '<span class="sync-lbl">Sync <span class="lbl-long">Delivery </span>Dates</span></button>';
+}
 function vScheduler() {
   return toolbarHtml("Scheduler", {
     className: "home-base-bar sched-bar",
     context: '<input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate id="jump" data-last-iso="' + TODAY +
       '" value="' + esc(isoToMdy(TODAY)) + '">' +
-      '<button class="btn" id="jump-btn">Go</button><button class="btn" id="today-jump">Today</button>'
+      '<button class="btn" id="jump-btn">Go</button><button class="btn" id="today-jump">Today</button>',
+    secondary: syncDatesBtnHtml()
   });
 }
 /* Current Week — an editable window onto the Scheduler (D56, was read-only D28).
@@ -733,7 +739,8 @@ function vCurrentWeek() {
   setTimeout(tickerLoadBoxes, 0);
   var h = toolbarHtml("Current Week", {
     className: "cw-toolbar",
-    context: tickerBoxesHtml()
+    context: tickerBoxesHtml(),
+    secondary: syncDatesBtnHtml()
   });
   var dates = currentWeekDates();
   // A truck with no driver assigned is not shown here (assign a driver to put it back).
@@ -1028,7 +1035,8 @@ function vDriverView() {
   // means the two views' controls are the same control, not a synced copy.
   var h = toolbarHtml("Driver Tabs", {
     className: "cw-toolbar",
-    context: ""
+    context: "",
+    secondary: syncDatesBtnHtml()
   });
   h += '<div style="flex:1;min-height:0;overflow:auto;padding:10px 14px 14px">';
   // The same big tabs a driver sees on their page, one per truck.
@@ -1319,7 +1327,7 @@ function vOrders(kind) {
   }
   var h = toolbarHtml("External Orders", {
     className: "orders-toolbar", context: yearPicker(),
-    secondary: ordersToolbarExtras() + trackerBulkButtonsHtml("ext"),
+    secondary: syncDatesBtnHtml() + trackerBulkButtonsHtml("ext"),
     primary: '<button class="btn pri sm orders-primary-btn" id="new-order">New Order</button>'
   });
   h += '<div class="drop" id="rc-drop" style="margin:8px 14px 10px"><b>Drop a rate con here</b> or click for a new external order</div>';
@@ -1505,7 +1513,7 @@ function vInternal() {
 
   var h = toolbarHtml("Bag Orders", {
     className: "orders-toolbar", context: yearPicker(),
-    secondary: ordersToolbarExtras() + '<button class="btn sm" id="int-add" title="Add a bag order (the next free number is filled in)">Add One Order</button>' + trackerBulkButtonsHtml("int"),
+    secondary: syncDatesBtnHtml() + '<button class="btn sm" id="int-add" title="Add a bag order (the next free number is filled in)">Add One Order</button>' + trackerBulkButtonsHtml("int"),
     primary: '<button class="btn pri sm orders-primary-btn" id="int-bulk">Add Orders</button>'
   });
 
@@ -1581,7 +1589,7 @@ function vInternalFreight() {
   var depts = departmentsForPicker(null);
   var h = toolbarHtml("Internal Freight", {
     className: "orders-toolbar", context: yearPicker(),
-    secondary: ordersToolbarExtras() + '<button class="btn sm" id="xfer-add" title="Add one internal freight load">Add One Order</button>' + trackerBulkButtonsHtml("xfer"),
+    secondary: syncDatesBtnHtml() + '<button class="btn sm" id="xfer-add" title="Add one internal freight load">Add One Order</button>' + trackerBulkButtonsHtml("xfer"),
     primary: '<button class="btn pri sm orders-primary-btn" id="xfer-bulk">Add Orders</button>'
   });
   h += '<div class="grid-wrap tracker-scroll"><table class="data order-tracker" style="width:1916px"><thead><tr>' +

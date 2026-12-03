@@ -420,8 +420,12 @@ var DAYSLOT = {};
 /* Extra rows a day shows beyond its loads (D68) — "add a row to this day" for
    the rare 4th+ load on a truck. Right-click the date. */
 var DAYADD = {}; // date -> explicit displayed slot count above the required minimum
+/* DAYREAL: dates with a load or a typed (or OFF) cell on them. Only these open a weekend by themselves; a cell that is only colored
+   or formatted doesn't, so coloring a big selection never opens a weekend, and a weekend opened by mistake can be collapsed. */
+var DAYREAL = {};
+function weekendOpen(ds) { return !!(WEEKEND_ON[ds] || DAYREAL[ds]); }
 function cellContents() {
-  var m = {}; DAYSLOT = {};
+  var m = {}; DAYSLOT = {}; DAYREAL = {};
   function bump(ds, slot) { if (slot > (DAYSLOT[ds] || 0)) DAYSLOT[ds] = slot; }
   DB.loads.forEach(function (l) {
     if (!l.scheduled_date || !l.slot) return;
@@ -433,13 +437,14 @@ function cellContents() {
       m[k] = { oid: l.order_ids[0], cat: l.cat_color || "",
                catId: l.category_id || "", fmt: l.fmt || {}, truckId: l.truck_id, pushedAt: l.pushed_at,
                carrierId: l.carrier_party_id, carrierCost: l.carrier_cost };
-      bump(ds, l.slot);
+      bump(ds, l.slot); DAYREAL[ds] = true;
     }
   });
   DB.notes.forEach(function (n) {
     var ds = String(n.scheduled_date).slice(0, 10);
     m[cellKey(n.truck_id, ds, n.slot)] = { text: n.body, cat: n.cat_color || "", catId: n.category_id || "", fmt: n.fmt || {} };
     bump(ds, n.slot);
+    if (String(n.body || "").trim() || (n.fmt && n.fmt.off)) DAYREAL[ds] = true;
   });
   return m;
 }

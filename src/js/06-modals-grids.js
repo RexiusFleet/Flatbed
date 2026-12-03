@@ -1428,7 +1428,7 @@ function afFormHtml(p) {
   }
   var brokers = brokerList().map(function (b) { return '<option value="' + esc(b.name) + '">'; }).join("");
   return '<datalist id="afr-brokers">' + brokers + "</datalist>" +
-    '<div class="fields">' + row("Broker", "broker", p.broker || "", { list: "afr-brokers", hint: "broker" }) + row("Order #", "solomon", p.solomon || "", { ph: "Optional" }) +
+    '<div class="fields">' + row("Broker", "broker", p.broker || "", { list: "afr-brokers", hint: "broker" }) + row("Rexius Order #", "solomon", p.solomon || "", { ph: "12-xxxx-xxxx" }) +
     row("Load #", "load_no", p.load_no || "") + row("PU / PO", "po", p.po || "") + row("Delivery #", "delivery_number", p.delivery_number || "") +
     row("Rate", "rate", p.rate == null ? "" : fmtMoney(p.rate), { low: p.rate != null && (p.rate > 3000 || p.rate < 150) || (p.rate != null && conf.rate === "check") }) + "</div>" +
     stop("pickup", "Pickup") + stop("delivery", "Drop");

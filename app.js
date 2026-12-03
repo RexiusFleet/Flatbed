@@ -1421,8 +1421,12 @@ var DAYSLOT = {};
 /* Extra rows a day shows beyond its loads (D68) — "add a row to this day" for
    the rare 4th+ load on a truck. Right-click the date. */
 var DAYADD = {}; // date -> explicit displayed slot count above the required minimum
+/* DAYREAL: dates with a load or a typed (or OFF) cell on them. Only these open a weekend by themselves; a cell that is only colored
+   or formatted doesn't, so coloring a big selection never opens a weekend, and a weekend opened by mistake can be collapsed. */
+var DAYREAL = {};
+function weekendOpen(ds) { return !!(WEEKEND_ON[ds] || DAYREAL[ds]); }
 function cellContents() {
-  var m = {}; DAYSLOT = {};
+  var m = {}; DAYSLOT = {}; DAYREAL = {};
   function bump(ds, slot) { if (slot > (DAYSLOT[ds] || 0)) DAYSLOT[ds] = slot; }
   DB.loads.forEach(function (l) {
     if (!l.scheduled_date || !l.slot) return;
@@ -1434,13 +1438,14 @@ function cellContents() {
       m[k] = { oid: l.order_ids[0], cat: l.cat_color || "",
                catId: l.category_id || "", fmt: l.fmt || {}, truckId: l.truck_id, pushedAt: l.pushed_at,
                carrierId: l.carrier_party_id, carrierCost: l.carrier_cost };
-      bump(ds, l.slot);
+      bump(ds, l.slot); DAYREAL[ds] = true;
     }
   });
   DB.notes.forEach(function (n) {
     var ds = String(n.scheduled_date).slice(0, 10);
     m[cellKey(n.truck_id, ds, n.slot)] = { text: n.body, cat: n.cat_color || "", catId: n.category_id || "", fmt: n.fmt || {} };
     bump(ds, n.slot);
+    if (String(n.body || "").trim() || (n.fmt && n.fmt.off)) DAYREAL[ds] = true;
   });
   return m;
 }
@@ -2100,7 +2105,8 @@ function schedBar(oid) {
   var ds = schedDateForOrder(oid), controls = stageControls(o, !!ds, false), canDel = canDeleteOrder(o);
   return '<div class="dw-sched">' + controls +
     (ds ? '<button class="btn sm" data-showsched="' + oid + '" data-schedds="' + ds + '">Show On Scheduler &rarr;</button>' : "") + orderPageBtn(oid) +
-    '<span style="flex:1"></span><button class="btn del sm" data-delorder="' + oid + '"' + (canDel ? "" : ' disabled title="Billed external orders and delivered bag orders with an order number stay on file"') + ">Delete</button></div>";
+    '<span style="flex:1"></span><button class="btn sm" data-copy-order="' + oid + '" title="A new order with the same details, everything but the order number">Copy</button>' +
+    '<button class="btn del sm" data-delorder="' + oid + '"' + (canDel ? "" : ' disabled title="Billed external orders and delivered bag orders with an order number stay on file"') + ">Delete</button></div>";
 }
 /* Delete from the side window: asks first, and offers Cancel Order instead, which keeps the order on file (off the Scheduler, Staging
    and every report) so it can be restored later. */
@@ -2589,7 +2595,7 @@ function openOrder(oid) {
 
   h += '<div><div class="sec-h">Order</div><div class="fields">' +
     "<label>Broker</label>" + partyCombo(oid, "broker_party_id", o.broker_party_id, "Search brokers") +
-    fld("rexius_order_no", "Order #", o.rexius_order_no, externalOrderPlaceholder()) +
+    fld("rexius_order_no", "Rexius Order #", o.rexius_order_no, externalOrderPlaceholder()) +
     fld("broker_load_no", "Load #", o.broker_load_no, "") +
     fld("po_number", "PU / PO", o.po_number, "") +
     fld("delivery_number", "Delivery #", o.delivery_number, "") +
@@ -3204,14 +3210,13 @@ function schedMonthHtml(mStart) {
   var d = new Date(Date.UTC(y, mo, 1));
   while (d.getUTCMonth() === mo) {
     var ds = iso(d), dow = d.getUTCDay(), isWeekend = dow === 0 || dow === 6;
-    /* Saturday/Sunday are compact gray rows until explicitly activated or a
-       load/note exists. Activated/occupied weekends become normal 3-slot days. */
-    var weekendOpen = isWeekend && (WEEKEND_ON[ds] || (DAYSLOT[ds] || 0) > 0);
-    var base = isWeekend && !weekendOpen ? 1 : 3;
-    var slots = Math.max(base, DAYSLOT[ds] || 0, DAYADD[ds] || 0);
+    /* Saturday/Sunday are compact gray rows until activated or a load / typed note is on them (weekendOpen). A closed
+       weekend is one row, whatever colors are on its cells. */
+    var wkOpen = isWeekend && weekendOpen(ds), collapsed = isWeekend && !wkOpen;
+    var slots = collapsed ? Math.max(1, DAYADD[ds] || 0) : Math.max(3, DAYSLOT[ds] || 0, DAYADD[ds] || 0);
     for (var s = 1; s <= slots; s++) {
       h += '<tr class="' + (ds === TODAY ? "today " : "") + (ds < TODAY ? "past " : "") +
-        (isWeekend && !weekendOpen ? "weekend-collapsed" : "slotrow") + (s === 1 ? " dstart" : "") + '">';
+        (collapsed ? "weekend-collapsed" : "slotrow") + (s === 1 ? " dstart" : "") + '">';
       if (s === 1) { var dn = dayNote(ds); h += '<td class="rowhd' + (dn ? " has-daynote" : "") +
         '" rowspan="' + slots + '" id="row-' + ds + '"' + (dn ? ' title="' + esc(dn.text) + '"' : "") +
         '><span class="dwk">' + DOW[dow] + '</span><br><span class="dnum">' + ds.slice(8) +
@@ -3680,12 +3685,19 @@ document.addEventListener("click", function (e) {
   if (r) actOpenRow(r);
 });
 var IFR_OPEN = (function () { try { return localStorage.getItem("ifrOpen") !== "0"; } catch (e) { return true; } })();   // the Internal Rate box on the main toolbar
+/* Sync Delivery Dates: a daily job, so it sits on the page bar of the six places it matters
+   (Scheduler, Current Week, Driver Tabs and the three order pages). */
+function syncDatesBtnHtml() {
+  return '<button class="btn sm" id="sync-all" type="button" aria-label="Sync Delivery Dates" title="Pull delivery dates from the schedule (yesterday and older), then add miles and cost to the delivered orders">' +
+    icon("sync") + '<span class="sync-lbl">Sync <span class="lbl-long">Delivery </span>Dates</span></button>';
+}
 function vScheduler() {
   return toolbarHtml("Scheduler", {
     className: "home-base-bar sched-bar",
     context: '<input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate id="jump" data-last-iso="' + TODAY +
       '" value="' + esc(isoToMdy(TODAY)) + '">' +
-      '<button class="btn" id="jump-btn">Go</button><button class="btn" id="today-jump">Today</button>'
+      '<button class="btn" id="jump-btn">Go</button><button class="btn" id="today-jump">Today</button>',
+    secondary: syncDatesBtnHtml()
   });
 }
 /* Current Week — an editable window onto the Scheduler (D56, was read-only D28).
@@ -3722,7 +3734,8 @@ function vCurrentWeek() {
   setTimeout(tickerLoadBoxes, 0);
   var h = toolbarHtml("Current Week", {
     className: "cw-toolbar",
-    context: tickerBoxesHtml()
+    context: tickerBoxesHtml(),
+    secondary: syncDatesBtnHtml()
   });
   var dates = currentWeekDates();
   // A truck with no driver assigned is not shown here (assign a driver to put it back).
@@ -4017,7 +4030,8 @@ function vDriverView() {
   // means the two views' controls are the same control, not a synced copy.
   var h = toolbarHtml("Driver Tabs", {
     className: "cw-toolbar",
-    context: ""
+    context: "",
+    secondary: syncDatesBtnHtml()
   });
   h += '<div style="flex:1;min-height:0;overflow:auto;padding:10px 14px 14px">';
   // The same big tabs a driver sees on their page, one per truck.
@@ -4308,7 +4322,7 @@ function vOrders(kind) {
   }
   var h = toolbarHtml("External Orders", {
     className: "orders-toolbar", context: yearPicker(),
-    secondary: ordersToolbarExtras() + trackerBulkButtonsHtml("ext"),
+    secondary: syncDatesBtnHtml() + trackerBulkButtonsHtml("ext"),
     primary: '<button class="btn pri sm orders-primary-btn" id="new-order">New Order</button>'
   });
   h += '<div class="drop" id="rc-drop" style="margin:8px 14px 10px"><b>Drop a rate con here</b> or click for a new external order</div>';
@@ -4494,7 +4508,7 @@ function vInternal() {
 
   var h = toolbarHtml("Bag Orders", {
     className: "orders-toolbar", context: yearPicker(),
-    secondary: ordersToolbarExtras() + '<button class="btn sm" id="int-add" title="Add a bag order (the next free number is filled in)">Add One Order</button>' + trackerBulkButtonsHtml("int"),
+    secondary: syncDatesBtnHtml() + '<button class="btn sm" id="int-add" title="Add a bag order (the next free number is filled in)">Add One Order</button>' + trackerBulkButtonsHtml("int"),
     primary: '<button class="btn pri sm orders-primary-btn" id="int-bulk">Add Orders</button>'
   });
 
@@ -4570,7 +4584,7 @@ function vInternalFreight() {
   var depts = departmentsForPicker(null);
   var h = toolbarHtml("Internal Freight", {
     className: "orders-toolbar", context: yearPicker(),
-    secondary: ordersToolbarExtras() + '<button class="btn sm" id="xfer-add" title="Add one internal freight load">Add One Order</button>' + trackerBulkButtonsHtml("xfer"),
+    secondary: syncDatesBtnHtml() + '<button class="btn sm" id="xfer-add" title="Add one internal freight load">Add One Order</button>' + trackerBulkButtonsHtml("xfer"),
     primary: '<button class="btn pri sm orders-primary-btn" id="xfer-bulk">Add Orders</button>'
   });
   h += '<div class="grid-wrap tracker-scroll"><table class="data order-tracker" style="width:1916px"><thead><tr>' +
@@ -6654,19 +6668,6 @@ function internalFreightRateHtml() {
     '<input type="number" step="0.01" min="0" id="ifr-min" class="rate-inp" placeholder="0.00" value="' +
       (cfg.minimum_charge ? esc(String(cfg.minimum_charge)) : "") + '" title="Minimum internal freight charge — 0 means no minimum, always miles × rate"></span></span>';
 }
-/* The IFR rate arrow + Sync mileage/Sync delivery dates buttons used to live
-   embedded in the retired .subs tab bar (D200 removed it — Nate: "the order
-   section... those tabs actually have buttons and functionality so we need
-   to move that somewhere that fits the ui"). Sync actions apply across all
-   three order kinds (D154), so each order tracker's own toolbar carries them
-   as a `secondary` block, ahead of that tracker's own bulk-action buttons.
-   D205 moved Internal Rate into the global formatting toolbar's far-right
-   edge on Orders pages, leaving this page toolbar focused on sync/actions.
-   #sync-all is click-delegated by id (07-events.js): it runs both syncs and shows the results window. */
-function ordersToolbarExtras() {
-  return '<button class="btn sm" id="sync-all" title="Pull delivery dates from the schedule, then add miles and cost to the delivered orders">' +
-    icon("sync") + 'Sync Delivery Dates</button>';
-}
 /* ── Motive truck-days and the mileage review ─────────────────────────────
    Motive says how far each truck ran each day (odometers, first on, last off, hours). That is the true total.
    Bag orders and internal freight carry miles typed (or confirmed) on the order; whatever the truck ran beyond
@@ -6939,9 +6940,10 @@ function mrvSave() {
 }
 
 /* ── Sync Delivery Dates: dates, then Motive's missing days, then the review ── */
+var SYNC_RUNNING = false;
 function runSyncAll(btn) {
-  if (btn.disabled) return;
-  btn.disabled = true; busyStart("Syncing delivery dates…");
+  if (btn.disabled || SYNC_RUNNING) return;
+  SYNC_RUNNING = true; btn.disabled = true; busyStart("Syncing delivery dates…");
   var notes = [];
   api("sync-delivery-dates", {}).catch(function (err) { notes.push("Delivery dates: " + esc(err.message)); })
     .then(reload)
@@ -6951,8 +6953,8 @@ function runSyncAll(btn) {
       var days = motDaysBetween(motAddDays(TODAY, -31), motYesterday()), dayMap = days;
       return motEnsure(dayMap).catch(function (err) { notes.push("ELD: " + esc(err.message) + ". You can still type the miles by hand."); });
     })
-    .then(function () { btn.disabled = false; busyEnd(); mrvOpen(notes.join(" · ")); })
-    .catch(function (err) { btn.disabled = false; busyEnd(); toast(err.message, true); });
+    .then(function () { SYNC_RUNNING = false; btn.disabled = false; busyEnd(); mrvOpen(notes.join(" · ")); })
+    .catch(function (err) { SYNC_RUNNING = false; btn.disabled = false; busyEnd(); toast(err.message, true); });
 }
 function syncOrderLabel(o) {
   if (o.is_transfer) return [o.transfer_no || o.notes || "Internal freight", (o.transfer_no && o.notes ? o.notes + (o.transfer_department_name ? " · " : "") : "") + (o.transfer_department_name || "")];
@@ -8695,7 +8697,7 @@ function afFormHtml(p) {
   }
   var brokers = brokerList().map(function (b) { return '<option value="' + esc(b.name) + '">'; }).join("");
   return '<datalist id="afr-brokers">' + brokers + "</datalist>" +
-    '<div class="fields">' + row("Broker", "broker", p.broker || "", { list: "afr-brokers", hint: "broker" }) + row("Order #", "solomon", p.solomon || "", { ph: "Optional" }) +
+    '<div class="fields">' + row("Broker", "broker", p.broker || "", { list: "afr-brokers", hint: "broker" }) + row("Rexius Order #", "solomon", p.solomon || "", { ph: "12-xxxx-xxxx" }) +
     row("Load #", "load_no", p.load_no || "") + row("PU / PO", "po", p.po || "") + row("Delivery #", "delivery_number", p.delivery_number || "") +
     row("Rate", "rate", p.rate == null ? "" : fmtMoney(p.rate), { low: p.rate != null && (p.rate > 3000 || p.rate < 150) || (p.rate != null && conf.rate === "check") }) + "</div>" +
     stop("pickup", "Pickup") + stop("delivery", "Drop");
@@ -11976,7 +11978,7 @@ function clearCellKey(key) {
    a load with no opening is safely returned to Staging. */
 function dayBaseRows(ds) {
   var dow = new Date(ds + "T00:00:00Z").getUTCDay(), weekend = dow === 0 || dow === 6;
-  return weekend && !WEEKEND_ON[ds] && !(DAYSLOT[ds] || 0) ? 1 : 3;
+  return weekend && !weekendOpen(ds) ? 1 : 3;
 }
 function showDayRows(ds, count) {
   var base = dayBaseRows(ds);
@@ -12053,12 +12055,13 @@ function openDayMenu(x, y, rowhd) {
   var m = document.createElement("div"); m.id = "ctxmenu"; m.className = "ctxmenu";
   var shown = rowhd.rowSpan || 1;
   var dow = new Date(ds + "T00:00:00Z").getUTCDay(), weekend = dow === 0 || dow === 6;
-  var weekendOpen = weekend && (WEEKEND_ON[ds] || (DAYSLOT[ds] || 0) > 0);
-  var base = weekend && !weekendOpen ? 1 : 3;
+  var wkOpen = weekend && weekendOpen(ds), wkLocked = wkOpen && !!DAYREAL[ds];
+  var base = weekend && !wkOpen ? 1 : 3;
   var past = ds < TODAY, removable = shown > base;
   var hasNote = !!dayNote(ds);
-  m.innerHTML = (weekend ? '<button data-weekend-toggle="' + ds + '"' + (past ? " disabled" : "") + '>' +
-      (WEEKEND_ON[ds] ? "Collapse weekend" : "Activate weekend") + '</button>' : "") +
+  // Collapse works on any open weekend except one with a load or a typed note on it (that would hide them).
+  m.innerHTML = (weekend ? '<button data-weekend-toggle="' + ds + '"' + (past || wkLocked ? " disabled" : "") + (wkLocked ? ' title="It has loads or notes on it"' : "") + '>' +
+      (wkOpen ? "Collapse weekend" : "Activate weekend") + '</button>' : "") +
     '<button data-day-add="' + ds + '"' + (past ? " disabled" : "") + '>Add row to this day</button>' +
     '<button data-day-remove="' + ds + '"' + (removable && !past ? "" : " disabled") + '>Remove row</button>' +
     '<button data-day-note="' + ds + '">' + (hasNote ? "Edit day note…" : "Add day note…") + '</button>';
@@ -12073,7 +12076,7 @@ function openDayMenu(x, y, rowhd) {
     e.preventDefault(); e.stopPropagation(); closeCtxMenu();
     if (toggle) {
       var tds = toggle.dataset.weekendToggle;
-      if (WEEKEND_ON[tds]) delete WEEKEND_ON[tds]; else WEEKEND_ON[tds] = true;
+      if (weekendOpen(tds)) delete WEEKEND_ON[tds]; else WEEKEND_ON[tds] = true;
       localStorage.setItem("weekendActive", JSON.stringify(WEEKEND_ON));
       schedNode = null; render(); requestAnimationFrame(function () {
         var el = document.getElementById("row-" + tds); if (el) el.scrollIntoView({ block: "center" });
@@ -12870,6 +12873,8 @@ function targetEls() {
   var out = [];
   els.forEach(function (td) {
     var t = null;
+    // A selection of several cells skips a closed weekend's cells (a big color drag must not color or open a weekend); one clicked cell still works.
+    if (els.length > 1 && td.closest && td.closest("tr.weekend-collapsed")) return;
     if (td.dataset && td.dataset.sheet) t = { kind: "sheet", sid: td.dataset.sheet, r: +td.dataset.r, c: +td.dataset.c };
     // Cells of a database tab you made ("records") have no saved formatting yet, so the format tools skip them.
     else if (td.dataset && td.dataset.field && td.dataset.table && td.dataset.table !== "sheet" && td.dataset.table !== "records" && td.dataset.id)
@@ -13241,8 +13246,8 @@ function renderFmtBar() {
         '<button class="fb-fs-b" data-cw-step="1" title="Show one more day"' + (CW_DAYS >= 14 ? " disabled" : "") + '>+</button>' +
       '</span></span></div>' +
     '<span style="flex:1"></span>' +
-    '<div class="fmt-ifr">' + internalFreightRateHtml() + "</div>" +
-    '<div class="fmt-pubgo"><span class="fb-sep"></span>' +
+    // Internal Rate and Publish Schedule stay together at the right, so the pinned Publish button never sits on top of the rate boxes.
+    '<div class="fmt-pubgo"><div class="fmt-ifr">' + internalFreightRateHtml() + '</div><span class="fb-sep"></span>' +
       '<button class="btn sm pri" id="push-driver-tabs" type="button" title="Save what drivers and the bag plant see">' + icon("sync") + "Publish Schedule</button></div>";
 }
 /* Font picker (D78) — a custom popover, not a native <select>, because browsers

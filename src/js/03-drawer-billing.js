@@ -134,7 +134,8 @@ function schedBar(oid) {
   var ds = schedDateForOrder(oid), controls = stageControls(o, !!ds, false), canDel = canDeleteOrder(o);
   return '<div class="dw-sched">' + controls +
     (ds ? '<button class="btn sm" data-showsched="' + oid + '" data-schedds="' + ds + '">Show On Scheduler &rarr;</button>' : "") + orderPageBtn(oid) +
-    '<span style="flex:1"></span><button class="btn del sm" data-delorder="' + oid + '"' + (canDel ? "" : ' disabled title="Billed external orders and delivered bag orders with an order number stay on file"') + ">Delete</button></div>";
+    '<span style="flex:1"></span><button class="btn sm" data-copy-order="' + oid + '" title="A new order with the same details, everything but the order number">Copy</button>' +
+    '<button class="btn del sm" data-delorder="' + oid + '"' + (canDel ? "" : ' disabled title="Billed external orders and delivered bag orders with an order number stay on file"') + ">Delete</button></div>";
 }
 /* Delete from the side window: asks first, and offers Cancel Order instead, which keeps the order on file (off the Scheduler, Staging
    and every report) so it can be restored later. */
@@ -623,7 +624,7 @@ function openOrder(oid) {
 
   h += '<div><div class="sec-h">Order</div><div class="fields">' +
     "<label>Broker</label>" + partyCombo(oid, "broker_party_id", o.broker_party_id, "Search brokers") +
-    fld("rexius_order_no", "Order #", o.rexius_order_no, externalOrderPlaceholder()) +
+    fld("rexius_order_no", "Rexius Order #", o.rexius_order_no, externalOrderPlaceholder()) +
     fld("broker_load_no", "Load #", o.broker_load_no, "") +
     fld("po_number", "PU / PO", o.po_number, "") +
     fld("delivery_number", "Delivery #", o.delivery_number, "") +
