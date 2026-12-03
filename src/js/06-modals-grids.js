@@ -2310,28 +2310,48 @@ document.addEventListener("pointercancel", billDragEnd, true);
 
 /* Paste Load Info — most loads arrive as an email, not a PDF. Paste the email (or any text with the load on it);
    it goes through the same reader and fills an order the same way, with the same tags. */
-function pasteLoadModal() {
-  openModal('<div class="modal-hd"><h2>Paste Load Info</h2></div><div class="modal-body">' +
-    '<p style="font-size:var(--fs-label);color:var(--ink-3);margin-bottom:8px">Paste the email or text for the load. It opens a review window so you can check every box before the order is made.</p>' +
-    '<textarea id="paste-load-text" rows="12" style="width:100%" placeholder="Paste here"></textarea></div>' +
+// noteKey: a scheduler cell holding a typed note (right-click > Turn Into Load). The note's text is in the box to edit or add to,
+// and the new order is put in that cell in place of the note.
+function pasteLoadModal(noteKey, noteText) {
+  openModal('<div class="modal-hd"><h2>' + (noteKey ? "Turn Note Into Load" : "Paste Load Info") + '</h2></div><div class="modal-body">' +
+    '<p style="font-size:var(--fs-label);color:var(--ink-3);margin-bottom:8px">' + (noteKey ? "The note is below. Add or paste anything else for the load. The review window opens next, and the order goes in this cell in place of the note." :
+      "Paste the email or text for the load. It opens a review window so you can check every box before the order is made.") + '</p>' +
+    '<textarea id="paste-load-text" rows="12" style="width:100%" placeholder="Paste here">' + esc(noteText || "") + '</textarea></div>' +
     '<div class="modal-ft"><button class="btn" id="modal-cancel">Cancel</button>' +
-    '<button class="btn pri" id="paste-load-go">Read It</button></div>');
-  setTimeout(function () { var t = $("#paste-load-text"); if (t) t.focus(); }, 0);
+    '<button class="btn pri" id="paste-load-go"' + (noteKey ? ' data-notekey="' + esc(noteKey) + '"' : "") + '>Read It</button></div>');
+  setTimeout(function () { var t = $("#paste-load-text"); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }, 0);
 }
 function runPasteLoad() {
-  var ta = $("#paste-load-text"), text = ta ? ta.value : "";
-  if (text.replace(/\s/g, "").length < 20) { toast("Paste the load info first.", true); return; }
+  var ta = $("#paste-load-text"), text = ta ? ta.value : "", go = $("#paste-load-go"), noteKey = go && go.dataset.notekey;
+  if (!noteKey && text.replace(/\s/g, "").length < 20) { toast("Paste the load info first.", true); return; }
   var p = parseRateCon(text, "");
-  if (!p.load_no && !p.po && p.rate == null && !p.pickup && !p.delivery) { toast("Could not find any load info in that text.", true); return; }
+  var found = p.load_no || p.po || p.rate != null || p.pickup || p.delivery;
+  if (!found && !noteKey) { toast("Could not find any load info in that text.", true); return; }
+  if (!found) p._blank = true;   // a short note with nothing to read: the same review window, empty, to fill in
   closeModal();
-  afReview(p, "text").then(function (p2) { return newExternalSave(p2, "Order created from the pasted text."); });
+  afReview(p, found ? "text" : "blank").then(function (p2) {
+    return newExternalSave(p2, "Order created from the pasted text.", noteKey ? function (o) { return noteToLoadPlace(noteKey, o); } : null);
+  });
+}
+// Puts the order made from a note into the note's cell (the note goes away; Undo brings it back and stages the order).
+function noteToLoadPlace(key, o) {
+  var cv = CELLS[key], text = cv && !cv.oid ? (cv.text || "") : "";
+  if (cv && cv.oid) { toast("That cell has a load in it now, so the order was left in Staged.", true); return null; }
+  if (STAGED.indexOf(o.id) < 0) { toast("Filled in order " + (o.rexius_order_no || o.broker_load_no || "") + ". It is already on the schedule, so the note was left as it is.", true); return null; }
+  return moveLoad(o.id, "STAGE", key).then(function () {
+    render();
+    histPush("turn note into load",
+      function () { return moveLoad(o.id, key, "STAGE").then(function () { return text ? scheduleNote(key, text) : null; }); },
+      function () { return moveLoad(o.id, "STAGE", key); });
+    return true;
+  }).catch(function (e) { toast("The order was made but couldn't go in that cell: " + e.message, true); });
 }
 /* New external order, typed in: the same window as pasted text and a rate con, with empty boxes. */
 function newExternalBlank() {
   afReview({ _blank: true }, "blank").then(function (p2) { return newExternalSave(p2, "Order created."); });
 }
 // The one save step for a new external order from the review window (blank or pasted text; the PDF one also attaches the file, ingestRateCon).
-function newExternalSave(p2, doneMsg) {
+function newExternalSave(p2, doneMsg, after) {
   if (!p2) return null;                                // cancelled: nothing was created
   busyStart("Saving order…");
   // With a broker or a number it goes through the same match-or-create as a rate con (a load already on file is filled in, not doubled).
@@ -2340,6 +2360,8 @@ function newExternalSave(p2, doneMsg) {
   return made.then(function (r) {
     return reload().then(function () {
       busyEnd();
+      var o = order(r.o.id) || r.o;
+      if (after) return Promise.resolve(after(o)).then(function (placed) { openOrder(r.o.id); if (placed) toast("Order created from the note, in that cell."); });
       openOrder(r.o.id);
       toast(r.o._match && r.o._match !== "created" ? "Filled in order " + (r.o.rexius_order_no || r.o.broker_load_no || "") + "." : doneMsg);
     });
