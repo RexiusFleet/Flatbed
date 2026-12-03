@@ -2321,6 +2321,30 @@ function pasteLoadModal(noteKey, noteText) {
     '<button class="btn pri" id="paste-load-go"' + (noteKey ? ' data-notekey="' + esc(noteKey) + '"' : "") + '>Read It</button></div>');
   setTimeout(function () { var t = $("#paste-load-text"); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }, 0);
 }
+/* Numbers on a Scheduler note (right-click > Add numbers): a PO / PU # and a Delivery # for the driver, kept on the note
+   (fmt.pu, fmt.del) and shown on the driver's tab like a load's. Undo puts the old numbers back. */
+function noteNumbersModal(key) {
+  var fm = (CELLS[key] && CELLS[key].fmt) || {};
+  openModal('<div class="modal-hd"><h2>Numbers For The Driver</h2></div><div class="modal-body">' +
+    '<p style="font-size:var(--fs-label);color:var(--ink-3);margin-bottom:10px">They show on the driver\'s tab with this note, like a load\'s numbers. ' +
+    "They go out with Publish Schedule.</p>" +
+    '<label class="mf"><span>PO / PU #</span><input id="nn-pu" type="text" maxlength="60" autocomplete="off" value="' + esc(fm.pu || "") + '"></label>' +
+    '<label class="mf"><span>Delivery #</span><input id="nn-del" type="text" maxlength="60" autocomplete="off" value="' + esc(fm.del || "") + '"></label></div>' +
+    '<div class="modal-ft"><button class="btn" id="modal-cancel">Cancel</button><button class="btn pri" id="nn-save" data-key="' + esc(key) + '">Save</button></div>');
+  setTimeout(function () { var i = $("#nn-pu"); if (i) i.focus(); }, 0);
+}
+function noteNumbersSave() {
+  var b = $("#nn-save"); if (!b) return;
+  var key = b.dataset.key, t = { key: key };
+  var before = JSON.parse(JSON.stringify((CELLS[key] && CELLS[key].fmt) || {}));
+  var patch = { pu: ($("#nn-pu").value || "").trim(), del: ($("#nn-del").value || "").trim() };
+  closeModal();
+  fmtApply(t, patch, false).then(function () {
+    histPush("note numbers", function () { return fmtSetFull(t, before); }, function () { return fmtApply(t, patch, false); });
+  }).catch(function (e) { toast(e.message, true); });
+}
+document.addEventListener("click", function (e) { if (e.target.closest("#nn-save")) noteNumbersSave(); });
+document.addEventListener("keydown", function (e) { if (e.key === "Enter" && e.target && (e.target.id === "nn-pu" || e.target.id === "nn-del")) { e.preventDefault(); noteNumbersSave(); } });
 function runPasteLoad() {
   var ta = $("#paste-load-text"), text = ta ? ta.value : "", go = $("#paste-load-go"), noteKey = go && go.dataset.notekey;
   if (!noteKey && text.replace(/\s/g, "").length < 20) { toast("Paste the load info first.", true); return; }

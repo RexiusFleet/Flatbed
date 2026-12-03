@@ -773,6 +773,14 @@ var ROUTES = {
         if (!x.order_id || !x.storage_path || !ef || ef.driver_visible !== true || !/\.pdf$/i.test(nm)) return;
         (payload.docs[x.order_id] = payload.docs[x.order_id] || []).push({ id: x.id, name: x.original_filename || "Paperwork", path: x.storage_path, type: x.doc_type || "" });
       });
+      // Tarp / Curtain Van for each published load: { order id: { tarp, curtain_van } }. The driver and bag plant pages show them as
+      // TARP / CURTAIN VAN boxes (the published order rows keep only a fixed list of fields, so these ride here, like the paperwork).
+      payload.order_flags = {};
+      var pubIds = {}; ((raw && raw.orders) || []).forEach(function (o) { pubIds[o.id] = true; });
+      (dbNow().orders || []).forEach(function (o) {
+        if (!pubIds[o.id] || !(o.tarp || o.curtain_van)) return;
+        payload.order_flags[o.id] = { tarp: !!o.tarp, curtain_van: !!o.curtain_van };
+      });
       // The Drivers See From date and Days this was published with, so every dispatcher's dashboard can show the same window.
       payload.dash_window = { start_date: d.start_date || null, days: d.days == null ? null : d.days };
       return rpc("api_publish_schedule", { d: { payload: payload, raw: raw } }).then(function (res) {

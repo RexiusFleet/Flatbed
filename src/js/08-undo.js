@@ -77,12 +77,19 @@ function moveLoad(oid, from, to) {
   // blocking the drop from reaching that path at all.
   if (to !== "STAGE" && CELLS[to] && CELLS[to].oid && CELLS[to].oid !== oid)
     return Promise.reject(new Error("that slot is occupied"));
+  // The board moves at once; the save runs behind it. If the save fails the cells and Staging go back and the error shows.
+  var keep = { from: from && from !== "STAGE" ? CELLS[from] : undefined, to: to !== "STAGE" ? CELLS[to] : undefined, staged: STAGED.slice() };
+  function putBack() {
+    if (from && from !== "STAGE") { if (keep.from) CELLS[from] = keep.from; else delete CELLS[from]; repaintCell(from); }
+    if (to !== "STAGE") { if (keep.to) CELLS[to] = keep.to; else delete CELLS[to]; repaintCell(to); }
+    STAGED = keep.staged; renderRail();
+  }
   var op;
   if (to === "STAGE") {
-    op = api("unschedule", { order_id: oid }).then(function () {
-      if (from && from !== "STAGE") { delete CELLS[from]; repaintCell(from); }
-      if (STAGED.indexOf(oid) < 0) STAGED.push(oid);
-    });
+    if (from && from !== "STAGE") { delete CELLS[from]; repaintCell(from); }
+    if (STAGED.indexOf(oid) < 0) STAGED.push(oid);
+    renderRail();
+    op = api("unschedule", { order_id: oid });
   } else {
     var p = to.split("|");
     // Outside-carrier lane (D115/D122): drops straight into place with no
@@ -91,12 +98,12 @@ function moveLoad(oid, from, to) {
     var placeCall = p[0] === CARRIER_TID
       ? api("load/carrier", { order_id: oid, date: p[1], slot: +p[2] })
       : api("schedule", { truck_id: p[0], date: p[1], slot: +p[2], order_id: oid });
-    op = placeCall.then(function () {
-      if (from === "STAGE") STAGED = STAGED.filter(function (x) { return x !== oid; });
-      else if (from && from !== "STAGE") { delete CELLS[from]; repaintCell(from); }
-      CELLS[to] = { oid: oid }; repaintCell(to);
-    });
+    if (from === "STAGE") STAGED = STAGED.filter(function (x) { return x !== oid; });
+    else if (from && from !== "STAGE") { delete CELLS[from]; repaintCell(from); }
+    CELLS[to] = { oid: oid }; repaintCell(to); renderRail();
+    op = placeCall;
   }
+  op = op.catch(function (e) { putBack(); throw e; });
   return op.then(function () {
     renderRail(); DB.loads = null; return api("bootstrap").then(function (d) { DB = d; });
   });
@@ -105,7 +112,13 @@ function scheduleNote(key, text) {
   var p = key.split("|");
   var body = { truck_id: p[0], date: p[1], slot: +p[2], action: text === "" ? "clear" : "note" };
   if (text) body.body = text;
-  return api("schedule", body).then(function () {
+  // The cell shows the new text at once; the save runs behind it. A failed save puts the old text back and shows the error.
+  var was = CELLS[key] ? CELLS[key].text || "" : "";
+  noteLocal(key, text);
+  return api("schedule", body).catch(function (e) { noteLocal(key, was); throw e; });
+}
+function noteLocal(key, text) {
+  (function () {
     // Preserve any pre-applied formatting/color on the cell (D80/D82) — the server
     // keeps the fmt row when clearing content, so the local model must too:
     // clearing text keeps fmt/category (Sheets parity), dropping the entry only
@@ -123,7 +136,7 @@ function scheduleNote(key, text) {
     else if (keepFmt) CELLS[key] = { text: "", fmt: prev.fmt, cat: prev.cat, catId: prev.catId };
     else delete CELLS[key];
     repaintCell(key);
-  });
+  })();
 }
 /* The driver tab note (D140) lives on the ORDER (driver_note), not the load —
    so unlike scheduleNote this writes through /api/order/update, then
@@ -133,11 +146,13 @@ function scheduleNote(key, text) {
    Driver Tabs' many note boxes, the same class of bug a drawer field's
    full rebuild used to hit (D122/D128). */
 function driverNoteSet(oid, key, note) {
+  var o = order(oid), was = o ? o.driver_note : null;
+  if (o) { o.driver_note = note; repaintCell(key); refreshDrawerChipPreview(); }   // shown at once, saved behind it
   return api("order/update", { id: oid, driver_note: note }).then(function (row) {
-    var o = order(oid); if (o && row) o.driver_note = row.driver_note;
+    if (o && row) o.driver_note = row.driver_note;
     repaintCell(key);
     refreshDrawerChipPreview();
-  });
+  }, function (e) { if (o) { o.driver_note = was; repaintCell(key); refreshDrawerChipPreview(); } throw e; });
 }
 /* Driver Tabs' PO/PU# and Delivery# columns (D185) — same two order fields
    the pushed sheet's E/F columns read, edited here the same lightweight

@@ -658,6 +658,8 @@ td.sel::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:6
      box-shadow:inset 0 0 0 2px var(--focus)}
 td.over{background:var(--focus-soft);box-shadow:inset 0 0 0 2px var(--focus)}
 .cell .txt{font-size:var(--fs-body-sm);white-space:pre-wrap;word-break:break-word}
+/* PO / PU # and Delivery # on a note (right-click > Add numbers), a quiet line under the text */
+.cell .note-nums{font-family:var(--mono);font-size:var(--fs-caption);font-weight:600;opacity:.8;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 td.editing{z-index:9}
 .cell-input{position:absolute;inset:0;width:100%;height:100%;border:2px solid var(--focus);background:var(--panel);
      padding:3px;font-size:var(--fs-body-sm);font-family:inherit;resize:none;outline:none;z-index:10}

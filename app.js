@@ -3134,7 +3134,14 @@ function cellInner(key, drv) {
   if (fm.italic) st += "font-style:italic;";
   if (fm.size) { var _fs = parseInt(fm.size, 10); if (_fs > 0) st += "font-size:" + _fs + "px;"; }
   if (cssFont(fm.font)) st += "font-family:" + cssFont(fm.font) + ";";
-  return '<div class="txt"' + (st ? ' style="' + st + '"' : "") + ">" + esc(v.text || "") + "</div>";
+  return '<div class="txt"' + (st ? ' style="' + st + '"' : "") + ">" + esc(v.text || "") + "</div>" + noteNumsHtml(fm, st);
+}
+// PO / PU # and Delivery # on a note (right-click > Add numbers): a small line under the text. The driver's tab shows them like a load's.
+function noteNumsHtml(fm, st) {
+  // "PU" / "Del" in front only of a bare number (one typed as "PU 5521" keeps its own label)
+  var tag = function (lbl, v) { v = String(v || "").trim(); return !v ? "" : /^\d/.test(v) ? lbl + " " + v : v; };
+  var parts = [tag("PU", fm && fm.pu), tag("Del", fm && fm.del)].filter(Boolean);
+  return parts.length ? '<div class="note-nums"' + (st ? ' style="' + st.replace(/font-size:[^;]*;/, "") + '"' : "") + ">" + esc(parts.join(" · ")) + "</div>" : "";
 }
 /* Effective fill for a non-chip cell: manual fmt.fill wins over the category/
    conditional color (D67). */
@@ -9621,6 +9628,30 @@ function pasteLoadModal(noteKey, noteText) {
     '<button class="btn pri" id="paste-load-go"' + (noteKey ? ' data-notekey="' + esc(noteKey) + '"' : "") + '>Read It</button></div>');
   setTimeout(function () { var t = $("#paste-load-text"); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }, 0);
 }
+/* Numbers on a Scheduler note (right-click > Add numbers): a PO / PU # and a Delivery # for the driver, kept on the note
+   (fmt.pu, fmt.del) and shown on the driver's tab like a load's. Undo puts the old numbers back. */
+function noteNumbersModal(key) {
+  var fm = (CELLS[key] && CELLS[key].fmt) || {};
+  openModal('<div class="modal-hd"><h2>Numbers For The Driver</h2></div><div class="modal-body">' +
+    '<p style="font-size:var(--fs-label);color:var(--ink-3);margin-bottom:10px">They show on the driver\'s tab with this note, like a load\'s numbers. ' +
+    "They go out with Publish Schedule.</p>" +
+    '<label class="mf"><span>PO / PU #</span><input id="nn-pu" type="text" maxlength="60" autocomplete="off" value="' + esc(fm.pu || "") + '"></label>' +
+    '<label class="mf"><span>Delivery #</span><input id="nn-del" type="text" maxlength="60" autocomplete="off" value="' + esc(fm.del || "") + '"></label></div>' +
+    '<div class="modal-ft"><button class="btn" id="modal-cancel">Cancel</button><button class="btn pri" id="nn-save" data-key="' + esc(key) + '">Save</button></div>');
+  setTimeout(function () { var i = $("#nn-pu"); if (i) i.focus(); }, 0);
+}
+function noteNumbersSave() {
+  var b = $("#nn-save"); if (!b) return;
+  var key = b.dataset.key, t = { key: key };
+  var before = JSON.parse(JSON.stringify((CELLS[key] && CELLS[key].fmt) || {}));
+  var patch = { pu: ($("#nn-pu").value || "").trim(), del: ($("#nn-del").value || "").trim() };
+  closeModal();
+  fmtApply(t, patch, false).then(function () {
+    histPush("note numbers", function () { return fmtSetFull(t, before); }, function () { return fmtApply(t, patch, false); });
+  }).catch(function (e) { toast(e.message, true); });
+}
+document.addEventListener("click", function (e) { if (e.target.closest("#nn-save")) noteNumbersSave(); });
+document.addEventListener("keydown", function (e) { if (e.key === "Enter" && e.target && (e.target.id === "nn-pu" || e.target.id === "nn-del")) { e.preventDefault(); noteNumbersSave(); } });
 function runPasteLoad() {
   var ta = $("#paste-load-text"), text = ta ? ta.value : "", go = $("#paste-load-go"), noteKey = go && go.dataset.notekey;
   if (!noteKey && text.replace(/\s/g, "").length < 20) { toast("Paste the load info first.", true); return; }
@@ -11585,12 +11616,19 @@ function moveLoad(oid, from, to) {
   // blocking the drop from reaching that path at all.
   if (to !== "STAGE" && CELLS[to] && CELLS[to].oid && CELLS[to].oid !== oid)
     return Promise.reject(new Error("that slot is occupied"));
+  // The board moves at once; the save runs behind it. If the save fails the cells and Staging go back and the error shows.
+  var keep = { from: from && from !== "STAGE" ? CELLS[from] : undefined, to: to !== "STAGE" ? CELLS[to] : undefined, staged: STAGED.slice() };
+  function putBack() {
+    if (from && from !== "STAGE") { if (keep.from) CELLS[from] = keep.from; else delete CELLS[from]; repaintCell(from); }
+    if (to !== "STAGE") { if (keep.to) CELLS[to] = keep.to; else delete CELLS[to]; repaintCell(to); }
+    STAGED = keep.staged; renderRail();
+  }
   var op;
   if (to === "STAGE") {
-    op = api("unschedule", { order_id: oid }).then(function () {
-      if (from && from !== "STAGE") { delete CELLS[from]; repaintCell(from); }
-      if (STAGED.indexOf(oid) < 0) STAGED.push(oid);
-    });
+    if (from && from !== "STAGE") { delete CELLS[from]; repaintCell(from); }
+    if (STAGED.indexOf(oid) < 0) STAGED.push(oid);
+    renderRail();
+    op = api("unschedule", { order_id: oid });
   } else {
     var p = to.split("|");
     // Outside-carrier lane (D115/D122): drops straight into place with no
@@ -11599,12 +11637,12 @@ function moveLoad(oid, from, to) {
     var placeCall = p[0] === CARRIER_TID
       ? api("load/carrier", { order_id: oid, date: p[1], slot: +p[2] })
       : api("schedule", { truck_id: p[0], date: p[1], slot: +p[2], order_id: oid });
-    op = placeCall.then(function () {
-      if (from === "STAGE") STAGED = STAGED.filter(function (x) { return x !== oid; });
-      else if (from && from !== "STAGE") { delete CELLS[from]; repaintCell(from); }
-      CELLS[to] = { oid: oid }; repaintCell(to);
-    });
+    if (from === "STAGE") STAGED = STAGED.filter(function (x) { return x !== oid; });
+    else if (from && from !== "STAGE") { delete CELLS[from]; repaintCell(from); }
+    CELLS[to] = { oid: oid }; repaintCell(to); renderRail();
+    op = placeCall;
   }
+  op = op.catch(function (e) { putBack(); throw e; });
   return op.then(function () {
     renderRail(); DB.loads = null; return api("bootstrap").then(function (d) { DB = d; });
   });
@@ -11613,7 +11651,13 @@ function scheduleNote(key, text) {
   var p = key.split("|");
   var body = { truck_id: p[0], date: p[1], slot: +p[2], action: text === "" ? "clear" : "note" };
   if (text) body.body = text;
-  return api("schedule", body).then(function () {
+  // The cell shows the new text at once; the save runs behind it. A failed save puts the old text back and shows the error.
+  var was = CELLS[key] ? CELLS[key].text || "" : "";
+  noteLocal(key, text);
+  return api("schedule", body).catch(function (e) { noteLocal(key, was); throw e; });
+}
+function noteLocal(key, text) {
+  (function () {
     // Preserve any pre-applied formatting/color on the cell (D80/D82) — the server
     // keeps the fmt row when clearing content, so the local model must too:
     // clearing text keeps fmt/category (Sheets parity), dropping the entry only
@@ -11631,7 +11675,7 @@ function scheduleNote(key, text) {
     else if (keepFmt) CELLS[key] = { text: "", fmt: prev.fmt, cat: prev.cat, catId: prev.catId };
     else delete CELLS[key];
     repaintCell(key);
-  });
+  })();
 }
 /* The driver tab note (D140) lives on the ORDER (driver_note), not the load —
    so unlike scheduleNote this writes through /api/order/update, then
@@ -11641,11 +11685,13 @@ function scheduleNote(key, text) {
    Driver Tabs' many note boxes, the same class of bug a drawer field's
    full rebuild used to hit (D122/D128). */
 function driverNoteSet(oid, key, note) {
+  var o = order(oid), was = o ? o.driver_note : null;
+  if (o) { o.driver_note = note; repaintCell(key); refreshDrawerChipPreview(); }   // shown at once, saved behind it
   return api("order/update", { id: oid, driver_note: note }).then(function (row) {
-    var o = order(oid); if (o && row) o.driver_note = row.driver_note;
+    if (o && row) o.driver_note = row.driver_note;
     repaintCell(key);
     refreshDrawerChipPreview();
-  });
+  }, function (e) { if (o) { o.driver_note = was; repaintCell(key); refreshDrawerChipPreview(); } throw e; });
 }
 /* Driver Tabs' PO/PU# and Delivery# columns (D185) — same two order fields
    the pushed sheet's E/F columns read, edited here the same lightweight
@@ -11939,6 +11985,9 @@ function openCtxMenu(x, y, key) {
   if (hasChip) items.push({ a: "open", t: "Open order" }, { a: "copy", t: "Copy chip" }, { a: "clear", t: "Clear cell" });
   else items.push({ a: "paste", t: "Paste chip" });
   if (!hasChip && cv && cv.text && String(cv.text).trim() && !cellOff) items.push({ a: "toload", t: "Turn into load" });
+  // A note can carry a PO / PU # and Delivery # for the driver; they go out with Publish Schedule.
+  var realTruck = DB.trucks.some(function (t) { return t.id === truckId; }), fmN = (cv && cv.fmt) || {};
+  if (!hasChip && !cellOff && !isOff && realTruck && !many) items.push({ a: "nums", t: fmN.pu || fmN.del ? "Edit numbers" : "Add numbers" });
   var m = document.createElement("div");
   m.id = "ctxmenu"; m.className = "ctxmenu";
   m.innerHTML = items.map(function (it) { return '<button data-a="' + it.a + '">' + it.t + "</button>"; }).join("");
@@ -11956,6 +12005,7 @@ function openCtxMenu(x, y, key) {
     else if (a === "copy") copyCell(key);
     else if (a === "paste") pasteCell(key);
     else if (a === "toload") pasteLoadModal(key, cv.text);
+    else if (a === "nums") noteNumbersModal(key);
     else if (a === "clear") clearCellKey(key);
   });
 }
@@ -12977,12 +13027,16 @@ function fmtApply(t, patch, replace) {
       repaintGridCell(t.table, t.id, t.field);
     });
   }
-  var p = t.key.split("|");
-  return api("cell/format", { truck_id: p[0], date: p[1], slot: +p[2], patch: patch, replace: !!replace }).then(function () {
-    var cv = CELLS[t.key]; if (!cv) cv = CELLS[t.key] = { text: "", fmt: {} };
-    cv.fmt = mergeFmt(cv.fmt, patch, replace);
-    if (!cv.oid && !(cv.text || "").trim() && !cv.catId && Object.keys(cv.fmt).length === 0) delete CELLS[t.key];
+  // A Scheduler cell changes at once; the save runs behind it. A failed save puts the old look back and shows the error.
+  var p = t.key.split("|"), had = CELLS[t.key] ? JSON.parse(JSON.stringify(CELLS[t.key])) : null;
+  var cv = CELLS[t.key]; if (!cv) cv = CELLS[t.key] = { text: "", fmt: {} };
+  cv.fmt = mergeFmt(cv.fmt, patch, replace);
+  if (!cv.oid && !(cv.text || "").trim() && !cv.catId && Object.keys(cv.fmt).length === 0) delete CELLS[t.key];
+  repaintCell(t.key);
+  return api("cell/format", { truck_id: p[0], date: p[1], slot: +p[2], patch: patch, replace: !!replace }).catch(function (e) {
+    if (had) CELLS[t.key] = had; else delete CELLS[t.key];
     repaintCell(t.key);
+    throw e;
   });
 }
 /* Replace a target's whole fmt (undo path). */

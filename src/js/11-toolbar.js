@@ -142,12 +142,16 @@ function fmtApply(t, patch, replace) {
       repaintGridCell(t.table, t.id, t.field);
     });
   }
-  var p = t.key.split("|");
-  return api("cell/format", { truck_id: p[0], date: p[1], slot: +p[2], patch: patch, replace: !!replace }).then(function () {
-    var cv = CELLS[t.key]; if (!cv) cv = CELLS[t.key] = { text: "", fmt: {} };
-    cv.fmt = mergeFmt(cv.fmt, patch, replace);
-    if (!cv.oid && !(cv.text || "").trim() && !cv.catId && Object.keys(cv.fmt).length === 0) delete CELLS[t.key];
+  // A Scheduler cell changes at once; the save runs behind it. A failed save puts the old look back and shows the error.
+  var p = t.key.split("|"), had = CELLS[t.key] ? JSON.parse(JSON.stringify(CELLS[t.key])) : null;
+  var cv = CELLS[t.key]; if (!cv) cv = CELLS[t.key] = { text: "", fmt: {} };
+  cv.fmt = mergeFmt(cv.fmt, patch, replace);
+  if (!cv.oid && !(cv.text || "").trim() && !cv.catId && Object.keys(cv.fmt).length === 0) delete CELLS[t.key];
+  repaintCell(t.key);
+  return api("cell/format", { truck_id: p[0], date: p[1], slot: +p[2], patch: patch, replace: !!replace }).catch(function (e) {
+    if (had) CELLS[t.key] = had; else delete CELLS[t.key];
     repaintCell(t.key);
+    throw e;
   });
 }
 /* Replace a target's whole fmt (undo path). */

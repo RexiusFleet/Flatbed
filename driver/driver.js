@@ -529,20 +529,20 @@
                     var isP = x.stop_type === "pickup", n = isP ? ++cp : ++cd, tot = isP ? nP : nD;
                     lines.push("", "<b>" + (isP ? "PICK" : "DROP") + (tot > 1 ? " " + n : "") + ":</b> " + esc(stopLine(x.name, x.address, x.city, x.state)) + placePhone(x.location_id, x.phone) + apptTag(x.notes));
                 });
-                return lsHtml(lines);
+                return lsHtml(lines) + flagsHtml(loadFlags(o));
             }
             var pick = stopLine(o.pickup_name, o.pickup_address, o.pickup_city, o.pickup_state);
             var drop = stopLine(o.delivery_name, o.delivery_address, o.delivery_city, o.delivery_state);
             return lsHtml(lines.concat(["<b>PICK:</b> " + esc(pick) + placePhone(o.pickup_location_id, o.pickup_phone) + apptTag(apptLabel(o, "pick", day)),
-            "<b>DROP:</b> " + esc(drop) + placePhone(o.delivery_location_id, o.delivery_phone) + apptTag(apptLabel(o, "drop", day))]));
+            "<b>DROP:</b> " + esc(drop) + placePhone(o.delivery_location_id, o.delivery_phone) + apptTag(apptLabel(o, "drop", day))])) + flagsHtml(loadFlags(o));
         }
         // Internal freight: its Pickup and Drop (when either is set) under the load info, printed like an external load's.
         if (o && o.is_transfer && (o.pickup_name || o.delivery_name)) {
             return loadTextHtml(r.chip) + '<div style="margin-top:6px">' + lsHtml(["<b>PICK:</b> " + esc(stopLine(o.pickup_name, o.pickup_address, o.pickup_city, o.pickup_state)) + placePhone(o.pickup_location_id, o.pickup_phone),
-                "<b>DROP:</b> " + esc(stopLine(o.delivery_name, o.delivery_address, o.delivery_city, o.delivery_state)) + placePhone(o.delivery_location_id, o.delivery_phone)]) + "</div>";
+                "<b>DROP:</b> " + esc(stopLine(o.delivery_name, o.delivery_address, o.delivery_city, o.delivery_state)) + placePhone(o.delivery_location_id, o.delivery_phone)]) + "</div>" + flagsHtml(loadFlags(o));
         }
         // Bag orders: the same EARLY / ANYTIME and FORKLIFT boxes as Current Week.
-        var fl = o && o.kind === "internal" && !o.is_transfer ? flagsHtml(bagFlags(o)) : "";
+        var fl = flagsHtml((o && o.kind === "internal" && !o.is_transfer ? bagFlags(o) : []).concat(loadFlags(o)));
         return loadTextHtml(r.chip) + (fl ? '<div style="margin-top:6px">' + fl + "</div>" : "");
     }
     function ordNo(o) { return o && o.rexius_order_no || ""; }
@@ -777,6 +777,13 @@
         if (fk) flags.push(fk === "nf" || fk === "none" || fk === "no" || fk === "no forklift" ? "NO FORKLIFT" : fk.indexOf("spyder") >= 0 ? "SPYDER" : "FORKLIFT");
         return flags;
     }
+    // TARP / CURTAIN VAN, set on the order in the dashboard (sent with the published schedule as order_flags).
+    function loadFlags(o) {
+        var f = (o && S.payload && S.payload.order_flags && S.payload.order_flags[o.id]) || o || {}, out = [];
+        if (f.tarp) out.push("TARP");
+        if (f.curtain_van) out.push("CURTAIN VAN");
+        return out;
+    }
     function flagsHtml(flags) {
         return flags.length ? '<div class="flags">' + flags.map(function (x) { return '<span class="flag">' + esc(x) + "</span>"; }).join("") + "</div>" : "";
     }
@@ -803,6 +810,7 @@
                 '<span class="nowrap">' + esc(ordNo(o) || "no order #") + "</span></div>";
             flags = bagFlags(o);
         }
+        flags = flags.concat(loadFlags(o));
         var note = o.driver_note && !(o.is_transfer && !o.notes) ? '<div class="dnote">&#9998; ' + esc(o.driver_note) + "</div>" : "";
         if (ext) {
             // Every load a driver sees has been pushed, so it wears the pushed look:
@@ -812,7 +820,7 @@
             var appt = hasAppt(o);
             return '<div class="chip xchip' + (tint ? " tinted" : "") + (appt ? " has-appt" : "") + (cls ? " " + cls : "") + '" style="--edge:' + edge +
                 (tint ? ";background:color-mix(in srgb," + esc(tint) + " 17%,var(--panel))" : "") + '"' + (attrs || "") + ">" +
-                (appt ? '<span class="appt-ind">APPT</span>' : "") + '<div class="who">' + esc(title) + "</div>" + meta + note + "</div>";
+                (appt ? '<span class="appt-ind">APPT</span>' : "") + '<div class="who">' + esc(title) + "</div>" + meta + flagsHtml(flags) + note + "</div>";
         }
         var edge2 = r.color || (o.cust_timing === "early" ? "var(--early)" : "var(--anytime)");
         return '<div class="chip' + (r.color ? " filled" : "") + (o.is_transfer ? " xfer" : "") + (cls ? " " + cls : "") + '" style="--edge:' + edge2 + ";" + fillStyle(r.color) + '"' + (attrs || "") + ">" +
@@ -1142,6 +1150,15 @@
                 S.chipTitle[key] = String(r.chip || "").split("\n")[0];
                 if (r.off_cell) { h += '<div class="off-cell off-hatch"><div class="off-label">' + esc(r.chip || "OFF") + "</div></div>"; return; }
                 if (!r.chip && !r.notes) return;
+                // A note with numbers (right-click > Add numbers on the dashboard) sits in the columns like a load, so the PO / PU # and Delivery # line up.
+                if (!isLoad && (r.po_number || r.delivery_number)) {
+                    h += '<div><div class="load-txt' + (r.color ? "" : " unfilled") + '" style="' + fillStyle(r.color) + '">' + loadTextHtml(r.chip) + "</div></div>" +
+                        '<div class="mono"></div><div class="dvx-note"></div>' +
+                        '<div class="mono">' + esc(r.po_number || "") + "</div>" +
+                        '<div class="mono">' + esc(r.delivery_number || "") + "</div>" +
+                        '<div class="mono"></div><div></div>';
+                    return;
+                }
                 if (!isLoad) { h += '<div class="dvx-note-row"' + (r.color ? ' style="' + fillStyle(r.color) + '"' : "") + ">" + esc(r.chip) + "</div>"; return; }
                 h += '<div><div class="load-txt' + (r.color ? "" : " unfilled") + '" style="' + fillStyle(r.color) + '">' + storeMapBtn(key) + tabChipHtml(key, r) +
                     '<div class="chip-scan">' + scanBtn(key) + filesHtml(key) + "</div></div></div>" +
@@ -1169,7 +1186,14 @@
                 if (r.off_cell) { h += '<div class="drv-card off off-hatch"><div class="off-label">' + esc(r.chip || "OFF") + "</div></div>"; return; }
                 var key = d.truck_id + "|" + ds + "|" + (s + 1), isLoad = !!S.loadKeys[key];   // typed cells: text only
                 S.chipTitle[key] = String(r.chip || "").split("\n")[0];
-                if (!isLoad) { h += '<div class="drv-card dvx-note-card"' + (r.color ? ' style="' + fillStyle(r.color) + '"' : "") + ">" + esc(r.chip) + "</div>"; return; }
+                if (!isLoad) {
+                    var nfl = [["PO / PU #", r.po_number], ["Delivery #", r.delivery_number]].filter(function (f) { return f[1]; });
+                    if (!nfl.length) { h += '<div class="drv-card dvx-note-card"' + (r.color ? ' style="' + fillStyle(r.color) + '"' : "") + ">" + esc(r.chip) + "</div>"; return; }
+                    // A note with numbers: the text, then the numbers the same way a load shows them.
+                    h += '<div class="drv-card"><div class="load-txt' + (r.color ? "" : " unfilled") + '" style="' + fillStyle(r.color) + '">' + loadTextHtml(r.chip) + "</div>" +
+                        "<dl>" + nfl.map(function (f) { return "<dt>" + f[0] + "</dt><dd>" + esc(f[1]) + "</dd>"; }).join("") + "</dl></div>";
+                    return;
+                }
                 var fields = [["Rexius Order #", rexiusOrderNo(key)], ["PO / PU #", r.po_number],
                 ["Delivery #", r.delivery_number], ["Load #", loadNo(key)]].filter(function (f) { return f[1]; });
                 h += '<div class="drv-card"><div class="load-txt' + (r.color ? "" : " unfilled") + '" style="' + fillStyle(r.color) + '">' + storeMapBtn(key) + tabChipHtml(key, r) + "</div>" +
@@ -1474,6 +1498,7 @@
             bag("o22", "McKenzie River Garden", "Springfield", "Has forklift", "early", false, "07-2609-1236", 20),
             bag("o23", "Florence Coast Supply", "Florence", "Has forklift", "anytime", false, "07-2609-1238", 14)
         ];
+        orders[2].tarp = true; orders[7].curtain_van = true;   // o3 a tarp load, o8 a curtain van (sample TARP / CURTAIN VAN boxes)
         // [truck, dayIndex, slot, orderId]
         var plan = [
             ["t1", 0, 1, "o1"], ["t1", 0, 2, "o2"], ["t1", 1, 1, "o3"], ["t1", 2, 1, "o4"], ["t1", 2, 2, "o5"], ["t1", 3, 1, "o6"], ["t1", 4, 1, "o7"],
@@ -1501,6 +1526,7 @@
         ["t5", 2, 1, "Training ride-along with Luis", null], ["t4", 4, 1, "Shop day: tires and DOT inspection", null], ["t1", 3, 2, "PM service at shop, 1:30", null]]
             .filter(function (x) { return dates[x[1]]; })
             .map(function (x) { return { truck_id: x[0], scheduled_date: dates[x[1]], slot: x[2], body: x[3], fmt: x[4] ? { fill: x[4] } : {}, cat_color: null }; });
+        if (notes[0] && notes[0].truck_id === "t1") notes[0].fmt = { pu: "PU 60412", del: "7731" };   // a sample note with numbers (right-click > Add numbers)
         var off = [["t2", 3], ["t3", 4], ["t5", 3], ["t5", 4]].filter(function (x) { return dates[x[1]]; })
             .map(function (x) { return { truck_id: x[0], off_date: dates[x[1]] }; });
         // A multi-stop demo load (o20): one pick and two drops, each with typed appointment text.

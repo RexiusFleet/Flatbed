@@ -117,7 +117,14 @@ function cellInner(key, drv) {
   if (fm.italic) st += "font-style:italic;";
   if (fm.size) { var _fs = parseInt(fm.size, 10); if (_fs > 0) st += "font-size:" + _fs + "px;"; }
   if (cssFont(fm.font)) st += "font-family:" + cssFont(fm.font) + ";";
-  return '<div class="txt"' + (st ? ' style="' + st + '"' : "") + ">" + esc(v.text || "") + "</div>";
+  return '<div class="txt"' + (st ? ' style="' + st + '"' : "") + ">" + esc(v.text || "") + "</div>" + noteNumsHtml(fm, st);
+}
+// PO / PU # and Delivery # on a note (right-click > Add numbers): a small line under the text. The driver's tab shows them like a load's.
+function noteNumsHtml(fm, st) {
+  // "PU" / "Del" in front only of a bare number (one typed as "PU 5521" keeps its own label)
+  var tag = function (lbl, v) { v = String(v || "").trim(); return !v ? "" : /^\d/.test(v) ? lbl + " " + v : v; };
+  var parts = [tag("PU", fm && fm.pu), tag("Del", fm && fm.del)].filter(Boolean);
+  return parts.length ? '<div class="note-nums"' + (st ? ' style="' + st.replace(/font-size:[^;]*;/, "") + '"' : "") + ">" + esc(parts.join(" · ")) + "</div>" : "";
 }
 /* Effective fill for a non-chip cell: manual fmt.fill wins over the category/
    conditional color (D67). */

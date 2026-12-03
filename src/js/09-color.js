@@ -180,6 +180,9 @@ function openCtxMenu(x, y, key) {
   if (hasChip) items.push({ a: "open", t: "Open order" }, { a: "copy", t: "Copy chip" }, { a: "clear", t: "Clear cell" });
   else items.push({ a: "paste", t: "Paste chip" });
   if (!hasChip && cv && cv.text && String(cv.text).trim() && !cellOff) items.push({ a: "toload", t: "Turn into load" });
+  // A note can carry a PO / PU # and Delivery # for the driver; they go out with Publish Schedule.
+  var realTruck = DB.trucks.some(function (t) { return t.id === truckId; }), fmN = (cv && cv.fmt) || {};
+  if (!hasChip && !cellOff && !isOff && realTruck && !many) items.push({ a: "nums", t: fmN.pu || fmN.del ? "Edit numbers" : "Add numbers" });
   var m = document.createElement("div");
   m.id = "ctxmenu"; m.className = "ctxmenu";
   m.innerHTML = items.map(function (it) { return '<button data-a="' + it.a + '">' + it.t + "</button>"; }).join("");
@@ -197,6 +200,7 @@ function openCtxMenu(x, y, key) {
     else if (a === "copy") copyCell(key);
     else if (a === "paste") pasteCell(key);
     else if (a === "toload") pasteLoadModal(key, cv.text);
+    else if (a === "nums") noteNumbersModal(key);
     else if (a === "clear") clearCellKey(key);
   });
 }

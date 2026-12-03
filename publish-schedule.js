@@ -194,6 +194,8 @@ function buildPayload(dates, data) {
             // a typed cell, or a cell that is only colored: the color goes out with or without text
             row.chip = note.body || "";
             row.color = nf.fill ? nf.fill : (_a = note.cat_color) != null ? _a : null;
+            // PO / PU # and Delivery # put on a note (right-click > Add numbers): the driver's own tab shows them like a load's.
+            if (!compact) { row.po_number = String(nf.pu || "").trim(); row.delivery_number = String(nf.del || "").trim(); }
           }
         }
         out.push(row);
