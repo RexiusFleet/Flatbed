@@ -174,6 +174,8 @@ function openCtxMenu(x, y, key) {
   var isOff = !!OFFDAYS[truckId + "|" + ds], hasChip = !!(cv && cv.oid);
   var many = selectedKeys(key).length > 1, cellOff = cellIsOff(key);
   var items = [];
+  // An empty cell: make a new order that goes right in it.
+  if (!hasChip && !cellOff && !isOff && !many && !(cv && cv.text && String(cv.text).trim())) items.push({ a: "neworder", t: "New order" });
   // two ways to give time off: just these cells (a partial day), or the truck's whole day
   if (!hasChip) items.push({ a: "celloff", t: (cellOff ? "Clear " : "Mark ") + (many ? "selected cells" : "this cell") + " off" });
   items.push({ a: "off", t: isOff ? "Clear whole day off" : "Mark whole day off" });
@@ -203,6 +205,7 @@ function openCtxMenu(x, y, key) {
     else if (a === "paste") pasteCell(key);
     else if (a === "toload") pasteLoadModal(key, cv.text);
     else if (a === "nums") noteNumbersModal(key);
+    else if (a === "neworder") newOrderModal(key);
     else if (a === "pubtruck") publishTruckAsk(truckId);
     else if (a === "clear") clearCellKey(key);
   });
@@ -499,6 +502,29 @@ document.addEventListener("contextmenu", function (e) {
     }
   }
 
+  /* A load in Staging: put it on hold (or back). */
+  var stChip = e.target.closest && e.target.closest('#rail [data-from="STAGE"][data-oid]');
+  if (stChip) {
+    var so = order(stChip.dataset.oid);
+    if (so) {
+      e.preventDefault();
+      var held = stageOnHold(so), sid = so.id, items = [
+        { label: "Open order", run: function () { openOrder(sid); } },
+        { label: "Copy order", run: function () { copyOrderRun(sid); } },
+        { label: held ? "Take off hold" : "Put on hold", run: function () { stageHold(sid, !held); } },
+        { label: "Remove from Staging", run: function () { STAGED = STAGED.filter(function (x) { return x !== sid; }); renderRail(); } }
+      ];
+      if (canCancelOrder(so)) items.push({ label: "Cancel order", danger: true, run: function () {
+        confirmModal("Cancel " + (so.rexius_order_no || so.broker_load_no || buildChip(so).title || "this order") + "? It stays on file, comes off Staging and every report, and can be restored later.", function () {
+          api("order/cancel", { id: sid, cancelled: true }).then(function () { STAGED = STAGED.filter(function (x) { return x !== sid; }); return reload(); })
+            .then(function () { toast("Order cancelled. It stays on file."); }).catch(function (err) { toast(err.message, true); });
+        }, "Cancel Order", false, "Never Mind");
+      } });
+      if (canDeleteOrder(so)) items.push({ label: "Delete order…", danger: true, run: function () { delOrderModal(sid); } });
+      openMenu(e.clientX, e.clientY, items);
+      return;
+    }
+  }
   /* A truck's column header: publish just that driver. */
   var trkTh = e.target.closest && e.target.closest("th.trkcol[data-truckid]");
   if (trkTh) {

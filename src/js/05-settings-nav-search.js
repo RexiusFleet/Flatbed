@@ -260,7 +260,7 @@ function stageFromDB() {
 function stageWrite(id, val) {
   var o = order(id); if (!o) return Promise.resolve();
   var cur = Object.assign({}, o.autofill || {});
-  if (val == null) delete cur._staged; else cur._staged = val;
+  if (val == null) { delete cur._staged; delete cur._hold; } else cur._staged = val;   // leaving Staging also ends its hold
   var next = Object.keys(cur).length ? cur : null;
   o.autofill = next;
   return api("order/update", { id: id, autofill: next });
@@ -281,6 +281,18 @@ function stageSyncUp() {
   Promise.all(ops).catch(function (e) { toast("Couldn't save Staging: " + (e && e.message || "try again"), true); })
     .then(function () { STAGE.writes--; });
 }
+/* On hold (right-click a staged load > Put on hold): it stays in Staging, under its own ON HOLD line at the bottom, grayed out,
+   so it doesn't crowd the loads being worked. Saved on the order next to the Staging mark (orders.autofill._hold), so both
+   dispatchers see it; it ends when the load leaves Staging. */
+function stageOnHold(o) { return !!(o && o.autofill && o.autofill._hold); }
+function stageHold(id, on) {
+  var o = order(id); if (!o) return;
+  var cur = Object.assign({}, o.autofill || {});
+  if (on) cur._hold = true; else delete cur._hold;
+  var next = Object.keys(cur).length ? cur : null, was = o.autofill;
+  o.autofill = next; renderRail();
+  api("order/update", { id: id, autofill: next }).catch(function (e) { o.autofill = was; renderRail(); toast(e.message, true); });
+}
 function railCompare(a, b) {
   var oa = order(a), ob = order(b);
   var da = oa && oa.order_date ? String(oa.order_date).slice(0, 10) : "", db = ob && ob.order_date ? String(ob.order_date).slice(0, 10) : "";
@@ -295,11 +307,11 @@ function renderRail() {
     var c = buildChip(o);
     return (c.title + " " + c.line).toLowerCase().indexOf(Q.toLowerCase()) >= 0;
   });
-  // Grouped by kind, each group under a labeled line: External, Bag Orders, Internal Freight.
-  var groups = [["External", []], ["Bag Orders", []], ["Internal Freight", []]];
+  // Grouped by kind, each group under a labeled line: External, Bag Orders, Internal Freight; loads on hold last, under On Hold.
+  var groups = [["External", []], ["Bag Orders", []], ["Internal Freight", []], ["On Hold", []]];
   list.forEach(function (id) {
     var o = order(id); if (!o) return;
-    groups[o.is_transfer ? 2 : isExt(o) ? 0 : 1][1].push(id);
+    groups[stageOnHold(o) ? 3 : o.is_transfer ? 2 : isExt(o) ? 0 : 1][1].push(id);
   });
   // Each group: oldest order date first; the same day A to Z by the name on the chip; no order date last.
   groups.forEach(function (g) { g[1].sort(railCompare); });
@@ -309,7 +321,7 @@ function renderRail() {
     return '<div class="rail-div' + (shut ? " shut" : "") + '" data-railgrp="' + esc(g[0]) + '" role="button" tabindex="0" aria-expanded="' + !shut +
       '" title="' + (shut ? "Show" : "Hide") + " " + esc(g[0]) + '"><span>' + esc(g[0]) + "</span>" + (shut ? '<b class="rail-ct">' + g[1].length + "</b>" : "") +
       '<i class="rail-arr">' + (shut ? "&darr;" : "&uarr;") + "</i></div>" +
-      (shut ? "" : g[1].map(function (id) { return chipHtml(order(id), true, 'data-from="STAGE"'); }).join(""));
+      (shut ? "" : g[1].map(function (id) { var c = chipHtml(order(id), true, 'data-from="STAGE"'); return g[0] === "On Hold" ? '<div class="rail-held">' + c + "</div>" : c; }).join(""));
   }).join("") : emptyStateHtml(Q ? "No matches for “" + Q + "”" : "Nothing staged");
   $("#stage-ct").textContent = STAGED.filter(function (id) { return order(id); }).length;
   stageSyncUp();
@@ -773,6 +785,14 @@ function render() {
     }
   }
 }
+function placeNewOrder(oid, key) {
+  if (CELLS[key] && (CELLS[key].oid || (CELLS[key].text || "").trim())) { toast("That cell isn't empty any more, so the new order is in Staging.", true); return; }
+  moveLoad(oid, "STAGE", key).then(function () {
+    render();
+    histPush("place new order", function () { return moveLoad(oid, key, "STAGE"); }, function () { return moveLoad(oid, "STAGE", key); });
+    toast("The new order is in that cell.");
+  }).catch(function (e) { toast("The order was made but couldn't go in that cell: " + e.message, true); });
+}
 var LAST_VIEW_KEY = null, SCHED_KEEP = false, DRIVER_BOOTED = false;
 var AUTOSTAGE_OFF = false;
 function reload() { RELOADING++; return api("bootstrap").then(function (d) {
@@ -787,7 +807,13 @@ function reload() { RELOADING++; return api("bootstrap").then(function (d) {
   if (prevIds && prevIds.length && !AUTOSTAGE_OFF) {
     var seenIds = {}; prevIds.forEach(function (id) { seenIds[id] = 1; });
     var pmNew = placement();
-    (d.orders || []).forEach(function (o) { if (!seenIds[o.id] && canStageOrder(o, pmNew[o.id])) STAGED.push(o.id); });
+    var fresh = [];
+    (d.orders || []).forEach(function (o) { if (!seenIds[o.id] && canStageOrder(o, pmNew[o.id])) { STAGED.push(o.id); fresh.push(o.id); } });
+    // New order from a Scheduler cell's right-click: the first one made goes into that cell (within 10 minutes of asking).
+    if (fresh.length && typeof PLACE_INTO !== "undefined" && PLACE_INTO && Date.now() - PLACE_INTO.at < 10 * 60000) {
+      var pkey = PLACE_INTO.key, pid = fresh[0]; PLACE_INTO = null;
+      setTimeout(function () { placeNewOrder(pid, pkey); }, 0);
+    }
   }
   schedNode = null; render();
   if (typeof rptOnReload === "function") rptOnReload();

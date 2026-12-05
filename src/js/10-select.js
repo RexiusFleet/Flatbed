@@ -293,12 +293,15 @@ document.addEventListener("scroll", positionFillHandle, true);
    `body`) and the source clears via the same scheduleNote(key,"") call
    D82's "clearing keeps fmt" behavior already uses elsewhere — no attempt
    to also carry fmt/category across, consistent rather than a special case. */
+/* 2026-12-04: it moves the whole cell like Sheets — the text AND its look (color, bold, borders, a note's PO / Delivery numbers,
+   an off mark) — a colored cell with no text can be moved too, and the selected cell's edge shows the move cursor. */
 var NOTEDRAG = null;
-var NOTE_BORDER_PX = 6;
+var NOTE_BORDER_PX = 7;
+function noteHasData(cv) { return !!(cv && !cv.oid && ((cv.text && String(cv.text).trim()) || (cv.fmt && Object.keys(cv.fmt).length))); }
 function noteDragSourceTd(e) {
   if (!SEL || SEL.dataset.key == null) return null;
   var cv = CELLS[SEL.dataset.key];
-  if (!cv || cv.oid || !cv.text) return null;              // real text note only, never a load or blank cell
+  if (!noteHasData(cv)) return null;                        // a typed or formatted cell only, never a load or a blank cell
   if (e.target.closest("td[data-key]") !== SEL) return null; // only the selection's own border
   var r = SEL.getBoundingClientRect();
   var nearEdge = e.clientX - r.left <= NOTE_BORDER_PX || r.right - e.clientX <= NOTE_BORDER_PX ||
@@ -322,7 +325,8 @@ function noteDragAutoScrollTick() {
 function noteDragStart(e, td) {
   var wrap = td.closest(".grid-wrap"); if (!wrap) return;
   e.preventDefault(); e.stopImmediatePropagation();
-  NOTEDRAG = { source: td, key: td.dataset.key, text: CELLS[td.dataset.key].text, wrap: wrap,
+  var src = CELLS[td.dataset.key];
+  NOTEDRAG = { source: td, key: td.dataset.key, text: src.text || "", fmt: JSON.parse(JSON.stringify(src.fmt || {})), wrap: wrap,
                target: null, lastX: e.clientX, lastY: e.clientY,
                scrollTimer: setInterval(noteDragAutoScrollTick, 16) };
   td.classList.add("note-dragging");
@@ -338,17 +342,37 @@ function noteDragEnd() {
   clearInterval(NOTEDRAG.scrollTimer);
   NOTEDRAG.source.classList.remove("note-dragging");
   if (NOTEDRAG.target) NOTEDRAG.target.classList.remove("note-drop-target");
-  var fromKey = NOTEDRAG.key, toKey = NOTEDRAG.target && NOTEDRAG.target.dataset.key, text = NOTEDRAG.text;
+  var fromKey = NOTEDRAG.key, toKey = NOTEDRAG.target && NOTEDRAG.target.dataset.key, text = NOTEDRAG.text, fmt = NOTEDRAG.fmt;
   NOTEDRAG = null;
   if (!toKey || toKey === fromKey) return;
+  var was = CELLS[toKey] || {}, wasText = was.text || "", wasFmt = JSON.parse(JSON.stringify(was.fmt || {}));
+  // put one cell's text and look in place (each step shows at once and saves behind)
+  function put(key, t, f) {
+    var cur = CELLS[key] || {};
+    var saved = (cur.text || "") === t ? Promise.resolve() : scheduleNote(key, t);
+    // the look shows right away too; it is saved after the text, one after the other
+    var cv = CELLS[key] || (CELLS[key] = { text: "", fmt: {} });
+    cv.fmt = JSON.parse(JSON.stringify(f || {}));
+    if (!cv.oid && !(cv.text || "").trim() && !cv.catId && !Object.keys(cv.fmt).length) delete CELLS[key];
+    repaintCell(key);
+    return saved.then(function () { return fmtSetFull({ key: key }, f); });
+  }
+  function doMove() { return put(toKey, text, fmt).then(function () { return put(fromKey, "", {}); }); }
+  function undoMove() { return put(fromKey, text, fmt).then(function () { return put(toKey, wasText, wasFmt); }); }
   confirmHistoricalMove(fromKey, toKey, function () {
-    scheduleNote(toKey, text).then(function () { return scheduleNote(fromKey, ""); }).then(function () {
-      histPush("move note",
-        function () { return scheduleNote(fromKey, text).then(function () { return scheduleNote(toKey, ""); }); },
-        function () { return scheduleNote(toKey, text).then(function () { return scheduleNote(fromKey, ""); }); });
+    doMove().then(function () {
+      histPush("move cell", undoMove, doMove);
+      var td = document.querySelector('#main td[data-key="' + CSS.escape(toKey) + '"]');
+      if (td && typeof selectCell === "function") selectCell(td);   // the selection follows the cell, like Sheets
     }).catch(function (err) { toast(err.message, true); });
   });
 }
+// The selected cell's edge shows the move cursor when its contents can be dragged.
+document.addEventListener("pointermove", function (e) {
+  if (NOTEDRAG || (typeof MARQ !== "undefined" && MARQ) || !SEL) return;
+  var on = !!noteDragSourceTd(e);
+  if (on !== !!SEL.classList.contains("note-grab")) SEL.classList.toggle("note-grab", on);
+});
 document.addEventListener("pointerdown", function (e) {
   if (e.target.closest("#fillhandle")) return; // fill handle owns this (checked first, above)
   var td = noteDragSourceTd(e);

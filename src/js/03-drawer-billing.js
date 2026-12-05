@@ -351,13 +351,19 @@ function locTyped(oid, field, currentId) {
   if (t == null || !String(t).trim() || (cur && String(t).trim().toLowerCase() === String(cur.name || "").trim().toLowerCase())) return null;
   return t;
 }
-function locCombo(oid, field, currentId, suggest) {
-  var cur = currentId ? locById(currentId) : null, typed = locTyped(oid, field, currentId);
-  var val = typed != null ? typed : cur ? cur.name : (suggest ? [suggest.name, suggest.city].filter(Boolean).join(", ") : "");
-  return '<div class="loccombo"><input class="cell-i loc-in' + (typed != null ? " loc-unsaved" : "") + '"' +
+// show: which part of the place the box holds — "name" (the default), "address" or "phone". Every box searches the whole
+// Pick/Drop List (name, address, city, phone), so a stop can be found by any of them; only the name box remembers typing that
+// wasn't picked (the others go back to the place's own value).
+function locCombo(oid, field, currentId, suggest, show) {
+  show = show || "name";
+  var cur = currentId ? locById(currentId) : null, typed = show === "name" ? locTyped(oid, field, currentId) : null;
+  var own = !cur ? "" : show === "address" ? routeAddr(cur) : show === "phone" ? String(cur.phone || "").trim() : cur.name;
+  var val = typed != null ? typed : cur ? own : (show === "name" && suggest ? [suggest.name, suggest.city].filter(Boolean).join(", ") : "");
+  var ph = show === "address" ? "Search by address" : show === "phone" ? "Search by phone" : "Search Picks and Drops";
+  return '<div class="loccombo"><input class="cell-i loc-in' + (show !== "name" ? " loc-" + show : "") + (typed != null ? " loc-unsaved" : "") + '"' +
     (typed != null ? ' title="Not set yet: pick it from the list, or + Add New Location"' : "") + ' data-loccombo="' + field + '" data-oid="' + oid +
-    '" data-locid="' + (currentId || "") + '"' + (!currentId && val ? ' data-suggested="1"' : "") +
-    ' value="' + esc(val) + '" placeholder="Search Picks and Drops" autocomplete="off"></div>';
+    '" data-locid="' + (currentId || "") + '"' + (show !== "name" ? ' data-locshow="' + show + '"' : "") + (!currentId && val ? ' data-suggested="1"' : "") +
+    ' value="' + esc(val) + '" placeholder="' + ph + '" autocomplete="off"></div>';
 }
 /* ONE shared panel parked directly on <body>, not a child of whichever
    .loccombo is open (D228 follow-up) — a tracker grid's loccombo lives
@@ -404,9 +410,12 @@ function renderLocSuggest(inp, force) {
   /* Match against ANY field on the location, not just the name (Nate's ask) —
      address, city, state, phone, notes all count, so typing a street or town
      finds the row even when he doesn't remember the company name. */
+  // A number matches with or without its dashes, spaces or dots (5415550142 finds 541-555-0142).
+  var qd = /\d/.test(qv) ? qv.replace(/[\s\-.()\/]+/g, "") : "";
+  if (qd.length < 3) qd = "";
   var matches = !qv ? [] : DB.locations.filter(function (l) {
-    return [l.name, l.address, l.city, l.state, l.phone, l.notes]
-      .filter(Boolean).join(" ").toLowerCase().indexOf(qv) >= 0;
+    var hay = [l.name, l.address, l.city, l.state, l.postal_code, l.phone, l.notes].filter(Boolean).join(" ").toLowerCase();
+    return hay.indexOf(qv) >= 0 || (qd && hay.replace(/[\s\-.()\/]+/g, "").indexOf(qd) >= 0);
   }).slice(0, 8);
   var html = matches.map(function (l) {
     var sub = routeAddr(l);
@@ -445,7 +454,9 @@ function handleLocPick(opt) {
   if (opt.dataset.locpick) {
     delete LOC_TYPED[oid + "|" + field];
     var l = locById(opt.dataset.locpick);
-    inp.value = l ? l.name : ""; inp.dataset.locid = opt.dataset.locpick;
+    // the box shows what it holds: the place's name, or (an Address / Phone search box) its address or phone
+    var shw = inp.dataset.locshow;
+    inp.value = !l ? "" : shw === "address" ? routeAddr(l) : shw === "phone" ? String(l.phone || "") : l.name; inp.dataset.locid = opt.dataset.locpick;
     if (/^stop:/.test(field)) { drawerStopPick(oid, field, opt.dataset.locpick); return; }
     body[field] = opt.dataset.locpick;
     api("order/update", body).then(function (row) { patchOrderLocal(oid, row); }).then(reload).then(function () { if (DRAWER_OID === oid) routeReopen(oid); }).catch(function (e) { toast(e.message, true); });

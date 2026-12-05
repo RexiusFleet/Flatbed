@@ -251,6 +251,10 @@ find it with `grep -n "function name" src/js/*.js`, edit it there, then run
 | One driver's tab with its own days (after Publish one driver) | `driver/driver.js` → `tabWin` (used by `vDriverGrid`, `vDriverCards`, `popCard`) |
 | Scheduler edits showing at once (typing, colors and formats, a load's driver note, moving a load): drawn first, saved behind, put back with the error if the save fails | `08-undo.js` → `scheduleNote` / `noteLocal`, `driverNoteSet`, `moveLoad`; `11-toolbar.js` → `fmtApply` |
 | Header search finds numbers with or without dashes (1212260012 = 12-1226-0012) | `05-settings-nav-search.js` → `searchResults` (`has`, `qd`) |
+| Side window stop list (Pick / Drop): one row per stop, Name / Address / Phone / Appt cells; Name, Address and Phone (no place yet) search the Pick/Drop List; click a cell to select it, Shift-click or a row number to copy several (tab-separated) | `06-modals-grids.js` → `routeSectionHtml`, `RT_CELL` / `RT_RANGE`, `rtPaintRange`, `rtCellText`; `03-drawer-billing.js` → `locCombo(…, show)` (`data-locshow`), `renderLocSuggest` (numbers match without dashes), `handleLocPick` |
+| Staging right-click menu (Open, Copy, Put on hold / Take off hold, Remove from Staging, Cancel, Delete) and the ON HOLD group | `09-color.js` (contextmenu, `#rail [data-from="STAGE"]`); `05-settings-nav-search.js` → `stageOnHold`, `stageHold` (`orders.autofill._hold`, cleared when it leaves Staging in `stageWrite`), `renderRail`; drag rules in `11-toolbar.js` (dropping in the list / under ON HOLD sets the hold) |
+| Scheduler: drag a selected cell by its edge to move it (text and look) | `10-select.js` → `noteDragSourceTd`, `noteDragStart`, `noteDragEnd` (`put`), the `note-grab` cursor |
+| Scheduler right-click → New order (goes in that cell) | `06-modals-grids.js` → `newOrderModal(placeKey)`, `PLACE_INTO`; `05-settings-nav-search.js` → `reload()` places the first new order (`placeNewOrder`) |
 
 ---
 

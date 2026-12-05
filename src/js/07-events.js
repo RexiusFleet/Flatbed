@@ -980,18 +980,20 @@ document.addEventListener("click", function (e) {
       .then(reload).catch(function (err) { toast(err.message, true); });
     return;
   }
-  if (t.dataset.copyOrder) {
-    api("order/copy", { order_id: t.dataset.copyOrder }).then(function (o) {
-      return reload().then(function () {
-        openOrder(o.id);
-        toast(o.is_transfer ? "Copied as " + ((order(o.id) || o).transfer_no || "a new IF #") + "." :
-          (o.kind === "internal" ? "Copied — fill in the new order #." :
-            "Copied — fill in the new load # and order # when the rate comes in."));
-      });
-    }).catch(function (err) { toast(err.message, true); });
-    return;
-  }
+  if (t.dataset.copyOrder) { copyOrderRun(t.dataset.copyOrder); return; }
 });
+// Copy an order (side window, trackers, the Staging right-click menu): a new order with the same details, then open it.
+function copyOrderRun(oid) {
+  if (typeof PLACE_INTO !== "undefined") PLACE_INTO = null;   // a copy is never the order a cell's New order was waiting for
+  api("order/copy", { order_id: oid }).then(function (o) {
+    return reload().then(function () {
+      openOrder(o.id);
+      toast(o.is_transfer ? "Copied as " + ((order(o.id) || o).transfer_no || "a new IF #") + "." :
+        (o.kind === "internal" ? "Copied — fill in the new order #." :
+          "Copied — fill in the new load # and order # when the rate comes in."));
+    });
+  }).catch(function (err) { toast(err.message, true); });
+}
 document.addEventListener("change", function (e) {
   /* Internal Freight drawer's department picker (D127) — instant chip-
      preview update the moment a department is picked, same as text fields
@@ -1531,7 +1533,8 @@ document.addEventListener("input", function (e) {
   if (inp) {
     inp.removeAttribute("data-locid"); renderLocSuggest(inp);
     var tk = inp.dataset.oid + "|" + inp.dataset.loccombo;
-    if (inp.value.trim()) LOC_TYPED[tk] = inp.value; else delete LOC_TYPED[tk];
+    // only the Name box keeps typing that wasn't picked; an Address / Phone search goes back to the place's own value
+    if (!inp.dataset.locshow) { if (inp.value.trim()) LOC_TYPED[tk] = inp.value; else delete LOC_TYPED[tk]; }
   }
   var pinp = e.target.closest && e.target.closest("[data-partycombo]");
   if (pinp) { pinp.removeAttribute("data-partyid"); renderPartySuggest(pinp); }
@@ -1540,6 +1543,7 @@ document.addEventListener("input", function (e) {
 document.addEventListener("change", function (e) {
   var inp = e.target.closest && e.target.closest("[data-loccombo]");
   if (!inp || inp.value.trim()) return;
+  if (inp.dataset.locshow) { if (DRAWER_OID) routeReopen(DRAWER_OID); return; }   // an emptied Address / Phone search: put the place's value back
   delete LOC_TYPED[inp.dataset.oid + "|" + inp.dataset.loccombo];
   // A stop of a multi-stop route: emptying its box clears that stop's place too.
   if (/^stop:/.test(inp.dataset.loccombo)) {
@@ -1566,10 +1570,17 @@ document.addEventListener("click", function (e) {
    open its list again: right after picking a place the box still has the cursor, and the save's redraw used to pop the list
    back up as if you'd clicked in. Only you clicking or tabbing into the box opens it. */
 var QUIET_FOCUS = false;
+// The mouseup that ends the click into a stop box would drop the select-all; keep it once.
+var RT_SELECT_ON_UP = null;
+document.addEventListener("mouseup", function (e) { if (RT_SELECT_ON_UP && e.target === RT_SELECT_ON_UP) e.preventDefault(); RT_SELECT_ON_UP = null; }, true);
 function quietFocus(el) { QUIET_FOCUS = true; try { el.focus({ preventScroll: true }); } finally { QUIET_FOCUS = false; } }
 document.addEventListener("focus", function (e) {
   var inp = e.target.closest && e.target.closest("[data-loccombo]");
-  if (inp && inp.value.trim() && !QUIET_FOCUS) renderLocSuggest(inp, true);
+  // (in a side window's stop list the list opens once you type, so a click to copy a cell doesn't pop it up)
+  if (inp && inp.value.trim() && !QUIET_FOCUS && !inp.dataset.locshow && !inp.closest(".route-tbl")) renderLocSuggest(inp, true);
+  // A box in a side window's stop list: clicking in selects its whole value, so Cmd+C copies it (typing replaces it and searches).
+  var rtIn = e.target.closest && e.target.closest(".route-tbl input.cell-i");
+  if (rtIn && !QUIET_FOCUS && rtIn.value) { RT_SELECT_ON_UP = rtIn; setTimeout(function () { try { rtIn.select(); } catch (x) {} }, 0); }
   var pinp = e.target.closest && e.target.closest("[data-partycombo]");
   if (pinp && pinp.value.trim() && !QUIET_FOCUS) renderPartySuggest(pinp, true);
   var undoInput = e.target.closest && e.target.closest("[data-of],[data-fr],[data-frorder],input[data-cust],[data-carrier],[data-transferdept]");

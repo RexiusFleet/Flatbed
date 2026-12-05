@@ -2343,13 +2343,19 @@ function locTyped(oid, field, currentId) {
   if (t == null || !String(t).trim() || (cur && String(t).trim().toLowerCase() === String(cur.name || "").trim().toLowerCase())) return null;
   return t;
 }
-function locCombo(oid, field, currentId, suggest) {
-  var cur = currentId ? locById(currentId) : null, typed = locTyped(oid, field, currentId);
-  var val = typed != null ? typed : cur ? cur.name : (suggest ? [suggest.name, suggest.city].filter(Boolean).join(", ") : "");
-  return '<div class="loccombo"><input class="cell-i loc-in' + (typed != null ? " loc-unsaved" : "") + '"' +
+// show: which part of the place the box holds — "name" (the default), "address" or "phone". Every box searches the whole
+// Pick/Drop List (name, address, city, phone), so a stop can be found by any of them; only the name box remembers typing that
+// wasn't picked (the others go back to the place's own value).
+function locCombo(oid, field, currentId, suggest, show) {
+  show = show || "name";
+  var cur = currentId ? locById(currentId) : null, typed = show === "name" ? locTyped(oid, field, currentId) : null;
+  var own = !cur ? "" : show === "address" ? routeAddr(cur) : show === "phone" ? String(cur.phone || "").trim() : cur.name;
+  var val = typed != null ? typed : cur ? own : (show === "name" && suggest ? [suggest.name, suggest.city].filter(Boolean).join(", ") : "");
+  var ph = show === "address" ? "Search by address" : show === "phone" ? "Search by phone" : "Search Picks and Drops";
+  return '<div class="loccombo"><input class="cell-i loc-in' + (show !== "name" ? " loc-" + show : "") + (typed != null ? " loc-unsaved" : "") + '"' +
     (typed != null ? ' title="Not set yet: pick it from the list, or + Add New Location"' : "") + ' data-loccombo="' + field + '" data-oid="' + oid +
-    '" data-locid="' + (currentId || "") + '"' + (!currentId && val ? ' data-suggested="1"' : "") +
-    ' value="' + esc(val) + '" placeholder="Search Picks and Drops" autocomplete="off"></div>';
+    '" data-locid="' + (currentId || "") + '"' + (show !== "name" ? ' data-locshow="' + show + '"' : "") + (!currentId && val ? ' data-suggested="1"' : "") +
+    ' value="' + esc(val) + '" placeholder="' + ph + '" autocomplete="off"></div>';
 }
 /* ONE shared panel parked directly on <body>, not a child of whichever
    .loccombo is open (D228 follow-up) — a tracker grid's loccombo lives
@@ -2396,9 +2402,12 @@ function renderLocSuggest(inp, force) {
   /* Match against ANY field on the location, not just the name (Nate's ask) —
      address, city, state, phone, notes all count, so typing a street or town
      finds the row even when he doesn't remember the company name. */
+  // A number matches with or without its dashes, spaces or dots (5415550142 finds 541-555-0142).
+  var qd = /\d/.test(qv) ? qv.replace(/[\s\-.()\/]+/g, "") : "";
+  if (qd.length < 3) qd = "";
   var matches = !qv ? [] : DB.locations.filter(function (l) {
-    return [l.name, l.address, l.city, l.state, l.phone, l.notes]
-      .filter(Boolean).join(" ").toLowerCase().indexOf(qv) >= 0;
+    var hay = [l.name, l.address, l.city, l.state, l.postal_code, l.phone, l.notes].filter(Boolean).join(" ").toLowerCase();
+    return hay.indexOf(qv) >= 0 || (qd && hay.replace(/[\s\-.()\/]+/g, "").indexOf(qd) >= 0);
   }).slice(0, 8);
   var html = matches.map(function (l) {
     var sub = routeAddr(l);
@@ -2437,7 +2446,9 @@ function handleLocPick(opt) {
   if (opt.dataset.locpick) {
     delete LOC_TYPED[oid + "|" + field];
     var l = locById(opt.dataset.locpick);
-    inp.value = l ? l.name : ""; inp.dataset.locid = opt.dataset.locpick;
+    // the box shows what it holds: the place's name, or (an Address / Phone search box) its address or phone
+    var shw = inp.dataset.locshow;
+    inp.value = !l ? "" : shw === "address" ? routeAddr(l) : shw === "phone" ? String(l.phone || "") : l.name; inp.dataset.locid = opt.dataset.locpick;
     if (/^stop:/.test(field)) { drawerStopPick(oid, field, opt.dataset.locpick); return; }
     body[field] = opt.dataset.locpick;
     api("order/update", body).then(function (row) { patchOrderLocal(oid, row); }).then(reload).then(function () { if (DRAWER_OID === oid) routeReopen(oid); }).catch(function (e) { toast(e.message, true); });
@@ -6616,7 +6627,7 @@ function stageFromDB() {
 function stageWrite(id, val) {
   var o = order(id); if (!o) return Promise.resolve();
   var cur = Object.assign({}, o.autofill || {});
-  if (val == null) delete cur._staged; else cur._staged = val;
+  if (val == null) { delete cur._staged; delete cur._hold; } else cur._staged = val;   // leaving Staging also ends its hold
   var next = Object.keys(cur).length ? cur : null;
   o.autofill = next;
   return api("order/update", { id: id, autofill: next });
@@ -6637,6 +6648,18 @@ function stageSyncUp() {
   Promise.all(ops).catch(function (e) { toast("Couldn't save Staging: " + (e && e.message || "try again"), true); })
     .then(function () { STAGE.writes--; });
 }
+/* On hold (right-click a staged load > Put on hold): it stays in Staging, under its own ON HOLD line at the bottom, grayed out,
+   so it doesn't crowd the loads being worked. Saved on the order next to the Staging mark (orders.autofill._hold), so both
+   dispatchers see it; it ends when the load leaves Staging. */
+function stageOnHold(o) { return !!(o && o.autofill && o.autofill._hold); }
+function stageHold(id, on) {
+  var o = order(id); if (!o) return;
+  var cur = Object.assign({}, o.autofill || {});
+  if (on) cur._hold = true; else delete cur._hold;
+  var next = Object.keys(cur).length ? cur : null, was = o.autofill;
+  o.autofill = next; renderRail();
+  api("order/update", { id: id, autofill: next }).catch(function (e) { o.autofill = was; renderRail(); toast(e.message, true); });
+}
 function railCompare(a, b) {
   var oa = order(a), ob = order(b);
   var da = oa && oa.order_date ? String(oa.order_date).slice(0, 10) : "", db = ob && ob.order_date ? String(ob.order_date).slice(0, 10) : "";
@@ -6651,11 +6674,11 @@ function renderRail() {
     var c = buildChip(o);
     return (c.title + " " + c.line).toLowerCase().indexOf(Q.toLowerCase()) >= 0;
   });
-  // Grouped by kind, each group under a labeled line: External, Bag Orders, Internal Freight.
-  var groups = [["External", []], ["Bag Orders", []], ["Internal Freight", []]];
+  // Grouped by kind, each group under a labeled line: External, Bag Orders, Internal Freight; loads on hold last, under On Hold.
+  var groups = [["External", []], ["Bag Orders", []], ["Internal Freight", []], ["On Hold", []]];
   list.forEach(function (id) {
     var o = order(id); if (!o) return;
-    groups[o.is_transfer ? 2 : isExt(o) ? 0 : 1][1].push(id);
+    groups[stageOnHold(o) ? 3 : o.is_transfer ? 2 : isExt(o) ? 0 : 1][1].push(id);
   });
   // Each group: oldest order date first; the same day A to Z by the name on the chip; no order date last.
   groups.forEach(function (g) { g[1].sort(railCompare); });
@@ -6665,7 +6688,7 @@ function renderRail() {
     return '<div class="rail-div' + (shut ? " shut" : "") + '" data-railgrp="' + esc(g[0]) + '" role="button" tabindex="0" aria-expanded="' + !shut +
       '" title="' + (shut ? "Show" : "Hide") + " " + esc(g[0]) + '"><span>' + esc(g[0]) + "</span>" + (shut ? '<b class="rail-ct">' + g[1].length + "</b>" : "") +
       '<i class="rail-arr">' + (shut ? "&darr;" : "&uarr;") + "</i></div>" +
-      (shut ? "" : g[1].map(function (id) { return chipHtml(order(id), true, 'data-from="STAGE"'); }).join(""));
+      (shut ? "" : g[1].map(function (id) { var c = chipHtml(order(id), true, 'data-from="STAGE"'); return g[0] === "On Hold" ? '<div class="rail-held">' + c + "</div>" : c; }).join(""));
   }).join("") : emptyStateHtml(Q ? "No matches for “" + Q + "”" : "Nothing staged");
   $("#stage-ct").textContent = STAGED.filter(function (id) { return order(id); }).length;
   stageSyncUp();
@@ -7129,6 +7152,14 @@ function render() {
     }
   }
 }
+function placeNewOrder(oid, key) {
+  if (CELLS[key] && (CELLS[key].oid || (CELLS[key].text || "").trim())) { toast("That cell isn't empty any more, so the new order is in Staging.", true); return; }
+  moveLoad(oid, "STAGE", key).then(function () {
+    render();
+    histPush("place new order", function () { return moveLoad(oid, key, "STAGE"); }, function () { return moveLoad(oid, "STAGE", key); });
+    toast("The new order is in that cell.");
+  }).catch(function (e) { toast("The order was made but couldn't go in that cell: " + e.message, true); });
+}
 var LAST_VIEW_KEY = null, SCHED_KEEP = false, DRIVER_BOOTED = false;
 var AUTOSTAGE_OFF = false;
 function reload() { RELOADING++; return api("bootstrap").then(function (d) {
@@ -7143,7 +7174,13 @@ function reload() { RELOADING++; return api("bootstrap").then(function (d) {
   if (prevIds && prevIds.length && !AUTOSTAGE_OFF) {
     var seenIds = {}; prevIds.forEach(function (id) { seenIds[id] = 1; });
     var pmNew = placement();
-    (d.orders || []).forEach(function (o) { if (!seenIds[o.id] && canStageOrder(o, pmNew[o.id])) STAGED.push(o.id); });
+    var fresh = [];
+    (d.orders || []).forEach(function (o) { if (!seenIds[o.id] && canStageOrder(o, pmNew[o.id])) { STAGED.push(o.id); fresh.push(o.id); } });
+    // New order from a Scheduler cell's right-click: the first one made goes into that cell (within 10 minutes of asking).
+    if (fresh.length && typeof PLACE_INTO !== "undefined" && PLACE_INTO && Date.now() - PLACE_INTO.at < 10 * 60000) {
+      var pkey = PLACE_INTO.key, pid = fresh[0]; PLACE_INTO = null;
+      setTimeout(function () { placeNewOrder(pid, pkey); }, 0);
+    }
   }
   schedNode = null; render();
   if (typeof rptOnReload === "function") rptOnReload();
@@ -7374,24 +7411,30 @@ function routeSectionHtml(o, sug, locked) {
   }
   var sel = ROUTE_SEL && ROUTE_SEL.oid === oid && ROUTE_SEL.i < stops.length ? ROUTE_SEL.i : null;
   var prefilled = !custom && ((!o.pickup_location_id && sug.pickup) || (!o.delivery_location_id && sug.delivery));
-  var h = '<div class="grid-wrap route-wrap"><table class="data route-tbl"><thead><tr><th class="rowgut-h" style="width:34px">#</th>' +
-    '<th style="width:104px">Type</th><th>Pick / Drop</th><th style="width:118px">Phone</th><th style="width:24%">Appointment</th></tr></thead><tbody>';
+  // One row per stop: Name, Address, Phone, Appointment, each its own cell. Click a cell to select (copy) it; Shift-click
+  // another cell, or click the row number, to select several and copy them all. Typing in Name, Address or Phone (no place
+  // yet) searches the Pick/Drop List by that.
+  var h = '<div class="grid-wrap route-wrap"><table class="data route-tbl" data-rtoid="' + oid + '"><thead><tr><th class="rowgut-h" style="width:26px">#</th>' +
+    '<th style="width:54px">Type</th><th style="width:27%">Name</th><th>Address</th><th style="width:116px">Phone</th><th style="width:17%">Appt</th></tr></thead><tbody>';
   stops.forEach(function (st, i) {
     var l = st.location_id ? locById(st.location_id) : null, isP = st.stop_type === "pickup", lockType = i === 0 || locked;
     var field = custom ? "stop:" + i : (i === 0 ? "pickup_location_id" : "delivery_location_id");
     var suggest = custom ? null : (i === 0 ? sug.pickup : sug.delivery);
     var canDrag = i >= 1 && !locked;
-    h += '<tr class="rt-row' + (sel === i ? " rt-sel" : "") + '" data-rtrow="' + i + '"><td class="rowgut' + (sel === i ? " on" : "") + (canDrag ? " rt-drag" : "") + '" data-rtsel="' + i + '"' +
-      (canDrag ? ' draggable="true" title="Click to select this row, drag to reorder"' : ' title="Click to select this row"') + ">" + (i + 1) + "</td>" +
-      '<td class="rt-type"><div class="rt-seg" role="group" aria-label="Stop ' + (i + 1) + ' type">' +
-        '<button type="button" tabindex="-1" class="' + (isP ? "on" : "") + '" data-routetype="' + i + '|pickup"' + (lockType ? " disabled" : "") + ">Pick</button>" +
-        '<button type="button" tabindex="-1" class="' + (!isP ? "on" : "") + '" data-routetype="' + i + '|delivery"' + (lockType ? " disabled" : "") + ">Drop</button></div></td>" +
-      '<td class="rt-loc">' + locCombo(oid, field, st.location_id, suggest) +
-        (locTyped(oid, field, st.location_id) != null ? '<div class="rt-addr rt-unsaved">Not set: pick it from the list, or + Add New Location</div>'
-          : l && routeAddr(l) ? '<div class="rt-addr">' + esc(routeAddr(l)) + "</div>" : "") + "</td>" +
-      '<td class="rt-phone"><input class="cell-i" type="text" maxlength="40" data-stopphone="' + i + '" data-locid="' + esc(st.location_id || "") +
-        '" placeholder="' + (l ? "Phone" : "") + '" value="' + esc(l ? stopPhone(o, st.location_id) : "") + '"' + (l ? ' title="Saves to ' + esc(l.name) + ' on the Pick/Drop List"' : " disabled") + "></td>" +
-      '<td class="rt-appt"><input class="cell-i" type="text" maxlength="120" data-stopappt="' + i + '" placeholder="e.g. 10/8 7-9 AM" value="' + esc(st.appt || "") + '">' +
+    var rowCls = "rt-row" + (sel === i ? " rt-sel" : "");
+    h += '<tr class="' + rowCls + '" data-rtrow="' + i + '"><td class="rowgut' + (sel === i ? " on" : "") + (canDrag ? " rt-drag" : "") + '" data-rtsel="' + i + '"' +
+      (canDrag ? ' draggable="true" title="Click to select this row (Cmd+C copies it), drag to reorder"' : ' title="Click to select this row (Cmd+C copies it)"') + ">" + (i + 1) + "</td>" +
+      // One button: shows this stop's type, a click switches Pick <-> Drop (the first stop is always the Pick)
+      '<td class="rt-type"><button type="button" tabindex="-1" class="rt-tog ' + (isP ? "pick" : "drop") + '" data-routetype="' + i + "|" + (isP ? "delivery" : "pickup") + '"' +
+        (lockType ? " disabled" : ' title="Click to make it a ' + (isP ? "Drop" : "Pick") + '"') + ">" + (isP ? "Pick" : "Drop") + "</button></td>" +
+      '<td class="rt-loc" data-rtcol="0">' + locCombo(oid, field, st.location_id, suggest) +
+        (locTyped(oid, field, st.location_id) != null ? '<div class="rt-addr rt-unsaved">Not set: pick it from the list, or + Add New Location</div>' : "") + "</td>" +
+      '<td class="rt-loc" data-rtcol="1"' + (l && routeAddr(l) ? ' title="' + esc(routeAddr(l)) + '"' : "") + ">" + locCombo(oid, field, st.location_id, null, "address") + "</td>" +
+      // Phone: with a place set it is that place's phone (typing saves it to the Pick/Drop List); with none it searches by phone.
+      '<td class="rt-phone" data-rtcol="2">' + (l ? '<input class="cell-i" type="text" maxlength="40" data-stopphone="' + i + '" data-locid="' + esc(st.location_id) +
+        '" placeholder="Phone" value="' + esc(stopPhone(o, st.location_id)) + '" title="Saves to ' + esc(l.name) + ' on the Pick/Drop List">'
+        : locCombo(oid, field, null, null, "phone")) + "</td>" +
+      '<td class="rt-appt" data-rtcol="3"><input class="cell-i" type="text" maxlength="120" data-stopappt="' + i + '" placeholder="e.g. 10/8 7-9 AM" value="' + esc(st.appt || "") + '">' +
         "</td></tr>";
   });
   h += "</tbody></table></div>";
@@ -7488,6 +7531,54 @@ document.addEventListener("click", function (e) {
     return;
   }
 });
+/* Copying from the stop list. A click in a cell selects its text (Cmd+C copies that cell). Shift-click another cell to select
+   every cell between the two; a clicked row number selects that whole stop. Cmd+C then copies them as tab-separated text
+   (rows on their own lines), so they paste into separate cells in a spreadsheet. */
+var RT_CELL = null, RT_RANGE = null;   // the last cell clicked ({r, c}); the Shift-selected range ({a, b})
+function rtCellOf(td) { var tr = td && td.closest("tr[data-rtrow]"); return tr ? { r: +tr.getAttribute("data-rtrow"), c: +td.getAttribute("data-rtcol") } : null; }
+function rtPaintRange() {
+  [].forEach.call(document.querySelectorAll("#drawer .route-tbl td.rt-csel"), function (td) { td.classList.remove("rt-csel"); });
+  if (!RT_RANGE) return;
+  var r0 = Math.min(RT_RANGE.a.r, RT_RANGE.b.r), r1 = Math.max(RT_RANGE.a.r, RT_RANGE.b.r), c0 = Math.min(RT_RANGE.a.c, RT_RANGE.b.c), c1 = Math.max(RT_RANGE.a.c, RT_RANGE.b.c);
+  [].forEach.call(document.querySelectorAll("#drawer .route-tbl td[data-rtcol]"), function (td) {
+    var p = rtCellOf(td); if (p && p.r >= r0 && p.r <= r1 && p.c >= c0 && p.c <= c1) td.classList.add("rt-csel");
+  });
+}
+function rtCellText(r, c) {
+  var td = document.querySelector('#drawer .route-tbl tr[data-rtrow="' + r + '"] td[data-rtcol="' + c + '"]');
+  var inp = td && td.querySelector("input"); return inp ? inp.value.trim() : "";
+}
+document.addEventListener("mousedown", function (e) {
+  var td = e.target.closest && e.target.closest("#drawer .route-tbl td[data-rtcol]");
+  if (!td) { if (!(e.target.closest && e.target.closest("#drawer .route-tbl"))) { RT_RANGE = null; rtPaintRange(); } return; }
+  var p = rtCellOf(td); if (!p) return;
+  if (e.shiftKey && RT_CELL) {
+    e.preventDefault();   // no cursor move: this is a selection
+    RT_RANGE = { a: RT_CELL, b: p };
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    rtPaintRange();
+    return;
+  }
+  RT_CELL = p; RT_RANGE = null; rtPaintRange();
+}, true);
+document.addEventListener("keydown", function (e) {
+  if (!(e.metaKey || e.ctrlKey) || String(e.key).toLowerCase() !== "c" || !DRAWER_OID) return;
+  var a = document.activeElement, typing = a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.selectionStart !== a.selectionEnd;
+  var r0, r1, c0, c1;
+  if (RT_RANGE) {
+    r0 = Math.min(RT_RANGE.a.r, RT_RANGE.b.r); r1 = Math.max(RT_RANGE.a.r, RT_RANGE.b.r);
+    c0 = Math.min(RT_RANGE.a.c, RT_RANGE.b.c); c1 = Math.max(RT_RANGE.a.c, RT_RANGE.b.c);
+  } else if (!typing && ROUTE_SEL && ROUTE_SEL.oid === DRAWER_OID && document.querySelector("#drawer .route-tbl")) {
+    r0 = r1 = ROUTE_SEL.i; c0 = 0; c1 = 3;
+  } else return;   // a cell's own selected text: the browser copies it
+  var lines = [];
+  for (var r = r0; r <= r1; r++) { var cells = []; for (var c = c0; c <= c1; c++) cells.push(rtCellText(r, c)); lines.push(cells.join("\t")); }
+  e.preventDefault();
+  var text = lines.join("\n");
+  (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () {
+    toast("Copied " + ((r1 - r0 + 1) * (c1 - c0 + 1)) + " cells");
+  }, function () { toast("Couldn't copy here. Select a cell's text and copy it instead.", true); });
+}, true);
 /* Drag a row number to move that stop (never above the first Pick). */
 var RT_DRAG = null;
 document.addEventListener("dragstart", function (e) {
@@ -9476,8 +9567,20 @@ function normalizeBagNumber(raw) {
   if (/^\d{10}$/.test(t)) t = t.slice(0, 2) + "-" + t.slice(2, 6) + "-" + t.slice(6);
   return t;
 }
-function newOrderModal() {
-  openModal('<div class="modal-hd"><h2>New Order</h2></div><div class="modal-body"><div class="no-grid">' +
+/* placeKey: a Scheduler cell (right-click > New order). The first order made from this window goes straight into that cell
+   instead of Staging (reload() places it). From the header button there is no cell. */
+var PLACE_INTO = null;   // { key, at }
+// Cancel (any of its windows) or closing the side window forgets the cell, so a later order never lands there by surprise.
+document.addEventListener("click", function (e) { if (PLACE_INTO && e.target.closest && e.target.closest("#modal-cancel,#afr-cancel,#dw-close")) PLACE_INTO = null; }, true);
+function newOrderModal(placeKey) {
+  PLACE_INTO = placeKey ? { key: placeKey, at: Date.now() } : null;
+  var where = "";
+  if (placeKey) {
+    var pk = placeKey.split("|"), pt = DB.trucks.filter(function (x) { return x.id === pk[0]; })[0];
+    where = '<p style="font-size:var(--fs-label);color:var(--ink-3);margin:0 0 10px">It goes in ' + esc(pt ? (dFirst(pt.driver_name) || "Truck " + pt.number) + "'s" : "the") +
+      " cell on " + esc(prettyDate(pk[1])) + " once it's made.</p>";
+  }
+  openModal('<div class="modal-hd"><h2>New Order</h2></div><div class="modal-body">' + where + '<div class="no-grid">' +
     '<button class="no-pick" id="no-ext" type="button"><b>External Order</b><span>From a rate con, pasted text, or blank</span></button>' +
     '<button class="no-pick" id="no-bag" type="button"><b>Bag Order</b><span>Open it by order number, or add it</span></button>' +
     '<button class="no-pick" id="no-xfer" type="button"><b>Internal Freight</b><span>A one-off transfer to a department</span></button>' +
@@ -10861,18 +10964,20 @@ document.addEventListener("click", function (e) {
       .then(reload).catch(function (err) { toast(err.message, true); });
     return;
   }
-  if (t.dataset.copyOrder) {
-    api("order/copy", { order_id: t.dataset.copyOrder }).then(function (o) {
-      return reload().then(function () {
-        openOrder(o.id);
-        toast(o.is_transfer ? "Copied as " + ((order(o.id) || o).transfer_no || "a new IF #") + "." :
-          (o.kind === "internal" ? "Copied — fill in the new order #." :
-            "Copied — fill in the new load # and order # when the rate comes in."));
-      });
-    }).catch(function (err) { toast(err.message, true); });
-    return;
-  }
+  if (t.dataset.copyOrder) { copyOrderRun(t.dataset.copyOrder); return; }
 });
+// Copy an order (side window, trackers, the Staging right-click menu): a new order with the same details, then open it.
+function copyOrderRun(oid) {
+  if (typeof PLACE_INTO !== "undefined") PLACE_INTO = null;   // a copy is never the order a cell's New order was waiting for
+  api("order/copy", { order_id: oid }).then(function (o) {
+    return reload().then(function () {
+      openOrder(o.id);
+      toast(o.is_transfer ? "Copied as " + ((order(o.id) || o).transfer_no || "a new IF #") + "." :
+        (o.kind === "internal" ? "Copied — fill in the new order #." :
+          "Copied — fill in the new load # and order # when the rate comes in."));
+    });
+  }).catch(function (err) { toast(err.message, true); });
+}
 document.addEventListener("change", function (e) {
   /* Internal Freight drawer's department picker (D127) — instant chip-
      preview update the moment a department is picked, same as text fields
@@ -11412,7 +11517,8 @@ document.addEventListener("input", function (e) {
   if (inp) {
     inp.removeAttribute("data-locid"); renderLocSuggest(inp);
     var tk = inp.dataset.oid + "|" + inp.dataset.loccombo;
-    if (inp.value.trim()) LOC_TYPED[tk] = inp.value; else delete LOC_TYPED[tk];
+    // only the Name box keeps typing that wasn't picked; an Address / Phone search goes back to the place's own value
+    if (!inp.dataset.locshow) { if (inp.value.trim()) LOC_TYPED[tk] = inp.value; else delete LOC_TYPED[tk]; }
   }
   var pinp = e.target.closest && e.target.closest("[data-partycombo]");
   if (pinp) { pinp.removeAttribute("data-partyid"); renderPartySuggest(pinp); }
@@ -11421,6 +11527,7 @@ document.addEventListener("input", function (e) {
 document.addEventListener("change", function (e) {
   var inp = e.target.closest && e.target.closest("[data-loccombo]");
   if (!inp || inp.value.trim()) return;
+  if (inp.dataset.locshow) { if (DRAWER_OID) routeReopen(DRAWER_OID); return; }   // an emptied Address / Phone search: put the place's value back
   delete LOC_TYPED[inp.dataset.oid + "|" + inp.dataset.loccombo];
   // A stop of a multi-stop route: emptying its box clears that stop's place too.
   if (/^stop:/.test(inp.dataset.loccombo)) {
@@ -11447,10 +11554,17 @@ document.addEventListener("click", function (e) {
    open its list again: right after picking a place the box still has the cursor, and the save's redraw used to pop the list
    back up as if you'd clicked in. Only you clicking or tabbing into the box opens it. */
 var QUIET_FOCUS = false;
+// The mouseup that ends the click into a stop box would drop the select-all; keep it once.
+var RT_SELECT_ON_UP = null;
+document.addEventListener("mouseup", function (e) { if (RT_SELECT_ON_UP && e.target === RT_SELECT_ON_UP) e.preventDefault(); RT_SELECT_ON_UP = null; }, true);
 function quietFocus(el) { QUIET_FOCUS = true; try { el.focus({ preventScroll: true }); } finally { QUIET_FOCUS = false; } }
 document.addEventListener("focus", function (e) {
   var inp = e.target.closest && e.target.closest("[data-loccombo]");
-  if (inp && inp.value.trim() && !QUIET_FOCUS) renderLocSuggest(inp, true);
+  // (in a side window's stop list the list opens once you type, so a click to copy a cell doesn't pop it up)
+  if (inp && inp.value.trim() && !QUIET_FOCUS && !inp.dataset.locshow && !inp.closest(".route-tbl")) renderLocSuggest(inp, true);
+  // A box in a side window's stop list: clicking in selects its whole value, so Cmd+C copies it (typing replaces it and searches).
+  var rtIn = e.target.closest && e.target.closest(".route-tbl input.cell-i");
+  if (rtIn && !QUIET_FOCUS && rtIn.value) { RT_SELECT_ON_UP = rtIn; setTimeout(function () { try { rtIn.select(); } catch (x) {} }, 0); }
   var pinp = e.target.closest && e.target.closest("[data-partycombo]");
   if (pinp && pinp.value.trim() && !QUIET_FOCUS) renderPartySuggest(pinp, true);
   var undoInput = e.target.closest && e.target.closest("[data-of],[data-fr],[data-frorder],input[data-cust],[data-carrier],[data-transferdept]");
@@ -11990,6 +12104,8 @@ function openCtxMenu(x, y, key) {
   var isOff = !!OFFDAYS[truckId + "|" + ds], hasChip = !!(cv && cv.oid);
   var many = selectedKeys(key).length > 1, cellOff = cellIsOff(key);
   var items = [];
+  // An empty cell: make a new order that goes right in it.
+  if (!hasChip && !cellOff && !isOff && !many && !(cv && cv.text && String(cv.text).trim())) items.push({ a: "neworder", t: "New order" });
   // two ways to give time off: just these cells (a partial day), or the truck's whole day
   if (!hasChip) items.push({ a: "celloff", t: (cellOff ? "Clear " : "Mark ") + (many ? "selected cells" : "this cell") + " off" });
   items.push({ a: "off", t: isOff ? "Clear whole day off" : "Mark whole day off" });
@@ -12019,6 +12135,7 @@ function openCtxMenu(x, y, key) {
     else if (a === "paste") pasteCell(key);
     else if (a === "toload") pasteLoadModal(key, cv.text);
     else if (a === "nums") noteNumbersModal(key);
+    else if (a === "neworder") newOrderModal(key);
     else if (a === "pubtruck") publishTruckAsk(truckId);
     else if (a === "clear") clearCellKey(key);
   });
@@ -12315,6 +12432,29 @@ document.addEventListener("contextmenu", function (e) {
     }
   }
 
+  /* A load in Staging: put it on hold (or back). */
+  var stChip = e.target.closest && e.target.closest('#rail [data-from="STAGE"][data-oid]');
+  if (stChip) {
+    var so = order(stChip.dataset.oid);
+    if (so) {
+      e.preventDefault();
+      var held = stageOnHold(so), sid = so.id, items = [
+        { label: "Open order", run: function () { openOrder(sid); } },
+        { label: "Copy order", run: function () { copyOrderRun(sid); } },
+        { label: held ? "Take off hold" : "Put on hold", run: function () { stageHold(sid, !held); } },
+        { label: "Remove from Staging", run: function () { STAGED = STAGED.filter(function (x) { return x !== sid; }); renderRail(); } }
+      ];
+      if (canCancelOrder(so)) items.push({ label: "Cancel order", danger: true, run: function () {
+        confirmModal("Cancel " + (so.rexius_order_no || so.broker_load_no || buildChip(so).title || "this order") + "? It stays on file, comes off Staging and every report, and can be restored later.", function () {
+          api("order/cancel", { id: sid, cancelled: true }).then(function () { STAGED = STAGED.filter(function (x) { return x !== sid; }); return reload(); })
+            .then(function () { toast("Order cancelled. It stays on file."); }).catch(function (err) { toast(err.message, true); });
+        }, "Cancel Order", false, "Never Mind");
+      } });
+      if (canDeleteOrder(so)) items.push({ label: "Delete order…", danger: true, run: function () { delOrderModal(sid); } });
+      openMenu(e.clientX, e.clientY, items);
+      return;
+    }
+  }
   /* A truck's column header: publish just that driver. */
   var trkTh = e.target.closest && e.target.closest("th.trkcol[data-truckid]");
   if (trkTh) {
@@ -12676,12 +12816,15 @@ document.addEventListener("scroll", positionFillHandle, true);
    `body`) and the source clears via the same scheduleNote(key,"") call
    D82's "clearing keeps fmt" behavior already uses elsewhere — no attempt
    to also carry fmt/category across, consistent rather than a special case. */
+/* 2026-12-04: it moves the whole cell like Sheets — the text AND its look (color, bold, borders, a note's PO / Delivery numbers,
+   an off mark) — a colored cell with no text can be moved too, and the selected cell's edge shows the move cursor. */
 var NOTEDRAG = null;
-var NOTE_BORDER_PX = 6;
+var NOTE_BORDER_PX = 7;
+function noteHasData(cv) { return !!(cv && !cv.oid && ((cv.text && String(cv.text).trim()) || (cv.fmt && Object.keys(cv.fmt).length))); }
 function noteDragSourceTd(e) {
   if (!SEL || SEL.dataset.key == null) return null;
   var cv = CELLS[SEL.dataset.key];
-  if (!cv || cv.oid || !cv.text) return null;              // real text note only, never a load or blank cell
+  if (!noteHasData(cv)) return null;                        // a typed or formatted cell only, never a load or a blank cell
   if (e.target.closest("td[data-key]") !== SEL) return null; // only the selection's own border
   var r = SEL.getBoundingClientRect();
   var nearEdge = e.clientX - r.left <= NOTE_BORDER_PX || r.right - e.clientX <= NOTE_BORDER_PX ||
@@ -12705,7 +12848,8 @@ function noteDragAutoScrollTick() {
 function noteDragStart(e, td) {
   var wrap = td.closest(".grid-wrap"); if (!wrap) return;
   e.preventDefault(); e.stopImmediatePropagation();
-  NOTEDRAG = { source: td, key: td.dataset.key, text: CELLS[td.dataset.key].text, wrap: wrap,
+  var src = CELLS[td.dataset.key];
+  NOTEDRAG = { source: td, key: td.dataset.key, text: src.text || "", fmt: JSON.parse(JSON.stringify(src.fmt || {})), wrap: wrap,
                target: null, lastX: e.clientX, lastY: e.clientY,
                scrollTimer: setInterval(noteDragAutoScrollTick, 16) };
   td.classList.add("note-dragging");
@@ -12721,17 +12865,37 @@ function noteDragEnd() {
   clearInterval(NOTEDRAG.scrollTimer);
   NOTEDRAG.source.classList.remove("note-dragging");
   if (NOTEDRAG.target) NOTEDRAG.target.classList.remove("note-drop-target");
-  var fromKey = NOTEDRAG.key, toKey = NOTEDRAG.target && NOTEDRAG.target.dataset.key, text = NOTEDRAG.text;
+  var fromKey = NOTEDRAG.key, toKey = NOTEDRAG.target && NOTEDRAG.target.dataset.key, text = NOTEDRAG.text, fmt = NOTEDRAG.fmt;
   NOTEDRAG = null;
   if (!toKey || toKey === fromKey) return;
+  var was = CELLS[toKey] || {}, wasText = was.text || "", wasFmt = JSON.parse(JSON.stringify(was.fmt || {}));
+  // put one cell's text and look in place (each step shows at once and saves behind)
+  function put(key, t, f) {
+    var cur = CELLS[key] || {};
+    var saved = (cur.text || "") === t ? Promise.resolve() : scheduleNote(key, t);
+    // the look shows right away too; it is saved after the text, one after the other
+    var cv = CELLS[key] || (CELLS[key] = { text: "", fmt: {} });
+    cv.fmt = JSON.parse(JSON.stringify(f || {}));
+    if (!cv.oid && !(cv.text || "").trim() && !cv.catId && !Object.keys(cv.fmt).length) delete CELLS[key];
+    repaintCell(key);
+    return saved.then(function () { return fmtSetFull({ key: key }, f); });
+  }
+  function doMove() { return put(toKey, text, fmt).then(function () { return put(fromKey, "", {}); }); }
+  function undoMove() { return put(fromKey, text, fmt).then(function () { return put(toKey, wasText, wasFmt); }); }
   confirmHistoricalMove(fromKey, toKey, function () {
-    scheduleNote(toKey, text).then(function () { return scheduleNote(fromKey, ""); }).then(function () {
-      histPush("move note",
-        function () { return scheduleNote(fromKey, text).then(function () { return scheduleNote(toKey, ""); }); },
-        function () { return scheduleNote(toKey, text).then(function () { return scheduleNote(fromKey, ""); }); });
+    doMove().then(function () {
+      histPush("move cell", undoMove, doMove);
+      var td = document.querySelector('#main td[data-key="' + CSS.escape(toKey) + '"]');
+      if (td && typeof selectCell === "function") selectCell(td);   // the selection follows the cell, like Sheets
     }).catch(function (err) { toast(err.message, true); });
   });
 }
+// The selected cell's edge shows the move cursor when its contents can be dragged.
+document.addEventListener("pointermove", function (e) {
+  if (NOTEDRAG || (typeof MARQ !== "undefined" && MARQ) || !SEL) return;
+  var on = !!noteDragSourceTd(e);
+  if (on !== !!SEL.classList.contains("note-grab")) SEL.classList.toggle("note-grab", on);
+});
 document.addEventListener("pointerdown", function (e) {
   if (e.target.closest("#fillhandle")) return; // fill handle owns this (checked first, above)
   var td = noteDragSourceTd(e);
@@ -13533,6 +13697,9 @@ document.addEventListener("dragover", function (e) {
     if (DRAG.from === "STAGE") {
       var overChip = e.target.closest("#rail .chip[data-oid]");
       if (overChip && overChip.dataset.oid !== DRAG.oid) { e.preventDefault(); overChip.classList.add("over"); return; }
+      // anywhere in the list that changes its hold (an on-hold load dragged up into the list, or a load dragged under ON HOLD)
+      var rl = e.target.closest("#rail"), dgo = rl && order(DRAG.oid);
+      if (dgo && stageOnHold(dgo) !== !!(e.target.closest("#rail .rail-held") || e.target.closest('#rail .rail-div[data-railgrp="On Hold"]'))) { e.preventDefault(); return; }
     }
     // [data-key], not td[data-key] (D137) — Driver Tabs' slots are plain
     // divs, not table cells, but use the same cellKey data-key convention.
@@ -13608,6 +13775,13 @@ document.addEventListener("drop", function (e) {
   }
   if (DRAG.kind === "load" && DRAG.from === "STAGE") {
     var overChip = e.target.closest("#rail .chip[data-oid]");
+    // Where it lands decides its hold: on an on-hold load or the ON HOLD line it goes on hold; anywhere else in the list it comes
+    // off hold and sits in its own section again.
+    if (e.target.closest("#rail")) {
+      var toHold = !!(e.target.closest("#rail .rail-held") || e.target.closest('#rail .rail-div[data-railgrp="On Hold"]'));
+      var dro = order(DRAG.oid);
+      if (dro && stageOnHold(dro) !== toHold) { e.preventDefault(); if (overChip) overChip.classList.remove("over"); stageHold(DRAG.oid, toHold); DRAG = null; return; }
+    }
     if (overChip && overChip.dataset.oid !== DRAG.oid) {
       e.preventDefault(); overChip.classList.remove("over");
       reorderStagedRow(DRAG.oid, overChip.dataset.oid);

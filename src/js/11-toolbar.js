@@ -591,6 +591,9 @@ document.addEventListener("dragover", function (e) {
     if (DRAG.from === "STAGE") {
       var overChip = e.target.closest("#rail .chip[data-oid]");
       if (overChip && overChip.dataset.oid !== DRAG.oid) { e.preventDefault(); overChip.classList.add("over"); return; }
+      // anywhere in the list that changes its hold (an on-hold load dragged up into the list, or a load dragged under ON HOLD)
+      var rl = e.target.closest("#rail"), dgo = rl && order(DRAG.oid);
+      if (dgo && stageOnHold(dgo) !== !!(e.target.closest("#rail .rail-held") || e.target.closest('#rail .rail-div[data-railgrp="On Hold"]'))) { e.preventDefault(); return; }
     }
     // [data-key], not td[data-key] (D137) — Driver Tabs' slots are plain
     // divs, not table cells, but use the same cellKey data-key convention.
@@ -666,6 +669,13 @@ document.addEventListener("drop", function (e) {
   }
   if (DRAG.kind === "load" && DRAG.from === "STAGE") {
     var overChip = e.target.closest("#rail .chip[data-oid]");
+    // Where it lands decides its hold: on an on-hold load or the ON HOLD line it goes on hold; anywhere else in the list it comes
+    // off hold and sits in its own section again.
+    if (e.target.closest("#rail")) {
+      var toHold = !!(e.target.closest("#rail .rail-held") || e.target.closest('#rail .rail-div[data-railgrp="On Hold"]'));
+      var dro = order(DRAG.oid);
+      if (dro && stageOnHold(dro) !== toHold) { e.preventDefault(); if (overChip) overChip.classList.remove("over"); stageHold(DRAG.oid, toHold); DRAG = null; return; }
+    }
     if (overChip && overChip.dataset.oid !== DRAG.oid) {
       e.preventDefault(); overChip.classList.remove("over");
       reorderStagedRow(DRAG.oid, overChip.dataset.oid);

@@ -523,6 +523,7 @@ td.fill-target::after{content:"";position:absolute;inset:0;pointer-events:none;z
    drag gestures read consistently; .note-dragging just dims the source so
    it's clear the content is mid-move. */
 td.note-dragging{opacity:.5}
+td.note-grab,td.note-grab *{cursor:move!important}
 td.note-drop-target{position:relative}
 td.note-drop-target::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:6;
      box-shadow:inset 0 0 0 2px var(--focus);background:color-mix(in srgb,var(--focus) 14%,transparent)}
@@ -1489,6 +1490,16 @@ th.tsortable:hover{color:var(--ink);background:var(--panel)}
 .rt-seg button+button{border-left:1px solid var(--rule-2)}
 .rt-seg button.on{background:var(--brand-soft);color:var(--brand);font-weight:650}
 .rt-seg button:disabled{cursor:default}
+.rt-tog{width:100%;border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--panel);color:var(--ink-2);font:inherit;font-size:var(--fs-label);font-weight:650;padding:4px 0;cursor:pointer}
+.rt-tog.pick{background:var(--brand-soft);color:var(--brand);border-color:transparent}
+.rt-tog:disabled{cursor:default}
+.route-tbl td.rt-type{padding:5px 4px}
+.route-tbl .loc-in.loc-address{font-size:var(--fs-label)}
+/* Clicking into an Address box widens it over the cells to its right, so the whole address shows */
+.route-tbl td[data-rtcol="1"]{position:relative;overflow:visible}
+.route-tbl td[data-rtcol="1"] .loccombo{position:static}
+.route-tbl td[data-rtcol="1"] .loc-in.loc-address:focus{position:absolute;left:0;top:0;height:100%;padding:7px 8px;width:max(100%,360px);z-index:4;background:var(--panel);
+  box-shadow:inset 0 0 0 2px var(--focus),0 4px 14px rgba(0,0,0,.14);border-radius:var(--r-sm)}
 .rt-seg button:disabled:not(.on){opacity:.45}
 .route-tbl .loccombo .loc-in{border:0;border-radius:0;background:transparent;padding:7px 8px 2px;font-weight:600}
 .route-tbl .loccombo .loc-in:focus{outline:none;box-shadow:inset 0 0 0 2px var(--focus)}
@@ -1497,6 +1508,13 @@ th.tsortable:hover{color:var(--ink);background:var(--panel)}
 /* A typed name that isn't set yet (not picked from the list, not added): outlined, with a line under it in the side window. */
 .loc-in.loc-unsaved{box-shadow:inset 0 0 0 1.5px var(--warn)}
 .rt-addr.rt-unsaved{color:var(--warn);font-weight:600}
+/* Stop rows: Name | Address | Phone | Appointment, each a box you can select and copy (Shift-click / row number: several) */
+.route-tbl td.rt-phone .cell-i{border:0;border-radius:0;background:transparent;padding:7px 8px;width:100%;font-size:var(--fs-body-sm);font-variant-numeric:tabular-nums}
+.route-tbl td.rt-phone .cell-i:focus{outline:none;box-shadow:inset 0 0 0 2px var(--focus)}
+.route-tbl .loc-in.loc-address,.route-tbl .loc-in.loc-phone{font-weight:400}
+.route-tbl .loccombo .loc-in{padding-bottom:7px;text-overflow:ellipsis}
+.route-tbl td.rt-csel{background:var(--brand-soft)}
+.route-tbl td.rt-csel .cell-i{background:transparent}
 .route-tbl td.rt-appt .cell-i{border:0;border-radius:0;background:transparent;padding:7px 8px;width:100%;font-size:var(--fs-body-sm)}
 .route-tbl td.rt-appt .cell-i:focus{outline:none;box-shadow:inset 0 0 0 2px var(--focus)}
 .rt-tools{display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap}
@@ -1926,6 +1944,9 @@ body.bill-dragging{user-select:none;-webkit-user-select:none;cursor:ns-resize}
 
 /* Collapsible staging groups: the label is the button; a folded group shows a count. */
 .rail-div{cursor:pointer;user-select:none;-webkit-user-select:none}
+/* Staging: loads on hold sit under the ON HOLD line, grayed out (still draggable onto the board) */
+.rail-held{grid-column:auto;opacity:.5;filter:grayscale(1);transition:opacity var(--motion-ui) var(--ease-ui)}
+.rail-held:hover{opacity:.8}
 .rail-div:hover{color:var(--ink)}
 .rail-div .rail-ct{font:700 var(--fs-caption)/1 var(--mono);letter-spacing:0;background:var(--panel-2);color:var(--ink);border:1px solid var(--rule-2);border-radius:var(--r-sm);padding:2px 6px}
 .rail-div .rail-arr{order:3;font-style:normal;font-size:var(--fs-body-sm);letter-spacing:0}
