@@ -9420,10 +9420,10 @@ function signDocument(docId) {
     busyEnd(); return sgnOpen({ kind: "doc", bytes: new Uint8Array(buf), name: d.original_filename, oid: DRAWER_OID || d.order_id, doc: d });
   }).catch(function (e) { busyEnd(); toast("Couldn't open it: " + e.message, true); });
 }
-/* The file chip on each document: the PDF icon and its title. Drag it onto the desktop or into an email (Chrome and Edge), or click it to save. The
+/* The file chip on each document: the PDF icon and its title. Drag it onto the desktop or into an email (Chrome and Edge), or click it to view it. The
    file is fetched ahead of time (it has to be on hand the moment a drag starts). */
 var DOCBLOB = {};
-// One line in an order's Documents list: the file chip (drag it out or click to save), then Sign (it is also the viewer; View only for a file that isn't a PDF),
+// One line in an order's Documents list: the file chip (drag it out, or click to view it), then Sign (it is also the viewer; View only for a file that isn't a PDF),
 // Show To Driver, Download and Delete. No type label.
 function docRowHtml(d) {
   var nm = d.original_filename || "", pdf = /\.pdf$/i.test(nm), real = !!(d.order_id && !d.proto);
@@ -9448,6 +9448,18 @@ document.addEventListener("click", function (e) {
   }, "Delete Document");
 });
 document.addEventListener("click", function (e) { var b = e.target.closest && e.target.closest("[data-signdoc]"); if (b) signDocument(b.getAttribute("data-signdoc")); });
+// Clicking a document's chip views it: an order's own PDF opens in the sign / edit window, anything else (another file type, a
+// driver's scan) in the viewer. It never downloads; that's the Download button.
+function docChipOpen(c) {
+  var path = c.getAttribute("data-docchip"), name = c.getAttribute("data-filename") || "", id = c.getAttribute("data-docopen");
+  var d = id ? (DB.documents || []).filter(function (x) { return x.id === id; })[0] : null;
+  if (d && /\.pdf$/i.test(d.original_filename || "")) signDocument(d.id); else openViewer(path, name);
+}
+document.addEventListener("click", function (e) { var c = e.target.closest && e.target.closest("[data-docchip]"); if (c) { e.preventDefault(); docChipOpen(c); } });
+document.addEventListener("keydown", function (e) {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  var c = e.target.closest && e.target.closest("[data-docchip]"); if (c) { e.preventDefault(); docChipOpen(c); }
+});
 function docDriverOn(d) { return !!(d && d.extracted_fields && d.extracted_fields.driver_visible === true); }
 /* "Show To Driver" is a switch. The flag is kept in the document's own extracted_fields. The order's load chip gets a "Not Published" badge until Publish Schedule
    sends it (the publish counter and the chip repaint at once, without waiting for the next history check). */
@@ -9469,8 +9481,9 @@ document.addEventListener("click", function (e) {
 });
 function docChipHtml(d) {
   var path = d.storage_path, ready = !!DOCBLOB[path], nm = d.original_filename || "(file)";
-  return '<span class="pdfchip' + (ready ? "" : " wait") + '" draggable="true" data-docchip="' + esc(path) + '" data-filepath="' + esc(path) + '" data-filename="' + esc(nm) + '" data-filemode="download" ' +
-    'title="Drag it onto your desktop or into an email. Click to save.">' + icon("pdf") + '<span class="nm">' + esc(nm) + "</span></span>";
+  // A click opens it here (a PDF in the sign / edit window, anything else in the viewer); Download is its own button.
+  return '<span class="pdfchip' + (ready ? "" : " wait") + '" draggable="true" role="button" tabindex="0" data-docchip="' + esc(path) + '" data-docopen="' + esc(d.id || "") + '" data-filename="' + esc(nm) + '" ' +
+    'title="Click to view it. Drag it onto your desktop or into an email.">' + icon("pdf") + '<span class="nm">' + esc(nm) + "</span></span>";
 }
 function docMime(name) { var x = String(name || "").split(".").pop().toLowerCase(); return ({ pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", txt: "text/plain", csv: "text/csv" })[x] || "application/octet-stream"; }
 function docPrefetch(path) {
