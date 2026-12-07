@@ -975,6 +975,34 @@ function formatOrderNumber(pattern, month, year, sequence) {
 function orderPatternExample(pattern) {
   return formatOrderNumber(pattern, TODAY.slice(5, 7), TODAY.slice(0, 4), 1);
 }
+/* Rexius order numbers always carry their dashes (12-1226-0026). The shape comes from the numbering settings
+   (12-{MM}{YY}-{####} -> 99-9999-9999); typed digits are poured into it. Anything with letters, or the wrong
+   number of digits, is left as typed. The database does the same on every save (orders_order_no_dashes). */
+function orderNoShape(kind) {
+  var s = orderNumberSettings(), ex = orderPatternExample(kind === "external" ? s.external_pattern : s.internal_pattern);
+  return /^\d+(-\d+)+$/.test(ex) ? ex.replace(/\d/g, "9") : "99-9999-9999";
+}
+function fmtOrderNo(raw, kind) {
+  var t = String(raw == null ? "" : raw).trim().toUpperCase(); if (!t) return t;
+  var d = t.replace(/[\s._\u2013\u2014-]+/g, ""), shape = orderNoShape(kind), i = 0;
+  if (!/^\d+$/.test(d) || d.length !== shape.replace(/-/g, "").length) return t;
+  return shape.replace(/9/g, function () { return d[i++]; });
+}
+/* As you type: dashes go in by themselves. Deleting never re-adds one, so Backspace works normally. */
+function orderNoTyping(inp, kind) {
+  var v = inp.value, shape = orderNoShape(kind), max = shape.replace(/-/g, "").length;
+  if (!/^[\d\s._\u2013\u2014-]*$/.test(v)) return;
+  var d = v.replace(/\D/g, ""); if (d.length > max) return;
+  var caret = inp.selectionStart == null ? v.length : inp.selectionStart, before = v.slice(0, caret).replace(/\D/g, "").length;
+  var out = "", i = 0;
+  for (var k = 0; k < shape.length && i < d.length; k++) out += shape[k] === "9" ? d[i++] : "-";
+  if (/-$/.test(v) && caret === v.length && shape[out.length] === "-") out += "-";
+  if (out === v) return;
+  inp.value = out;
+  var pos = 0, n = 0; while (pos < out.length && n < before) { if (/\d/.test(out[pos])) n++; pos++; }
+  if (caret === v.length) pos = out.length;
+  try { inp.setSelectionRange(pos, pos); } catch (e) {}
+}
 function externalOrderPlaceholder() { return orderPatternExample(orderNumberSettings().external_pattern); }
 /* Pattern-aware "Starting #" prefill. The server repeats this check under a
    transaction lock, so simultaneous reservations cannot overlap. */
@@ -1804,7 +1832,7 @@ function parseRateCon(text, filename) {
   var RC = window.Dept12RateCon;
   var rc = RC.parse(text, { filename: filename, brokers: brokerList().map(function (b) { return b.name; }) });
   var f = rc.fields;
-  var out = { broker: "", load_no: f.load_no || "", solomon: f.rexius_order_no || "", po: f.po || "", delivery_number: f.delivery_number || "",
+  var out = { broker: "", load_no: f.load_no || "", solomon: fmtOrderNo(f.rexius_order_no || "", "external"), po: f.po || "", delivery_number: f.delivery_number || "",
               rate: f.rate == null ? null : f.rate, source: [], rc: rc, family: rc.family };
   if (f.broker) {
     var exact = brokerList().filter(function (b) { return b.name === f.broker; })[0];
@@ -4208,15 +4236,15 @@ function externalOrderCompare(a, b) {
    ▸ arrow that rotates via CSS on `[aria-expanded="true"]`, not a swapped
    glyph, same class-naming formula under a tracker-scoped prefix. */
 var TRACKER_COLLAPSED_OPEN = {};
-/* Click a column name to sort the Delivered / Billed list under it. The live rows above keep their
-   own order. In-memory only, like GRIDSORT. One click sorts ascending, a second flips it, and
-   clicking a sorted column a third time puts the list back to its normal order. */
+/* Click a column name to sort the page by it: the open orders and the Delivered / Billed list under them (each list sorted on
+   its own). In-memory only, like GRIDSORT. One click (or a double-click) sorts ascending, another click flips it, and a third
+   puts both lists back to their normal order. */
 var TSORT = {};   // { "ext-billed": {key, dir} }
 var TSORT_GROUP = { ext: "ext-billed", int: "int-delivered", xfer: "xfer-delivered" };
 function tsortTh(grid, key, label, width, cls) {
   var s = TSORT[TSORT_GROUP[grid]], on = s && s.key === key;
   return '<th class="tsortable' + (cls ? " " + cls : "") + '" style="width:' + width + 'px" data-tsort="' + grid + "|" + key +
-    '" title="Sort the ' + (grid === "ext" ? "Billed" : "Delivered") + ' list by this column"' +
+    '" title="Sort by this column (click again to flip it, a third time to clear)"' +
     (on ? ' aria-sort="' + (s.dir > 0 ? "ascending" : "descending") + '"' : "") + ">" + label +
     (on ? '<span class="tsort-arrow">' + (s.dir > 0 ? "&uarr;" : "&darr;") + "</span>" : "") + "</th>";
 }
@@ -4230,9 +4258,10 @@ function tsortValue(o, key) {
     case "delnum": return o.delivery_number || "";
     case "rate": return o.external_rate == null || o.external_rate === "" ? null : Number(o.external_rate);
     case "notes": return o.notes || "";
-    case "tarp": return o.tarp ? 1 : 0;
-    case "curtain": return o.curtain_van ? 1 : 0;
-    case "backhaul": return o.backhaul ? 1 : 0;
+    // checkbox columns: the first click puts the ticked ones on top
+    case "tarp": return o.tarp ? 0 : 1;
+    case "curtain": return o.curtain_van ? 0 : 1;
+    case "backhaul": return o.backhaul ? 0 : 1;
     case "pickup": return loc(o.pickup_location_id);
     case "drop": return loc(o.delivery_location_id);
     case "ordered": return String(o.order_date || "").slice(0, 10);
@@ -4255,9 +4284,7 @@ function tsortRows(group, rows) {
     var x = tsortValue(a, s.key), y = tsortValue(b, s.key);
     if (x === null || x === "") { if (y === null || y === "") return 0; return 1; }   // blanks always last
     if (y === null || y === "") return -1;
-    var c = typeof x === "number" && typeof y === "number" ? x - y
-      : String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: "base" });
-    return c * s.dir;
+    return compareGridValues(x, y) * s.dir;
   });
 }
 
@@ -4391,7 +4418,7 @@ function vOrders(kind) {
     tsortTh("ext", "ordered", "Ordered", 112) + tsortTh("ext", "delivered", "Delivered", 112) +
     tsortTh("ext", "docs", "Docs", 64) +
     "</tr></thead><tbody>";
-  liveRows.forEach(function (o, i) { h += extOrderRowHtml(o, i, pm); });
+  tsortRows("ext-billed", liveRows).forEach(function (o, i) { h += extOrderRowHtml(o, i, pm); });
   if (billedRows.length) {
     h += trackerCollapseToggleRow("ext-billed", "Billed", billedRows.length, EXT_TRACKER_COLS);
     if (TRACKER_COLLAPSED_OPEN["ext-billed"])
@@ -4576,7 +4603,7 @@ function vInternal() {
     tsortTh("int", "notes", "Notes", 240) + tsortTh("int", "truck", "Truck", 80) + tsortTh("int", "miles", "Miles", 150) +
     tsortTh("int", "freight", "Transfer $", 100) + '</tr></thead><tbody>';
 
-  liveRows.forEach(function (o, i) { h += bagOrderRowHtml(o, i, pm); });
+  tsortRows("int-delivered", liveRows).forEach(function (o, i) { h += bagOrderRowHtml(o, i, pm); });
   if (deliveredRows.length) {
     h += trackerCollapseToggleRow("int-delivered", "Delivered", deliveredRows.length, INT_TRACKER_COLS);
     if (TRACKER_COLLAPSED_OPEN["int-delivered"])
@@ -4650,7 +4677,7 @@ function vInternalFreight() {
     tsortTh("xfer", "truck", "Truck", 80) + tsortTh("xfer", "miles", "Miles", 150) +
     tsortTh("xfer", "freight", "Transfer $", 100) + '</tr></thead><tbody>';
   var pm = placement();          // worked out once for the whole table, not once per row
-  liveRows.forEach(function (o, i) { h += xferOrderRowHtml(o, i, pm); });
+  tsortRows("xfer-delivered", liveRows).forEach(function (o, i) { h += xferOrderRowHtml(o, i, pm); });
   if (deliveredRows.length) {
     h += trackerCollapseToggleRow("xfer-delivered", "Delivered", deliveredRows.length, XFER_TRACKER_COLS);
     if (TRACKER_COLLAPSED_OPEN["xfer-delivered"])
@@ -5140,10 +5167,26 @@ function sortableFields(ent, gk) {
   });
   return out;
 }
+/* What a sort compares: what the cell shows. Extra spaces don't count (a name saved as "COASTAL FARM  WAREHOUSE" sorts like the
+   one-space name on screen), a date typed as 1/4/2016 or 01/04/16 sorts as a date, and a number or amount kept as text ("1,250",
+   "$4.15") sorts as a number. Used by the Database grids and the order pages. */
+function sortKey(v) {
+  if (v == null) return "";
+  if (typeof v === "number" || typeof v === "boolean") return typeof v === "boolean" ? (v ? 1 : 0) : v;
+  var s = String(v).replace(/\s+/g, " ").trim(), m;
+  if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/.exec(s))) {
+    var y = m[3].length === 2 ? "20" + m[3] : m[3];
+    return y + "-" + ("0" + m[1]).slice(-2) + "-" + ("0" + m[2]).slice(-2);
+  }
+  if (/^-?\$?\s?\d{1,3}(,\d{3})*(\.\d+)?$|^-?\$?\s?\d+(\.\d+)?$/.test(s)) return Number(s.replace(/[$,\s]/g, ""));
+  return s;
+}
 function compareGridValues(va, vb) {
-  if (typeof va === "number" && typeof vb === "number") return va - vb;
-  return String(va == null ? "" : va).localeCompare(String(vb == null ? "" : vb), undefined,
-    { numeric: true, sensitivity: "base" });
+  var a = sortKey(va), b = sortKey(vb);
+  if (typeof a === "number" && typeof b === "number") return a - b;
+  if (typeof a === "number") return -1;              // numbers before words in a mixed column
+  if (typeof b === "number") return 1;
+  return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
 }
 function sortRowsBy(rows, field, dir) {
   return rows.map(function (row, index) { return { row: row, index: index }; })
@@ -8931,7 +8974,7 @@ function afFormBind(root, p) {
   return { hints: hints, collect: function () {
     var out = Object.assign({}, p), name = q("broker"), hit = name ? brokerHit(name) : null;
     out.broker = hit ? hit.b.name : name; out.broker_id = hit ? hit.b.id : undefined;
-    out.solomon = q("solomon"); out.load_no = q("load_no"); out.po = q("po"); out.delivery_number = q("delivery_number");
+    out.solomon = fmtOrderNo(q("solomon"), "external"); out.load_no = q("load_no"); out.po = q("po"); out.delivery_number = q("delivery_number");
     var rt = q("rate").replace(/[^0-9.]/g, ""); out.rate = rt === "" || isNaN(Number(rt)) ? null : Number(rt);
     out.pickup = stopObj("pickup"); out.delivery = stopObj("delivery");
     return out;
@@ -9577,8 +9620,7 @@ function bagNumberRegex() {
 // "07-1026-0123", "07 1026 0123" and "0710260123" all mean the same number.
 function normalizeBagNumber(raw) {
   var t = String(raw || "").trim().toUpperCase().replace(/\s+/g, "-").replace(/[–—_]/g, "-");
-  if (/^\d{10}$/.test(t)) t = t.slice(0, 2) + "-" + t.slice(2, 6) + "-" + t.slice(6);
-  return t;
+  return fmtOrderNo(t, "internal");
 }
 /* placeKey: a Scheduler cell (right-click > New order). The first order made from this window goes straight into that cell
    instead of Staging (reload() places it). From the header button there is no cell. */
@@ -10042,6 +10084,30 @@ function addTransferOrder() {
     return reload().then(function () { openOrder(o.id); toast("New transfer — fill it in"); });
   }).catch(function (err) { toast(err.message, true); });
 }
+/* Every box that takes a Rexius order # (order pages, the side window, New Bag Order, the rate con reader):
+   dashes go in as you type, and the whole number is tidied before any save reads it (capture phase). */
+var ORDER_NO_BOX = '[data-field="rexius_order_no"],[data-of="rexius_order_no"],[data-afr="solomon"],#no-bag-num';
+function orderNoKind(inp) {
+  if (inp.id === "no-bag-num") return "internal";
+  if (inp.dataset.afr) return "external";
+  var o = order(inp.dataset.oedit || DRAWER_OID); return o && o.kind === "internal" ? "internal" : "external";
+}
+document.addEventListener("input", function (e) {
+  var t = e.target; if (!t.matches || !t.matches(ORDER_NO_BOX)) return;
+  if (e.inputType && e.inputType.indexOf("delete") === 0) return;
+  orderNoTyping(t, orderNoKind(t));
+}, true);
+["change", "focusout"].forEach(function (ev) {
+  document.addEventListener(ev, function (e) {
+    var t = e.target; if (!t.matches || !t.matches(ORDER_NO_BOX)) return;
+    var f = fmtOrderNo(t.value, orderNoKind(t)); if (f !== t.value) t.value = f;
+  }, true);
+});
+document.addEventListener("keydown", function (e) {
+  if (e.key !== "Enter") return;
+  var t = e.target; if (!t.matches || !t.matches(ORDER_NO_BOX)) return;
+  var f = fmtOrderNo(t.value, orderNoKind(t)); if (f !== t.value) t.value = f;
+}, true);
 /* Double-click to rename: sheet tabs (D75), built-in database tabs (entities),
    and Database column headers (fields) — the last two via the metadata core
    (D85). Database tabs returned in-page in D202. */
@@ -10055,26 +10121,30 @@ document.addEventListener("dblclick", function (e) {
   }
   var dbTab = e.target.closest(".sub-tab[data-sub]");
   if (dbTab && SEC === "database" && entityByKey(dbTab.dataset.sub)) {
-    var ent = entityByKey(dbTab.dataset.sub);
-    e.preventDefault();
-    inlineRename(dbTab, ent.name, function (v) { ent.name = v; render(); api("entity/update", { id: ent.id, name: v }).catch(function (err) { toast(err.message, true); }); });
+    e.preventDefault(); renameEntityAt(dbTab, entityByKey(dbTab.dataset.sub));
     return;
   }
   var th = e.target.closest("th[data-fieldid]");
   if (th) {
     var fld = (DB.fields || []).filter(function (f) { return f.id === th.dataset.fieldid; })[0]; if (!fld) return;
-    e.preventDefault();
-    inlineRename(th, fld.label, function (v) {
-      var old = fld.label;
-      fieldMetaSet(fld.id, { label: v }).then(function () {
-        histPush("rename column",
-          function () { return fieldMetaSet(fld.id, { label: old }); },
-          function () { return fieldMetaSet(fld.id, { label: v }); });
-      }).catch(function (err) { toast(err.message, true); });
-    });
+    e.preventDefault(); renameFieldAt(th, fld);
     return;
   }
 });
+/* Rename a database tab / a database column in place (double-click or right-click → Rename). */
+function renameEntityAt(tab, ent) {
+  inlineRename(tab, ent.name, function (v) { ent.name = v; render(); api("entity/update", { id: ent.id, name: v }).catch(function (err) { toast(err.message, true); }); });
+}
+function renameFieldAt(th, fld) {
+  inlineRename(th, fld.label, function (v) {
+    var old = fld.label;
+    fieldMetaSet(fld.id, { label: v }).then(function () {
+      histPush("rename column",
+        function () { return fieldMetaSet(fld.id, { label: old }); },
+        function () { return fieldMetaSet(fld.id, { label: v }); });
+    }).catch(function (err) { toast(err.message, true); });
+  });
+}
 /* Fleet color chip → the toolbar's Sheets color picker (D85), writing drivers.color. */
 document.addEventListener("click", function (e) {
   var chip = e.target.closest("[data-colorchip]"); if (!chip) return;
@@ -10204,6 +10274,7 @@ document.addEventListener("click", function (e) {
   }
   var dbcol = e.target.closest("th[data-colref]");
   if (dbcol && !e.target.closest(".col-resize")) {
+    if (e.detail >= 2) return;           // the second click of a double-click: a double-click sorts once, like one click
     var sg = dbcol.dataset.colgrid, sf = dbSortFieldId(dbcol.dataset.colref), sc = GRIDSORT[sg];
     if (!sc || sc.fieldId !== sf) GRIDSORT[sg] = { fieldId: sf, dir: "asc" };
     else if (sc.dir === "asc") sc.dir = "desc";
@@ -10948,11 +11019,11 @@ document.addEventListener("click", function (e) {
     return;
   }
   if (t.dataset.tsort) {
+    if (e.detail >= 2) return;           // the second click of a double-click: a double-click sorts once, like one click
     var tp = t.dataset.tsort.split("|"), tg = TSORT_GROUP[tp[0]], cur = TSORT[tg];
     if (!cur || cur.key !== tp[1]) TSORT[tg] = { key: tp[1], dir: 1 };
     else if (cur.dir === 1) cur.dir = -1;
     else delete TSORT[tg];
-    TRACKER_COLLAPSED_OPEN[tg] = true;   // sorting a closed list opens it so the result is visible
     delete TRACKER_COLLAPSED_SHOWN[tg];
     render(); return;
   }
@@ -12366,6 +12437,7 @@ document.addEventListener("contextmenu", function (e) {
     if (!fld) { openMenu(e.clientX, e.clientY, [{ label: "Select column", run: function () { selectDatabaseColumn(fth); } }]); return; }
     var fitems = [
       { label: "Select column", run: function () { selectDatabaseColumn(fth); } },
+      { label: "Rename column…", run: function () { renameFieldAt(fth, fld); } },
       { label: "Conditional formatting…", run: function () { condFmtFieldModal(fld); } }
     ];
     // Only a plain generic column-backed field can become a managed dropdown
@@ -12428,19 +12500,21 @@ document.addEventListener("contextmenu", function (e) {
     ]);
     return;
   }
-  /* Custom database tab (D85 Phase 2) — delete (rename stays on dblclick). */
+  /* Database tab — rename (any), delete (custom ones only). */
   var dbTab = e.target.closest && e.target.closest(".sub-tab[data-sub]");
   if (dbTab && SEC === "database") {
     var ent = entityByKey(dbTab.dataset.sub);
-    if (ent && ent.kind === "custom") {
+    if (ent) {
       e.preventDefault();
-      openMenu(e.clientX, e.clientY, [{ label: "Delete database", danger: true, run: function () {
+      var dbItems = [{ label: "Rename database…", run: function () { renameEntityAt(dbTab, ent); } }];
+      if (ent.kind === "custom") dbItems.push({ label: "Delete database", danger: true, run: function () {
         confirmModal('Delete database "' + ent.name + '" and all its rows? This cannot be undone.', function () {
           api("entity/delete", { id: ent.id }).then(function () {
             return reload().then(function () { SUB = subsOf("database")[0].k; render(); });
           }).catch(function (err) { toast(err.message, true); });
         }, "Delete Database");
-      } }]);
+      } });
+      openMenu(e.clientX, e.clientY, dbItems);
       return;
     }
   }

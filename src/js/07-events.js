@@ -45,6 +45,30 @@ function addTransferOrder() {
     return reload().then(function () { openOrder(o.id); toast("New transfer — fill it in"); });
   }).catch(function (err) { toast(err.message, true); });
 }
+/* Every box that takes a Rexius order # (order pages, the side window, New Bag Order, the rate con reader):
+   dashes go in as you type, and the whole number is tidied before any save reads it (capture phase). */
+var ORDER_NO_BOX = '[data-field="rexius_order_no"],[data-of="rexius_order_no"],[data-afr="solomon"],#no-bag-num';
+function orderNoKind(inp) {
+  if (inp.id === "no-bag-num") return "internal";
+  if (inp.dataset.afr) return "external";
+  var o = order(inp.dataset.oedit || DRAWER_OID); return o && o.kind === "internal" ? "internal" : "external";
+}
+document.addEventListener("input", function (e) {
+  var t = e.target; if (!t.matches || !t.matches(ORDER_NO_BOX)) return;
+  if (e.inputType && e.inputType.indexOf("delete") === 0) return;
+  orderNoTyping(t, orderNoKind(t));
+}, true);
+["change", "focusout"].forEach(function (ev) {
+  document.addEventListener(ev, function (e) {
+    var t = e.target; if (!t.matches || !t.matches(ORDER_NO_BOX)) return;
+    var f = fmtOrderNo(t.value, orderNoKind(t)); if (f !== t.value) t.value = f;
+  }, true);
+});
+document.addEventListener("keydown", function (e) {
+  if (e.key !== "Enter") return;
+  var t = e.target; if (!t.matches || !t.matches(ORDER_NO_BOX)) return;
+  var f = fmtOrderNo(t.value, orderNoKind(t)); if (f !== t.value) t.value = f;
+}, true);
 /* Double-click to rename: sheet tabs (D75), built-in database tabs (entities),
    and Database column headers (fields) — the last two via the metadata core
    (D85). Database tabs returned in-page in D202. */
@@ -58,26 +82,30 @@ document.addEventListener("dblclick", function (e) {
   }
   var dbTab = e.target.closest(".sub-tab[data-sub]");
   if (dbTab && SEC === "database" && entityByKey(dbTab.dataset.sub)) {
-    var ent = entityByKey(dbTab.dataset.sub);
-    e.preventDefault();
-    inlineRename(dbTab, ent.name, function (v) { ent.name = v; render(); api("entity/update", { id: ent.id, name: v }).catch(function (err) { toast(err.message, true); }); });
+    e.preventDefault(); renameEntityAt(dbTab, entityByKey(dbTab.dataset.sub));
     return;
   }
   var th = e.target.closest("th[data-fieldid]");
   if (th) {
     var fld = (DB.fields || []).filter(function (f) { return f.id === th.dataset.fieldid; })[0]; if (!fld) return;
-    e.preventDefault();
-    inlineRename(th, fld.label, function (v) {
-      var old = fld.label;
-      fieldMetaSet(fld.id, { label: v }).then(function () {
-        histPush("rename column",
-          function () { return fieldMetaSet(fld.id, { label: old }); },
-          function () { return fieldMetaSet(fld.id, { label: v }); });
-      }).catch(function (err) { toast(err.message, true); });
-    });
+    e.preventDefault(); renameFieldAt(th, fld);
     return;
   }
 });
+/* Rename a database tab / a database column in place (double-click or right-click → Rename). */
+function renameEntityAt(tab, ent) {
+  inlineRename(tab, ent.name, function (v) { ent.name = v; render(); api("entity/update", { id: ent.id, name: v }).catch(function (err) { toast(err.message, true); }); });
+}
+function renameFieldAt(th, fld) {
+  inlineRename(th, fld.label, function (v) {
+    var old = fld.label;
+    fieldMetaSet(fld.id, { label: v }).then(function () {
+      histPush("rename column",
+        function () { return fieldMetaSet(fld.id, { label: old }); },
+        function () { return fieldMetaSet(fld.id, { label: v }); });
+    }).catch(function (err) { toast(err.message, true); });
+  });
+}
 /* Fleet color chip → the toolbar's Sheets color picker (D85), writing drivers.color. */
 document.addEventListener("click", function (e) {
   var chip = e.target.closest("[data-colorchip]"); if (!chip) return;
@@ -207,6 +235,7 @@ document.addEventListener("click", function (e) {
   }
   var dbcol = e.target.closest("th[data-colref]");
   if (dbcol && !e.target.closest(".col-resize")) {
+    if (e.detail >= 2) return;           // the second click of a double-click: a double-click sorts once, like one click
     var sg = dbcol.dataset.colgrid, sf = dbSortFieldId(dbcol.dataset.colref), sc = GRIDSORT[sg];
     if (!sc || sc.fieldId !== sf) GRIDSORT[sg] = { fieldId: sf, dir: "asc" };
     else if (sc.dir === "asc") sc.dir = "desc";
@@ -951,11 +980,11 @@ document.addEventListener("click", function (e) {
     return;
   }
   if (t.dataset.tsort) {
+    if (e.detail >= 2) return;           // the second click of a double-click: a double-click sorts once, like one click
     var tp = t.dataset.tsort.split("|"), tg = TSORT_GROUP[tp[0]], cur = TSORT[tg];
     if (!cur || cur.key !== tp[1]) TSORT[tg] = { key: tp[1], dir: 1 };
     else if (cur.dir === 1) cur.dir = -1;
     else delete TSORT[tg];
-    TRACKER_COLLAPSED_OPEN[tg] = true;   // sorting a closed list opens it so the result is visible
     delete TRACKER_COLLAPSED_SHOWN[tg];
     render(); return;
   }

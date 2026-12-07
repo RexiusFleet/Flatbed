@@ -1177,15 +1177,15 @@ function externalOrderCompare(a, b) {
    ▸ arrow that rotates via CSS on `[aria-expanded="true"]`, not a swapped
    glyph, same class-naming formula under a tracker-scoped prefix. */
 var TRACKER_COLLAPSED_OPEN = {};
-/* Click a column name to sort the Delivered / Billed list under it. The live rows above keep their
-   own order. In-memory only, like GRIDSORT. One click sorts ascending, a second flips it, and
-   clicking a sorted column a third time puts the list back to its normal order. */
+/* Click a column name to sort the page by it: the open orders and the Delivered / Billed list under them (each list sorted on
+   its own). In-memory only, like GRIDSORT. One click (or a double-click) sorts ascending, another click flips it, and a third
+   puts both lists back to their normal order. */
 var TSORT = {};   // { "ext-billed": {key, dir} }
 var TSORT_GROUP = { ext: "ext-billed", int: "int-delivered", xfer: "xfer-delivered" };
 function tsortTh(grid, key, label, width, cls) {
   var s = TSORT[TSORT_GROUP[grid]], on = s && s.key === key;
   return '<th class="tsortable' + (cls ? " " + cls : "") + '" style="width:' + width + 'px" data-tsort="' + grid + "|" + key +
-    '" title="Sort the ' + (grid === "ext" ? "Billed" : "Delivered") + ' list by this column"' +
+    '" title="Sort by this column (click again to flip it, a third time to clear)"' +
     (on ? ' aria-sort="' + (s.dir > 0 ? "ascending" : "descending") + '"' : "") + ">" + label +
     (on ? '<span class="tsort-arrow">' + (s.dir > 0 ? "&uarr;" : "&darr;") + "</span>" : "") + "</th>";
 }
@@ -1199,9 +1199,10 @@ function tsortValue(o, key) {
     case "delnum": return o.delivery_number || "";
     case "rate": return o.external_rate == null || o.external_rate === "" ? null : Number(o.external_rate);
     case "notes": return o.notes || "";
-    case "tarp": return o.tarp ? 1 : 0;
-    case "curtain": return o.curtain_van ? 1 : 0;
-    case "backhaul": return o.backhaul ? 1 : 0;
+    // checkbox columns: the first click puts the ticked ones on top
+    case "tarp": return o.tarp ? 0 : 1;
+    case "curtain": return o.curtain_van ? 0 : 1;
+    case "backhaul": return o.backhaul ? 0 : 1;
     case "pickup": return loc(o.pickup_location_id);
     case "drop": return loc(o.delivery_location_id);
     case "ordered": return String(o.order_date || "").slice(0, 10);
@@ -1224,9 +1225,7 @@ function tsortRows(group, rows) {
     var x = tsortValue(a, s.key), y = tsortValue(b, s.key);
     if (x === null || x === "") { if (y === null || y === "") return 0; return 1; }   // blanks always last
     if (y === null || y === "") return -1;
-    var c = typeof x === "number" && typeof y === "number" ? x - y
-      : String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: "base" });
-    return c * s.dir;
+    return compareGridValues(x, y) * s.dir;
   });
 }
 
@@ -1360,7 +1359,7 @@ function vOrders(kind) {
     tsortTh("ext", "ordered", "Ordered", 112) + tsortTh("ext", "delivered", "Delivered", 112) +
     tsortTh("ext", "docs", "Docs", 64) +
     "</tr></thead><tbody>";
-  liveRows.forEach(function (o, i) { h += extOrderRowHtml(o, i, pm); });
+  tsortRows("ext-billed", liveRows).forEach(function (o, i) { h += extOrderRowHtml(o, i, pm); });
   if (billedRows.length) {
     h += trackerCollapseToggleRow("ext-billed", "Billed", billedRows.length, EXT_TRACKER_COLS);
     if (TRACKER_COLLAPSED_OPEN["ext-billed"])
@@ -1545,7 +1544,7 @@ function vInternal() {
     tsortTh("int", "notes", "Notes", 240) + tsortTh("int", "truck", "Truck", 80) + tsortTh("int", "miles", "Miles", 150) +
     tsortTh("int", "freight", "Transfer $", 100) + '</tr></thead><tbody>';
 
-  liveRows.forEach(function (o, i) { h += bagOrderRowHtml(o, i, pm); });
+  tsortRows("int-delivered", liveRows).forEach(function (o, i) { h += bagOrderRowHtml(o, i, pm); });
   if (deliveredRows.length) {
     h += trackerCollapseToggleRow("int-delivered", "Delivered", deliveredRows.length, INT_TRACKER_COLS);
     if (TRACKER_COLLAPSED_OPEN["int-delivered"])
@@ -1619,7 +1618,7 @@ function vInternalFreight() {
     tsortTh("xfer", "truck", "Truck", 80) + tsortTh("xfer", "miles", "Miles", 150) +
     tsortTh("xfer", "freight", "Transfer $", 100) + '</tr></thead><tbody>';
   var pm = placement();          // worked out once for the whole table, not once per row
-  liveRows.forEach(function (o, i) { h += xferOrderRowHtml(o, i, pm); });
+  tsortRows("xfer-delivered", liveRows).forEach(function (o, i) { h += xferOrderRowHtml(o, i, pm); });
   if (deliveredRows.length) {
     h += trackerCollapseToggleRow("xfer-delivered", "Delivered", deliveredRows.length, XFER_TRACKER_COLS);
     if (TRACKER_COLLAPSED_OPEN["xfer-delivered"])
@@ -2109,10 +2108,26 @@ function sortableFields(ent, gk) {
   });
   return out;
 }
+/* What a sort compares: what the cell shows. Extra spaces don't count (a name saved as "COASTAL FARM  WAREHOUSE" sorts like the
+   one-space name on screen), a date typed as 1/4/2016 or 01/04/16 sorts as a date, and a number or amount kept as text ("1,250",
+   "$4.15") sorts as a number. Used by the Database grids and the order pages. */
+function sortKey(v) {
+  if (v == null) return "";
+  if (typeof v === "number" || typeof v === "boolean") return typeof v === "boolean" ? (v ? 1 : 0) : v;
+  var s = String(v).replace(/\s+/g, " ").trim(), m;
+  if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/.exec(s))) {
+    var y = m[3].length === 2 ? "20" + m[3] : m[3];
+    return y + "-" + ("0" + m[1]).slice(-2) + "-" + ("0" + m[2]).slice(-2);
+  }
+  if (/^-?\$?\s?\d{1,3}(,\d{3})*(\.\d+)?$|^-?\$?\s?\d+(\.\d+)?$/.test(s)) return Number(s.replace(/[$,\s]/g, ""));
+  return s;
+}
 function compareGridValues(va, vb) {
-  if (typeof va === "number" && typeof vb === "number") return va - vb;
-  return String(va == null ? "" : va).localeCompare(String(vb == null ? "" : vb), undefined,
-    { numeric: true, sensitivity: "base" });
+  var a = sortKey(va), b = sortKey(vb);
+  if (typeof a === "number" && typeof b === "number") return a - b;
+  if (typeof a === "number") return -1;              // numbers before words in a mixed column
+  if (typeof b === "number") return 1;
+  return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
 }
 function sortRowsBy(rows, field, dir) {
   return rows.map(function (row, index) { return { row: row, index: index }; })

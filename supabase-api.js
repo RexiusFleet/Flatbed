@@ -967,7 +967,17 @@ var QUIET_WRITES = { "driver/read": 1, "driver-messages/read": 1, "ticker/set": 
 var READ_ROUTES = { "bootstrap": 1, "bootstrap/poll": 1, "history": 1, "history/preview": 1, "driver/employee-nos": 1, "driver/former": 1,
   "driver/activity": 1, "driver-inbox": 1, "driver-messages": 1, "address/lookup": 1, "location-files": 1, "location-file/url": 1, "ticker/get": 1, "motive/days-list": 1, "transfer/list": 1, "transfer/lines": 1, "saved-report/list": 1 };
 // The single entry point app.js uses (unchanged signature from the Python era).
+// A Rexius order # typed as 10 digits is saved with its dashes (12-1226-0026); the database does the same.
+function orderNoDashes(v) {
+  if (typeof v !== "string") return v;
+  var d = v.trim().replace(/[\s._\u2013\u2014-]+/g, "");
+  return /^\d{10}$/.test(d) ? d.slice(0, 2) + "-" + d.slice(2, 6) + "-" + d.slice(6) : v;
+}
 function api(path, body) {
+  if (body && typeof body === "object") {
+    if ("rexius_order_no" in body) body.rexius_order_no = orderNoDashes(body.rexius_order_no);
+    if (body.values && typeof body.values === "object" && "rexius_order_no" in body.values) body.values.rexius_order_no = orderNoDashes(body.values.rexius_order_no);
+  }
   var qi = path.indexOf("?"), route = qi < 0 ? path : path.slice(0, qi), q = {};
   if (qi >= 0) new URLSearchParams(path.slice(qi + 1)).forEach(function (v, k) { q[k] = v; });
   if (route.indexOf("report/") === 0) {

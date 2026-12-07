@@ -803,7 +803,7 @@ function parseRateCon(text, filename) {
   var RC = window.Dept12RateCon;
   var rc = RC.parse(text, { filename: filename, brokers: brokerList().map(function (b) { return b.name; }) });
   var f = rc.fields;
-  var out = { broker: "", load_no: f.load_no || "", solomon: f.rexius_order_no || "", po: f.po || "", delivery_number: f.delivery_number || "",
+  var out = { broker: "", load_no: f.load_no || "", solomon: fmtOrderNo(f.rexius_order_no || "", "external"), po: f.po || "", delivery_number: f.delivery_number || "",
               rate: f.rate == null ? null : f.rate, source: [], rc: rc, family: rc.family };
   if (f.broker) {
     var exact = brokerList().filter(function (b) { return b.name === f.broker; })[0];

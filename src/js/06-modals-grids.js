@@ -1577,7 +1577,7 @@ function afFormBind(root, p) {
   return { hints: hints, collect: function () {
     var out = Object.assign({}, p), name = q("broker"), hit = name ? brokerHit(name) : null;
     out.broker = hit ? hit.b.name : name; out.broker_id = hit ? hit.b.id : undefined;
-    out.solomon = q("solomon"); out.load_no = q("load_no"); out.po = q("po"); out.delivery_number = q("delivery_number");
+    out.solomon = fmtOrderNo(q("solomon"), "external"); out.load_no = q("load_no"); out.po = q("po"); out.delivery_number = q("delivery_number");
     var rt = q("rate").replace(/[^0-9.]/g, ""); out.rate = rt === "" || isNaN(Number(rt)) ? null : Number(rt);
     out.pickup = stopObj("pickup"); out.delivery = stopObj("delivery");
     return out;
@@ -2223,8 +2223,7 @@ function bagNumberRegex() {
 // "07-1026-0123", "07 1026 0123" and "0710260123" all mean the same number.
 function normalizeBagNumber(raw) {
   var t = String(raw || "").trim().toUpperCase().replace(/\s+/g, "-").replace(/[–—_]/g, "-");
-  if (/^\d{10}$/.test(t)) t = t.slice(0, 2) + "-" + t.slice(2, 6) + "-" + t.slice(6);
-  return t;
+  return fmtOrderNo(t, "internal");
 }
 /* placeKey: a Scheduler cell (right-click > New order). The first order made from this window goes straight into that cell
    instead of Staging (reload() places it). From the header button there is no cell. */

@@ -423,6 +423,7 @@ document.addEventListener("contextmenu", function (e) {
     if (!fld) { openMenu(e.clientX, e.clientY, [{ label: "Select column", run: function () { selectDatabaseColumn(fth); } }]); return; }
     var fitems = [
       { label: "Select column", run: function () { selectDatabaseColumn(fth); } },
+      { label: "Rename column…", run: function () { renameFieldAt(fth, fld); } },
       { label: "Conditional formatting…", run: function () { condFmtFieldModal(fld); } }
     ];
     // Only a plain generic column-backed field can become a managed dropdown
@@ -485,19 +486,21 @@ document.addEventListener("contextmenu", function (e) {
     ]);
     return;
   }
-  /* Custom database tab (D85 Phase 2) — delete (rename stays on dblclick). */
+  /* Database tab — rename (any), delete (custom ones only). */
   var dbTab = e.target.closest && e.target.closest(".sub-tab[data-sub]");
   if (dbTab && SEC === "database") {
     var ent = entityByKey(dbTab.dataset.sub);
-    if (ent && ent.kind === "custom") {
+    if (ent) {
       e.preventDefault();
-      openMenu(e.clientX, e.clientY, [{ label: "Delete database", danger: true, run: function () {
+      var dbItems = [{ label: "Rename database…", run: function () { renameEntityAt(dbTab, ent); } }];
+      if (ent.kind === "custom") dbItems.push({ label: "Delete database", danger: true, run: function () {
         confirmModal('Delete database "' + ent.name + '" and all its rows? This cannot be undone.', function () {
           api("entity/delete", { id: ent.id }).then(function () {
             return reload().then(function () { SUB = subsOf("database")[0].k; render(); });
           }).catch(function (err) { toast(err.message, true); });
         }, "Delete Database");
-      } }]);
+      } });
+      openMenu(e.clientX, e.clientY, dbItems);
       return;
     }
   }

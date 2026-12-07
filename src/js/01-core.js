@@ -969,6 +969,34 @@ function formatOrderNumber(pattern, month, year, sequence) {
 function orderPatternExample(pattern) {
   return formatOrderNumber(pattern, TODAY.slice(5, 7), TODAY.slice(0, 4), 1);
 }
+/* Rexius order numbers always carry their dashes (12-1226-0026). The shape comes from the numbering settings
+   (12-{MM}{YY}-{####} -> 99-9999-9999); typed digits are poured into it. Anything with letters, or the wrong
+   number of digits, is left as typed. The database does the same on every save (orders_order_no_dashes). */
+function orderNoShape(kind) {
+  var s = orderNumberSettings(), ex = orderPatternExample(kind === "external" ? s.external_pattern : s.internal_pattern);
+  return /^\d+(-\d+)+$/.test(ex) ? ex.replace(/\d/g, "9") : "99-9999-9999";
+}
+function fmtOrderNo(raw, kind) {
+  var t = String(raw == null ? "" : raw).trim().toUpperCase(); if (!t) return t;
+  var d = t.replace(/[\s._\u2013\u2014-]+/g, ""), shape = orderNoShape(kind), i = 0;
+  if (!/^\d+$/.test(d) || d.length !== shape.replace(/-/g, "").length) return t;
+  return shape.replace(/9/g, function () { return d[i++]; });
+}
+/* As you type: dashes go in by themselves. Deleting never re-adds one, so Backspace works normally. */
+function orderNoTyping(inp, kind) {
+  var v = inp.value, shape = orderNoShape(kind), max = shape.replace(/-/g, "").length;
+  if (!/^[\d\s._\u2013\u2014-]*$/.test(v)) return;
+  var d = v.replace(/\D/g, ""); if (d.length > max) return;
+  var caret = inp.selectionStart == null ? v.length : inp.selectionStart, before = v.slice(0, caret).replace(/\D/g, "").length;
+  var out = "", i = 0;
+  for (var k = 0; k < shape.length && i < d.length; k++) out += shape[k] === "9" ? d[i++] : "-";
+  if (/-$/.test(v) && caret === v.length && shape[out.length] === "-") out += "-";
+  if (out === v) return;
+  inp.value = out;
+  var pos = 0, n = 0; while (pos < out.length && n < before) { if (/\d/.test(out[pos])) n++; pos++; }
+  if (caret === v.length) pos = out.length;
+  try { inp.setSelectionRange(pos, pos); } catch (e) {}
+}
 function externalOrderPlaceholder() { return orderPatternExample(orderNumberSettings().external_pattern); }
 /* Pattern-aware "Starting #" prefill. The server repeats this check under a
    transaction lock, so simultaneous reservations cannot overlap. */
