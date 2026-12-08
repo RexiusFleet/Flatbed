@@ -576,6 +576,8 @@ table.data.sheet th.sheet-plus,table.data.sheet td.sheet-plus{width:30px;text-al
      color:var(--ink-3);font-weight:700;background:var(--panel-2);user-select:none}
 table.data.sheet th.sheet-plus:hover,table.data.sheet td.sheet-plus:hover{color:var(--brand);background:var(--panel)}
 table.data.sheet td.sheet-plusgap{border:0;background:none}
+/* a formula whose answer is an error (#REF!, #DIV/0!…) */
+table.data.sheet td.sheet-err .cell{color:var(--bad)}
 /* Inline sheet-tab rename (D75). */
 .sub-rename{font:inherit;font-size:var(--fs-body-sm);font-weight:600;width:110px;border:1px solid var(--focus);
      border-radius:var(--r-sm);padding:1px 5px;background:var(--paper);color:var(--ink)}

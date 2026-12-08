@@ -2368,9 +2368,10 @@ function sheetCellStyles(fmt) {
   return { td: td, cell: cell };
 }
 function sheetCellHtml(sid, r, c, cell) {
-  var val = cell ? cell.value : "", st = sheetCellStyles(cell && cell.fmt);
+  var raw = cell ? cell.value : "", fx = sheetIsFormula(raw), val = sheetShown(sid, r, c), st = sheetCellStyles(cell && cell.fmt);
   return '<td data-key="sheet-' + sid + "-" + r + "|" + c + '" data-table="sheet" data-id="' + sid +
     '" data-field="' + r + "|" + c + '" data-sheet="' + sid + '" data-r="' + r + '" data-c="' + c + '"' +
+    (fx ? ' class="sheet-fx' + (SHEET_ERRS.indexOf(val) >= 0 ? " sheet-err" : "") + '" title="' + esc(raw) + '"' : "") +
     (st.td ? ' style="' + st.td + '"' : "") + '><div class="cell"' + (st.cell ? ' style="' + st.cell + '"' : "") +
     ">" + cellDisplayHtml(val) + "</div></td>";
 }
@@ -2383,7 +2384,7 @@ function repaintSheetCell(sid, r, c) {
   var st = sheetCellStyles(sc.fmt);
   td.style.background = ""; td.style.cssText = st.td;
   var cell = td.querySelector(".cell");
-  if (cell) { cell.style.cssText = st.cell; cell.innerHTML = cellDisplayHtml(sc.value); }
+  if (cell) { cell.style.cssText = st.cell; cell.innerHTML = cellDisplayHtml(sheetShown(sid, r, c)); }
 }
 /* A custom spreadsheet sheet (D74) — a blank grid the user grows at will. Cells
    reuse the Database grid machinery (data-key/table/id/field), so selection,
@@ -2393,8 +2394,9 @@ function vSheet(id) {
   var sh = sheetById(id);
   if (!sh) return '<div class="card"><p>Sheet not found.</p></div>';
   var cells = SHEETCELLS[id] || {};
+  SHEET_SHOWN[id] = sheetCompute(id);
   var h = '<div class="toolbar" style="border:0;background:none;padding:0 0 8px;align-items:center">' +
-    '<span class="lbl">Double-click the tab to rename, right-click for more</span></div>';
+    '<span class="lbl">Double-click the tab to rename, right-click for more. Start a cell with = for a formula, like =SUM(B2:B10)</span></div>';
   h += '<div class="grid-wrap"><table class="data sheet" style="min-width:' + (44 + sh.n_cols * 96 + 32) +
     'px"><thead><tr><th class="sheet-corner"></th>';
   for (var c = 0; c < sh.n_cols; c++) h += '<th class="sheet-colh">' + colLetter(c) + "</th>";

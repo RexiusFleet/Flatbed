@@ -268,7 +268,11 @@ function fillHandleUp() {
   FILL = null;
   if (!targets.length) return;
   var val = fillValueOf(source);
-  var ops = targets.map(function (td) { return fillCellOp(td, val); }).filter(Boolean);
+  var ops = targets.map(function (td) {
+    var v = val;   // a sheet formula's references move with it, row by row / column by column
+    if (source.dataset.sheet && td.dataset.sheet && sheetIsFormula(v)) v = sheetShiftFormula(v, +td.dataset.r - +source.dataset.r, +td.dataset.c - +source.dataset.c);
+    return fillCellOp(td, v);
+  }).filter(Boolean);
   commitCellOps(ops, "fill", "Filled");
 }
 document.addEventListener("pointerdown", function (e) { if (e.target.closest("#fillhandle")) fillHandleDown(e); });
@@ -439,7 +443,12 @@ function copySelection() {
   if (!cells.length) { toast("Nothing to copy here", true); return; }
   var shape = gridShape(cells);
   VALCLIP = { h: shape.h, w: shape.w,
-    grid: shape.grid.map(function (row) { return row.map(function (td) { return td ? fillValueOf(td) : ""; }); }) };
+    grid: shape.grid.map(function (row) { return row.map(function (td) { return td ? fillValueOf(td) : ""; }); }),
+    // what other apps get: a sheet formula goes out as its answer
+    shown: shape.grid.map(function (row) { return row.map(function (td) { return !td ? "" : td.dataset.sheet ? sheetShown(td.dataset.sheet, +td.dataset.r, +td.dataset.c) : fillValueOf(td); }); }) };
+  // Copied from a sheet: remember where, so a pasted formula's references move with it (A1 -> A2 one row down).
+  var sheetTds = cells.filter(function (td) { return td.dataset.sheet; });
+  if (sheetTds.length === cells.length) VALCLIP.at = { r: Math.min.apply(null, sheetTds.map(function (td) { return +td.dataset.r; })), c: Math.min.apply(null, sheetTds.map(function (td) { return +td.dataset.c; })) };
   clearCopyHighlight();
   COPY_SRC = cells;
   cells.forEach(function (td) { td.classList.add("copy-marquee"); });
@@ -474,7 +483,7 @@ document.addEventListener("copy", function (e) {
   if (GRIDCLIP.armed !== "copy") return;
   clearTimeout(GRIDCLIP.t); GRIDCLIP.armed = "";
   copySelection();
-  if (VALCLIP && e.clipboardData) { GRIDCLIP.tsv = clipToTsv(VALCLIP.grid); e.clipboardData.setData("text/plain", GRIDCLIP.tsv); e.preventDefault(); }
+  if (VALCLIP && e.clipboardData) { GRIDCLIP.tsv = clipToTsv(VALCLIP.shown || VALCLIP.grid); e.clipboardData.setData("text/plain", GRIDCLIP.tsv); e.preventDefault(); }
 });
 document.addEventListener("paste", function (e) {
   if (GRIDCLIP.armed !== "paste") return;
@@ -484,18 +493,54 @@ document.addEventListener("paste", function (e) {
   if (text && text.replace(/\n$/, "") !== GRIDCLIP.tsv) { var g = tsvToGrid(text.replace(/\n$/, "")); if (g) { VALCLIP = g; clearCopyHighlight(); } }
   pasteSelection();
 });
+/* One selected cell in a Database grid or sheet: paste the whole copied block from there, like Sheets (it used to paste only
+   the first value). A sheet grows to fit; other grids stop at their last row / column. */
+function pasteBlockFrom(td, h, w) {
+  if (td.dataset.sheet) {
+    var sid = td.dataset.sheet, r0 = +td.dataset.r, c0 = +td.dataset.c, out = [];
+    for (var r = 0; r < h; r++) { var row = []; for (var c = 0; c < w; c++) row.push(document.querySelector('td[data-sheet="' + sid + '"][data-r="' + (r0 + r) + '"][data-c="' + (c0 + c) + '"]')); out.push(row); }
+    return { grid: out, h: h, w: w };
+  }
+  var tr = td.closest("tr"), rows = [].slice.call(td.closest("tbody").children).filter(function (x) { return x.querySelector("td[data-field]"); });
+  var ri = rows.indexOf(tr), ci = [].slice.call(tr.querySelectorAll("td[data-field]")).indexOf(td), grid = [];
+  for (var rr = 0; rr < h; rr++) {
+    var trr = rows[ri + rr], tds = trr ? [].slice.call(trr.querySelectorAll("td[data-field]")) : [], g = [];
+    for (var cc = 0; cc < w; cc++) g.push(tds[ci + cc] || null);
+    grid.push(g);
+  }
+  return { grid: grid, h: h, w: w };
+}
 function pasteSelection() {
   if (!VALCLIP) { toast("Nothing copied", true); return; }
   var cells = selectionCells();
   if (!cells.length) { toast("Select where to paste", true); return; }
-  var shape = gridShape(cells);
+  var one = cells.length === 1 && cells[0].dataset.field && (VALCLIP.h > 1 || VALCLIP.w > 1) ? cells[0] : null;
+  if (one && one.dataset.sheet) {
+    var sh = sheetById(one.dataset.sheet), needR = +one.dataset.r + VALCLIP.h, needC = +one.dataset.c + VALCLIP.w;
+    if (sh && (needR > sh.n_rows || needC > sh.n_cols)) {
+      var at = { sid: sh.id, r: one.dataset.r, c: one.dataset.c };
+      api("sheet", { id: sh.id, n_rows: Math.max(sh.n_rows, needR), n_cols: Math.max(sh.n_cols, needC) }).then(reload).then(function () {
+        var again = document.querySelector('td[data-sheet="' + at.sid + '"][data-r="' + at.r + '"][data-c="' + at.c + '"]');
+        if (again) { setSel([]); selectCell(again); pasteSelection(); }
+      }).catch(function (err) { toast(err.message, true); });
+      return;
+    }
+  }
+  var shape = one ? pasteBlockFrom(one, VALCLIP.h, VALCLIP.w) : gridShape(cells);
   var ops = [];
   for (var r = 0; r < shape.h; r++) {
     for (var c = 0; c < shape.w; c++) {
       var td = shape.grid[r][c]; if (!td) continue;
-      var op = fillCellOp(td, VALCLIP.grid[r % VALCLIP.h][c % VALCLIP.w]);
+      var v = VALCLIP.grid[r % VALCLIP.h][c % VALCLIP.w];
+      if (td.dataset.sheet && VALCLIP.at && sheetIsFormula(v))
+        v = sheetShiftFormula(v, +td.dataset.r - (VALCLIP.at.r + r % VALCLIP.h), +td.dataset.c - (VALCLIP.at.c + c % VALCLIP.w));
+      var op = fillCellOp(td, v);
       if (op) ops.push(op);
     }
+  }
+  if (one) {   // show the pasted block selected, like Sheets
+    var landed = []; shape.grid.forEach(function (row) { row.forEach(function (x) { if (x) landed.push(x); }); });
+    if (landed.length > 1) setSel(landed);
   }
   clearCopyHighlight();   // Sheets consumes the marching-ants highlight on paste
   commitCellOps(ops, "paste", "Pasted");

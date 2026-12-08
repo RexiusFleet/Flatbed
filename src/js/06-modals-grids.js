@@ -1119,7 +1119,7 @@ function startEdit(td, seed) {
   td.classList.add("editing");
   var cellState = CELLS[td.dataset.key] || {};
   var cellO = cellState.oid ? order(cellState.oid) : null;
-  var cur = td.dataset.field ? td.querySelector(".cell").textContent :
+  var cur = td.dataset.field ? cellRawValue(td) :
     cellO ? (cellO.driver_note || "") : (cellState.text || "");
   var ta = document.createElement("textarea");
   ta.className = "cell-input";
@@ -1143,16 +1143,16 @@ function commitEdit() {
   if (ta) ta.remove();
   td.classList.remove("editing"); EDITING = null;
   if (td.dataset.field) {
-    var prevG = td.querySelector(".cell").textContent;
+    var prevG = cellRawValue(td);
     if (val === prevG) return;
     var table = td.dataset.table, id = td.dataset.id, field = td.dataset.field, cellEl = td.querySelector(".cell");
     var apply = function () {
-      cellEl.innerHTML = cellDisplayHtml(val);
+      if (!td.dataset.sheet) cellEl.innerHTML = cellDisplayHtml(val);
       gridCellSet(table, id, field, val).then(function () {
         histPush("edit " + field,
           function () { return gridCellSet(table, id, field, prevG); },
           function () { return gridCellSet(table, id, field, val); });
-      }).catch(function (e) { cellEl.innerHTML = cellDisplayHtml(prevG); toast(e.message, true); });
+      }).catch(function (e) { showCellValue(td, prevG); toast(e.message, true); });
     };
     // Renaming a customer that already has loads changes those loads too:
     // ask first. A new or unused customer renames without a prompt.
@@ -1259,11 +1259,11 @@ document.addEventListener("dblclick", function (e) {
 function clearCellOp(td) {
   if (!td || !td.dataset) return null;
   if (td.dataset.field) {
-    var cell = td.querySelector(".cell"), prev = cell ? cell.textContent : "";
+    var prev = cellRawValue(td);
     if (prev === "") return null;
     var table = td.dataset.table, id = td.dataset.id, field = td.dataset.field;
-    return { do: function () { return gridCellSet(table, id, field, "").then(function (row) { if (cell) cell.innerHTML = cellDisplayHtml(""); return row; }); },
-             undo: function () { return gridCellSet(table, id, field, prev).then(function (row) { if (cell) cell.innerHTML = cellDisplayHtml(prev); return row; }); } };
+    return { do: function () { return gridCellSet(table, id, field, "").then(function (row) { showCellValue(td, ""); return row; }); },
+             undo: function () { return gridCellSet(table, id, field, prev).then(function (row) { showCellValue(td, prev); return row; }); } };
   }
   var k = td.dataset.key, cur = CELLS[k];
   if (cur && cur.oid) { var oid = cur.oid;
@@ -1279,7 +1279,7 @@ function clearCellOp(td) {
    scheduler/Current-Week note's text). A placed load has no value shape here;
    fillSourceTd() (10-select.js) already refuses to source a drag from one. */
 function fillValueOf(td) {
-  if (td.dataset.field) { var c = td.querySelector(".cell"); return c ? c.textContent : ""; }
+  if (td.dataset.field) return cellRawValue(td);
   var cv = CELLS[td.dataset.key];
   return (cv && cv.text != null) ? cv.text : "";
 }
@@ -1292,7 +1292,7 @@ function fillValueOf(td) {
 function fillCellOp(td, val) {
   if (!td || !td.dataset) return null;
   if (td.dataset.field) {
-    var cell = td.querySelector(".cell"), prev = cell ? cell.textContent : "";
+    var prev = cellRawValue(td);
     if (prev === val) return null;
     var table = td.dataset.table, id = td.dataset.id, field = td.dataset.field;
     // DOM text updates AFTER the server confirms, not before — a fill/paste
@@ -1301,8 +1301,8 @@ function fillCellOp(td, val) {
     // generic value-cell system has no field-type awareness. Mutating the
     // cell text first left the screen showing a value the DB had actually
     // rejected. See commitCellOps for how a mixed-success batch is handled.
-    return { do: function () { return gridCellSet(table, id, field, val).then(function (row) { if (cell) cell.innerHTML = cellDisplayHtml(val); return row; }); },
-             undo: function () { return gridCellSet(table, id, field, prev).then(function (row) { if (cell) cell.innerHTML = cellDisplayHtml(prev); return row; }); } };
+    return { do: function () { return gridCellSet(table, id, field, val).then(function (row) { showCellValue(td, val); return row; }); },
+             undo: function () { return gridCellSet(table, id, field, prev).then(function (row) { showCellValue(td, prev); return row; }); } };
   }
   var k = td.dataset.key, cur = CELLS[k];
   if (cur && cur.oid) return null;
