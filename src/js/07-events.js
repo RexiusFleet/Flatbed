@@ -47,9 +47,9 @@ function addTransferOrder() {
 }
 /* Every box that takes a Rexius order # (order pages, the side window, New Bag Order, the rate con reader):
    dashes go in as you type, and the whole number is tidied before any save reads it (capture phase). */
-var ORDER_NO_BOX = '[data-field="rexius_order_no"],[data-of="rexius_order_no"],[data-afr="solomon"],#no-bag-num';
+var ORDER_NO_BOX = '[data-field="rexius_order_no"],[data-of="rexius_order_no"],[data-afr="solomon"],#no-bag-num,.nb-num';
 function orderNoKind(inp) {
-  if (inp.id === "no-bag-num") return "internal";
+  if (inp.id === "no-bag-num" || inp.classList.contains("nb-num")) return "internal";
   if (inp.dataset.afr) return "external";
   var o = order(inp.dataset.oedit || DRAWER_OID); return o && o.kind === "internal" ? "internal" : "external";
 }
@@ -650,6 +650,7 @@ document.addEventListener("click", function (e) {
       .then(reload).then(function () {
         MODAL_CUST_TARGET = null; closeModal();
         if (custTarget && custTarget.oid && DRAWER_OID === custTarget.oid) openOrder(custTarget.oid);
+        if (custTarget && custTarget.done) custTarget.done(cd.name, newPartyId);   // e.g. a New Bag Order row
         toast(custTarget && custTarget.oid ? "\u201c" + cd.name + "\u201d added and put on this order" : "Customer added");
       })
       .catch(function (err) { t.disabled = false; toast(/parties_name|duplicate key/i.test(err.message || "") ? "A customer with that name already exists." : err.message, true); });
@@ -1685,7 +1686,7 @@ function numFieldKind(el) {
   var td = el.classList.contains("cell-input") ? el.closest("td[data-field]") : null;
   var f = el.dataset.cf || el.dataset.field || el.dataset.of || (td && td.dataset.field) || "";
   if (el.hasAttribute("data-empphone") || el.hasAttribute("data-stopphone") || /\.phone$/.test(el.dataset.afr || "") || /phone/i.test(f)) return "phone";
-  if (f === "rexius_order_no" || el.id === "no-bag-num") return "order";
+  if (f === "rexius_order_no" || el.id === "no-bag-num" || el.classList.contains("nb-num")) return "order";
   return null;
 }
 function numFieldShape(kind, v) {

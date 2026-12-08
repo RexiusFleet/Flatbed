@@ -50,13 +50,25 @@ every 2 minutes (a small "when was it last published" call; the full schedule
 is loaded only when that is newer), with a full reload every 90 minutes as a
 backup. There is no Refresh button.
 
+**Live load details (no publish needed):** on loads that are already published, PO / PU #, Delivery #, Load #, Rexius
+Order #, the Dispatch Note, the pick / drop appointment text, Tarp and Curtain Van come straight from the orders
+(`public_live_order_details`, SQL 2026-12-08_03) and are laid over the published copy on the driver page
+(`driver/driver.js` → `liveDetails`: after the schedule draws, every 2 minutes, and when the dashboard signals a change,
+`supabase-api.js` → `detailsPing`, Realtime event `details`, `driver/live.js`). Where a load sits, cell notes and days off
+still need a publish. Not on the bag plant page.
+
+**Changes counter** (header, "Published … · N changes"): compares the latest published copy with what Publish Schedule
+would send now (`supabase-api.js` route `publish/compare`, `04-views.js` → `pubItems` / `pubDiff` / `pubCompare`), a few
+seconds after edits stop (`window.dept12AfterWrite`). It counts loads placed / moved / removed / changed, typed or colored
+cells, days off, trucks, paperwork, and the days shown; the live details above never count. The tooltip lists them.
+
 **Publish one driver:** right-click a truck's column header or any cell in its
 column (or Driver Tabs → Publish *Name* Only), pick the first day (today to
 start) and how many days. Only that driver's tab (for those days) and their
 column on Current Week (for the days everyone already has) are sent; every
 other driver keeps what they had. That copy is marked `partial`, so the
-dashboard's "last publish", changes count and the Drivers See From window still
-follow the last full Publish Schedule. Only that truck's loads count as
+dashboard's "last publish" and the Drivers See From window still follow the last full Publish Schedule
+(the changes counter compares with the merged copy drivers have, so a one-driver publish clears that driver's part). Only that truck's loads count as
 published (`loads.pushed_at`), and a chip goes back to the published look when
 its own load is published after its last edit.
 
@@ -219,7 +231,7 @@ find it with `grep -n "function name" src/js/*.js`, edit it there, then run
 | The PDF **file chip** on each document row (drag it out, or click to save) and the "what are these?" window for dropped files | `app.js` → `docRowHtml`, `docChipHtml`, `docPrefetch` (`DOCBLOB`), `dropDocType`, `docTypeChooser`; `packageDocs` (a signed copy replaces its original) |
 | Paste Load Info | `app.js` → `pasteLoadModal`, `runPasteLoad` |
 | Live updates when a second dispatcher changes something | `app.js` → `livePoll`, `liveBusy`, `liveApply` (every 4 seconds); `supabase-api.js` → route `bootstrap/poll` (asks `api_bootstrap_since`, which reads the History log) |
-| New Order button (header): External / Bag Order / Internal Freight | `app.js` → `newOrderModal`, `newExternalModal`, `newBagPanel`, `newBagGo` (a bag order number that exists opens that order; a new one is added) |
+| New Order button (header): External / Bag Order / Internal Freight | `app.js` → `newOrderModal`, `newExternalModal`, `newBagPanel`, `newBagGo` (rows of Order # / Customer / PAL: + Add Another, paste several numbers or Excel rows; one number on file opens it, several add every new one and skip ones on file; a customer not on file gets **+ Add Customer**, which opens `addCustomerModal` with a `done` callback). The bag order side window has an editable **Order #** (`openInternalOrder`). |
 | The + that files a note to a customer or pick/drop (writes the stamped line into the existing Notes column) | `app.js` → `pnTargets`, `pnOpen`, `pnGo`, `pnSectionHtml` |
 | Staging rail: new orders added automatically, labeled groups, shared between dispatchers | `app.js` → `reload()` (`AUTOSTAGE_OFF`), `renderRail`, `stageFromDB` / `stageSyncUp`; the list is stored on the orders themselves (`orders.autofill._staged`, no extra table) and read back in `reload()` → `stageFromDB` |
 | A chip going back to the plain look after an edit until you publish again | `app.js` → `PUB.dirty` (order id → time of its last edit), `pubOrderIds`, `pubSetDirty`, and the `pushed` check at the top of `chipHtml` (compares with that load's own `pushed_at`) |

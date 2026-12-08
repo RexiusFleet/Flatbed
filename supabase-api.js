@@ -599,6 +599,21 @@ function publishPing(at) {
       body: JSON.stringify({ messages: [{ topic: "schedule-published", event: "published", payload: { at: at || new Date().toISOString() } }] }) });
   }).catch(function () { /* the 2-minute check covers it */ });
 }
+/* A detail drivers see on a load changed (a number, the Dispatch Note, an appointment, Tarp / Curtain Van): open driver pages
+   fetch the live details right away (driver.js liveDetails). Several edits close together send one signal. */
+var PUB_COPY = { at: null, data: null };   // the latest published copy, kept until a newer one is published
+var LIVE_FIELDS = ["po_number", "delivery_number", "broker_load_no", "rexius_order_no", "driver_note", "pick_appt_text", "drop_appt_text", "tarp", "curtain_van"];
+var DETAILS_PING = null;
+function detailsPing() {
+  clearTimeout(DETAILS_PING);
+  DETAILS_PING = setTimeout(function () {
+    accessToken().then(function (tok) {
+      return fetch(SB_URL + "/realtime/v1/api/broadcast", { method: "POST",
+        headers: { "apikey": SB_KEY, "Authorization": "Bearer " + tok, "Content-Type": "application/json" },
+        body: JSON.stringify({ messages: [{ topic: "schedule-published", event: "details", payload: { at: new Date().toISOString() } }] }) });
+    }).catch(function () { /* the drivers' 2-minute check covers it */ });
+  }, 1200);
+}
 function extraRows(q) { return rest("GET", q).catch(function () { return null; }); }
 function loadWithColumns() {
   var early = !BOOT ? EXTRA_COLS.map(function (c) { return extraRows(c.q); }) : null;
@@ -808,6 +823,17 @@ var ROUTES = {
       });
     }).then(function (res) { publishPing(res && res.published_at); return res; });
   },
+  // The publish counter: what drivers have now (the latest published copy, downloaded again only when a newer publish exists)
+  // and what Publish Schedule would send right now. The dashboard compares the two (pubDiff in app.js).
+  "publish/compare": function (d) {
+    d = d || {};
+    return rpc("public_published_at", {}).then(function (ts) {
+      if (!ts) return { pub: null };
+      var have = PUB_COPY.at === ts && PUB_COPY.data ? Promise.resolve(PUB_COPY.data)
+        : rpc("public_published_schedule", {}).then(function (p) { PUB_COPY = { at: ts, data: p }; return p; });
+      return Promise.all([have, buildPublish(d.start_date, d.days)]).then(function (r) { return { pub: r[0], now: r[1] }; });
+    });
+  },
   // What drivers did: notes, scans, and when each truck last looked (plus the last publish time).
   "driver/activity": function (d) {
     return Promise.all([
@@ -966,7 +992,7 @@ var API_WRITES = { seq: 0, open: 0, data: 0 };
 // settings): they don't count as "a change Cmd+Z skipped" (API_WRITES.data, used by the undo history).
 var QUIET_WRITES = { "driver/read": 1, "driver-messages/read": 1, "ticker/set": 1, "saved-report": 1, "saved-report/delete": 1, "order-number-settings": 1 };
 // Routes that only read. A failed read leaves nothing on screen that did not stick, and never holds up the live-update check.
-var READ_ROUTES = { "bootstrap": 1, "bootstrap/poll": 1, "history": 1, "history/preview": 1, "driver/employee-nos": 1, "driver/former": 1,
+var READ_ROUTES = { "publish/compare": 1, "bootstrap": 1, "bootstrap/poll": 1, "history": 1, "history/preview": 1, "driver/employee-nos": 1, "driver/former": 1,
   "driver/activity": 1, "driver-inbox": 1, "driver-messages": 1, "address/lookup": 1, "location-files": 1, "location-file/url": 1, "ticker/get": 1, "motive/days-list": 1, "transfer/list": 1, "transfer/lines": 1, "saved-report/list": 1 };
 // The single entry point app.js uses (unchanged signature from the Python era).
 // A Rexius order # typed as 10 digits is saved with its dashes (12-1226-0026); the database does the same.
@@ -990,7 +1016,13 @@ function api(path, body) {
   // Saves in flight / saves started: the live-update check waits for these so it never redraws around your own save.
   var isRead = READ_ROUTES[route] === 1 || route.indexOf("report") === 0;
   if (!isRead) { API_WRITES.seq++; API_WRITES.open++; if (!QUIET_WRITES[route]) API_WRITES.data++; }
+  var livePing = route === "order/update" && body && LIVE_FIELDS.some(function (k) { return k in body; });
   return Promise.resolve().then(function () { return fn(body || {}, route, q); })
+    .then(function (res) {
+      if (livePing) detailsPing();
+      if (!isRead && typeof window.dept12AfterWrite === "function") { try { window.dept12AfterWrite(route); } catch (e) { /* never block a save */ } }
+      return res;
+    })
     .finally(function () { if (!isRead) API_WRITES.open--; })
     .catch(function (err) {
       // A failed save may leave something on screen that didn't stick; make

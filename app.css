@@ -2245,3 +2245,17 @@ body.rdx-dragging,body.rdx-dragging *{cursor:grabbing!important;user-select:none
 .trf-note{color:var(--ink-3)}
 .trf-tbl td:not(:first-child){white-space:nowrap}
 @media (max-width:900px){.trf-hero{grid-template-columns:1fr}.trf-thru{align-items:flex-start}}
+/* New Bag Order: one row per order (Order #, Customer, PAL, remove). */
+.nb-head,.nb-row{display:grid;grid-template-columns:minmax(118px,1.1fr) minmax(0,1.6fr) 52px 26px;gap:6px;align-items:center}
+.nb-head{font-size:var(--fs-label);color:var(--ink-3);text-transform:uppercase;letter-spacing:.04em;margin:0 0 4px}
+.nb-row{margin-bottom:6px}
+.nb-row input{min-width:0;width:100%;height:var(--ctl-h);background:var(--paper);border:1px solid var(--rule-2);border-radius:var(--r-sm);padding:0 7px;font:inherit;font-size:var(--fs-body-sm);color:var(--ink)}
+.nb-row input:focus{outline:none;border-color:var(--focus)}
+.nb-x{height:var(--ctl-h);border:0;background:none;color:var(--ink-3);font-size:16px;cursor:pointer;border-radius:var(--r-sm)}
+.nb-x:hover{color:var(--bad);background:var(--panel-2)}
+#nb-add{margin-top:2px}
+.nb-addc{grid-column:2 / span 3;justify-self:start;border:0;background:none;padding:0 2px;margin-top:-2px;color:var(--brand);
+     font:inherit;font-size:var(--fs-label);font-weight:600;cursor:pointer}
+.nb-addc:hover{text-decoration:underline}
+.nb-addc[hidden]{display:none}
+

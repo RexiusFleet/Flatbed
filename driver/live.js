@@ -23,6 +23,8 @@
       var d; try { d = JSON.parse(m.data); } catch (e) { return; }
       // A ping that lands while the page is still loading the last one is skipped by the check: look again a moment later.
       if (d.event === "broadcast" && d.payload && d.payload.event === "published" && C.check) { C.check(); setTimeout(function () { C.check(); }, 5000); }
+      // a number or note on a published load changed on the dashboard: fetch the live details now
+      if (d.event === "broadcast" && d.payload && d.payload.event === "details" && C.details) C.details();
     };
     ws.onclose = function () { clearInterval(beat); ws = null; later(); };
     ws.onerror = function () { try { ws.close(); } catch (e) { /* onclose reconnects */ } };

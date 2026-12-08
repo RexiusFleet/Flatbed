@@ -526,61 +526,19 @@ function syncHeaderSeen() {
   host.innerHTML = seenHtml();
   pubPaint(); pubRefresh();
 }
-/* Publish indicator, left of the driver icon: when the schedule was last published and how many
-   schedule edits (loads placed or moved, truck days off, notes, driver-visible order fields) came after it.
-   Counted from the edit history; Publish Schedule itself does not count as a change. */
-var PUB = { n: null, at: 0, base: -1, busy: false, dirty: {} };
-var PUB_ORDER_FIELDS = ["pickup_location_id", "delivery_location_id", "pallet_count", "driver_note", "po_number", "delivery_number", "route_mode",
-  "pick_appt_text", "drop_appt_text", "pick_appt_date", "pick_appt_from", "pick_appt_to", "drop_appt_date", "drop_appt_from", "drop_appt_to",
-  "customer_party_id", "broker_party_id", "rexius_order_no", "broker_load_no", "tarp", "curtain_van"];
-// An order edit counts when it touches something drivers see. A transfer's "Load info" (notes) is published; other orders' private notes are not.
-function pubOrderEdit(c) {
-  var f = c.changed_fields || [];
-  if (f.some(function (x) { return PUB_ORDER_FIELDS.indexOf(x) >= 0; })) return true;
-  if (f.indexOf("notes") >= 0) { var o = order((c.primary_key || {}).id); return !!(o && o.is_transfer); }
-  return false;
-}
-// Paperwork switched on / off for the driver (Show To Driver): the order id when this change flips the switch on a document.
-function pubDocFlip(c) {
-  var b = c.before_data || {}, a = c.after_data || {};
-  var on = function (r) { return !!(r && r.extracted_fields && r.extracted_fields.driver_visible === true); };
-  if (on(a) === on(b)) return null;
-  // The log keeps only the changed columns, so the order comes from the document itself.
-  var id = (c.primary_key || {}).id, doc = id ? (DB.documents || []).filter(function (x) { return x.id === id; })[0] : null;
-  return a.order_id || b.order_id || (doc && doc.order_id) || null;
-}
-function pubCounts(ev, since) {
-  if (!ev || new Date(ev.occurred_at).getTime() <= since + 8000) return false;
-  return (ev.changes || []).some(function (c) {
-    var f = c.changed_fields || [], t = c.table_name;
-    if (t === "loads") return f.some(function (x) { return x !== "pushed_at" && x !== "updated_at"; });
-    if (t === "load_orders" || t === "load_stops" || t === "schedule_notes" || t === "truck_off_days") return true;
-    if (t === "trucks") return f.indexOf("driver_id") >= 0;
-    if (t === "orders") return pubOrderEdit(c);
-    if (t === "documents") return !!pubDocFlip(c);
-    return false;
-  });
-}
-// Which orders an event changed (for the chips that need publishing again).
-function pubOrderIds(ev, since) {
-  var ids = [];
-  if (!ev || new Date(ev.occurred_at).getTime() <= since + 8000) return ids;
-  (ev.changes || []).forEach(function (c) {
-    var f = c.changed_fields || [], t = c.table_name, pk = c.primary_key || {};
-    if (t === "orders") { if (pubOrderEdit(c)) ids.push(pk.id); }
-    else if (t === "load_orders") ids.push(pk.order_id);
-    else if (t === "loads") {
-      if (!f.some(function (x) { return x !== "pushed_at" && x !== "updated_at"; })) return;
-      (DB.loads || []).filter(function (l) { return l.id === pk.id; }).forEach(function (l) { (l.order_ids || []).forEach(function (id) { ids.push(id); }); });
-    } else if (t === "documents") {
-      var did = pubDocFlip(c); if (did) ids.push(did);
-    } else if (t === "load_stops" || t === "order_stops") {
-      var d = c.after_data || c.before_data || {}; if (d.order_id) ids.push(d.order_id);
-    }
-  });
-  return ids.filter(Boolean);
-}
-// Orders edited since the last publish: their external chips drop back to the unpublished look (white, colored edge) until you publish again.
+/* Publish indicator, left of the driver icon: when the schedule was last published and how many things drivers would see
+   differently if you published now. It compares the latest published copy with what Publish Schedule would send (2026-12-08;
+   it used to count every save since the publish, so a typo fixed, or a load moved and moved back, counted twice).
+   Counted: a load placed, moved, removed or changed (its stops, its color), a typed or colored cell, a day off, a truck's
+   driver, paperwork shown to drivers, the days drivers see. Not counted: the details drivers get live without a publish
+   (numbers, the Dispatch Note, appointments, Tarp / Curtain Van; driver.js liveDetails). Worked out a few seconds after
+   edits stop, never while typing. */
+var PUB = { n: null, at: 0, base: -1, busy: false, dirty: {}, timer: null, again: false, detail: "" };
+// Order fields drivers see that still need a publish (the live ones are left out: PO / PU #, Delivery #, Load #, Rexius Order #,
+// Dispatch Note, appointments, Tarp, Curtain Van).
+var PUB_ORDER_FIELDS = ["pickup_location_id", "delivery_location_id", "pallet_count", "route_mode", "pick_appt_date", "pick_appt_from", "pick_appt_to",
+  "drop_appt_date", "drop_appt_from", "drop_appt_to", "customer_party_id", "broker_party_id"];
+window.dept12AfterWrite = function (route) { if (route !== "publish/compare" && route !== "driver/read") pubRefresh(); };
 function pubSetDirty(nd) {
   var changed = [];
   Object.keys(nd).forEach(function (id) { if (!PUB.dirty[id]) changed.push(id); });
@@ -592,27 +550,74 @@ function pubRepaintChips(oids) {
   var want = {}; oids.forEach(function (id) { want[id] = true; });
   Object.keys(CELLS || {}).forEach(function (key) { var v = CELLS[key]; if (v && v.oid && want[v.oid]) repaintCell(key); });
 }
+/* One published copy as comparable pieces: each load (by order: where it sits and what its cell shows, minus the live details),
+   each typed / colored cell, each day off, each truck's header, each order's paperwork, and the days shown. */
+function pubItems(p, raw) {
+  var out = { loads: {}, cells: {}, trucks: {}, docs: {}, days: "" };
+  if (!p) return out;
+  out.days = (p.dates || []).join(",");
+  var oidAt = {}, ext = {};
+  ((raw && raw.orders) || []).forEach(function (o) { if (o.kind === "external" && !o.is_transfer) ext[o.id] = true; });
+  ((raw && raw.loads) || []).forEach(function (l) {
+    if ((l.order_ids || []).length) oidAt[(l.truck_id || "") + "|" + String(l.scheduled_date).slice(0, 10) + "|" + l.slot] = l.order_ids[0];
+  });
+  // an external load's first line is "Broker - Rexius Order: … | Load: …": the numbers in it go out live, so it isn't compared
+  function core(oid, chip) { var ln = String(chip || "").split("\n"); if (ext[oid]) ln.shift(); return ln.join("\n"); }
+  function add(t, rows) {
+    (rows || []).forEach(function (r) {
+      var key = (t.truck_id || "") + "|" + r.date + "|" + r.slot, oid = oidAt[key];
+      if (oid) { out.loads[oid] = (out.loads[oid] ? out.loads[oid] + "~" : "") + key + "|" + (r.color || "") + "|" + core(oid, r.chip); return; }
+      if (r.off) { out.cells["off|" + (t.truck_id || "") + "|" + r.date] = "OFF"; return; }
+      if (r.chip || r.color || r.off_cell || r.po_number || r.delivery_number)
+        out.cells[key] = JSON.stringify([r.chip || "", r.color || "", !!r.off_cell, r.po_number || "", r.delivery_number || ""]);
+    });
+  }
+  (p.drivers || []).forEach(function (t) { out.trucks[t.truck_id] = [t.driver, t.truck, t.equipment_type, t.driver_color].join("|"); add(t, t.rows); });
+  if (p.outside) add({ truck_id: null }, p.outside.rows);
+  Object.keys(p.docs || {}).forEach(function (id) { out.docs[id] = (p.docs[id] || []).map(function (x) { return x.id; }).sort().join(","); });
+  return out;
+}
+function pubDiff(pub, now) {
+  var a = pubItems(pub && pub.payload, pub && pub.raw), b = pubItems(now && now.payload, now && now.raw);
+  var orders = {}, n = { loads: 0, cells: 0, offs: 0, trucks: 0, docs: 0, days: 0 };
+  function each(x, y, fn) { var k = {}; Object.keys(x).forEach(function (i) { k[i] = 1; }); Object.keys(y).forEach(function (i) { k[i] = 1; }); Object.keys(k).forEach(function (i) { if (x[i] !== y[i]) fn(i); }); }
+  each(a.loads, b.loads, function (id) { n.loads++; orders[id] = 1; });
+  each(a.cells, b.cells, function (k) { if (k.indexOf("off|") === 0) n.offs++; else n.cells++; });
+  each(a.trucks, b.trucks, function () { n.trucks++; });
+  each(a.docs, b.docs, function (id) { n.docs++; orders[id] = 1; });
+  if (a.days !== b.days) n.days = 1;
+  var parts = [], say = function (c, one, many) { if (c) parts.push(c + " " + (c === 1 ? one : many)); };
+  say(n.loads, "load", "loads"); say(n.cells, "cell", "cells"); say(n.offs, "day off", "days off"); say(n.trucks, "truck", "trucks");
+  say(n.docs, "paperwork change", "paperwork changes"); if (n.days) parts.push("the days shown");
+  return { n: n.loads + n.cells + n.offs + n.trucks + n.docs + n.days, detail: parts.join(", "), orders: Object.keys(orders) };
+}
 function pubRefresh(force) {
-  var base = lastPushMs();
-  if (PUB.busy || (!force && PUB.base === base && Date.now() - PUB.at < 6000)) return;
-  if (!base) { PUB.base = base; PUB.n = null; pubPaint(); return; }
+  if (!lastPushMs()) { PUB.base = 0; PUB.n = null; pubPaint(); return; }
+  clearTimeout(PUB.timer);
+  PUB.timer = setTimeout(pubCompare, force ? 300 : 2500);   // a few seconds after edits stop
+}
+function pubCompare() {
+  if (PUB.busy) { PUB.again = true; return; }
   PUB.busy = true;
-  api("history?limit=100", {}).then(function (r) {
-    var evs = (r && r.events) || [], n = evs.filter(function (e) { return pubCounts(e, base); }).length;
-    // order id -> time of its latest edit since the last full publish (a chip compares it with its own load's published time)
-    var nd = {}; evs.forEach(function (e) { var t = new Date(e.occurred_at).getTime(); pubOrderIds(e, base).forEach(function (id) { if (!(nd[id] >= t)) nd[id] = t; }); });
+  api("publish/compare", { start_date: CW_START, days: CW_DAYS }).then(function (r) {
+    if (!r || !r.pub || !r.pub.payload) { PUB.n = null; return; }
+    var d = pubDiff(r.pub, r.now), nd = {}, t = Date.now();
+    d.orders.forEach(function (id) { nd[id] = t; });
     pubSetDirty(nd);
-    var oldest = evs.length ? new Date(evs[evs.length - 1].occurred_at).getTime() : 0;
-    PUB.n = n; PUB.more = !!(r && r.has_more) && oldest > base;
-  }, function () {}).then(function () { PUB.busy = false; PUB.at = Date.now(); PUB.base = base; pubPaint(); });
+    PUB.n = d.n; PUB.detail = d.detail;
+  }, function () { /* offline: keep what is shown */ }).then(function () {
+    PUB.busy = false; PUB.at = Date.now(); PUB.base = lastPushMs(); pubPaint();
+    if (PUB.again) { PUB.again = false; pubRefresh(); }
+  });
 }
 function pubPaint() {
   var r = $(".hdr-right"); if (!r) return;
   var el = $("#hdr-pub");
   if (!el) { el = document.createElement("span"); el.id = "hdr-pub"; el.className = "hdr-pub"; r.insertBefore(el, $("#hdr-seen") || null); }
   var base = lastPushMs();
-  el.title = base ? "Schedule last published " + new Date(base).toLocaleString() : "The schedule has not been published yet";
-  var ch = PUB.n == null ? "" : PUB.n ? '<b class="pub-n">' + PUB.n + (PUB.more ? "+" : "") + " change" + (PUB.n === 1 && !PUB.more ? "" : "s") + "</b>" : '<span class="pub-ok">Up to date</span>';
+  el.title = base ? "Schedule last published " + new Date(base).toLocaleString() + (PUB.n ? ". Not published yet: " + PUB.detail + "." : "") +
+    "\nNumbers, Dispatch Notes, appointments and Tarp / Curtain Van on published loads reach drivers without publishing." : "The schedule has not been published yet";
+  var ch = PUB.n == null ? "" : PUB.n ? '<b class="pub-n">' + PUB.n + " change" + (PUB.n === 1 ? "" : "s") + "</b>" : '<span class="pub-ok">Up to date</span>';
   el.innerHTML = 'Published <span class="pub-when">' + (base ? esc(seenWhen(base)) : "never") + "</span>" + (ch ? " · " + ch : "");
   el.classList.toggle("stale", !!PUB.n || !base);
 }

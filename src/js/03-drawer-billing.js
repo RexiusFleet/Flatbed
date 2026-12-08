@@ -186,6 +186,8 @@ function openInternalOrder(o) {
      dispatch fields come before the customer reference lookup, not after. */
   // Customer first: the same search as the Bag Orders page's Customer column, with "+ Add New Customer" for one not on file.
   h += '<div><div class="sec-h">Order details</div><div class="fields">' +
+    // The order number can be changed here too (dashes go in as you type; the number must not already be on another order).
+    fld("rexius_order_no", "Order #", o.rexius_order_no, formatOrderNumber(orderNumberSettings().internal_pattern || "07-{MM}{YY}-{####}", TODAY.slice(5, 7), String(YEAR), 1)) +
     "<label>Customer</label>" + partyCombo(o.id, "customer_party_id", o.customer_party_id, "Search customers") +
     fld("pallet_count", "PAL", o.pallet_count, "") +
     fld("order_date", "Ordered", o.order_date && String(o.order_date).slice(0, 10), "", "date") +

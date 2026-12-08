@@ -411,6 +411,7 @@
             reconcileWho();
             if (S.noteKey) { renderHeader(); } else render();
             loadActivity(); tickerLoad();
+            LIVE.sig = ""; liveDetails();   // a fresh published copy: lay today's details over it again
         }).catch(function (e) {
             // Anything unexpected: say what it was on the page instead of sitting blank.
             S.loading = false; S.error = (e && e.message) || String(e);
@@ -1406,13 +1407,56 @@
             if (t && (!S.loadedAt || t > S.loadedAt.getTime()) && !S.loading && !S.noteKey) { S.keepScroll = true; load(); }
         }, function () { /* not set up yet, or offline: the 90-minute refresh still runs */ });
     }
+    // Live load details (2026-12-08): PO / PU #, Delivery #, Load #, Rexius Order #, the Dispatch Note, appointments, Tarp and
+    // Curtain Van on loads that are already published come straight from the orders (public_live_order_details) and are laid
+    // over the published copy, so dispatch doesn't republish for them. Where a load sits still changes only with a publish.
+    // One small read after the schedule is on screen, on every 2-minute check, and when the dashboard says a detail changed.
+    // Not on the bag plant page (its shared sign-in may call only its own few functions).
+    var LIVE = { busy: false, sig: "" };
+    function liveDetails() {
+        if (DEMO || isBagPlant() || LIVE.busy || !S.payload || !S.orders || (APP_MODE && !APP.session)) return;
+        var ids = Object.keys(S.orders); if (!ids.length) return;
+        LIVE.busy = true;
+        rpcPublic("public_live_order_details", { p_ids: ids }).then(function (m) {
+            LIVE.busy = false;
+            if (!m || typeof m !== "object") return;
+            var sig = JSON.stringify(m); if (sig === LIVE.sig) return;
+            LIVE.sig = sig;
+            var changed = false, same = function (a, b) { return String(a == null ? "" : a) === String(b == null ? "" : b); };
+            var flags = S.payload.order_flags = S.payload.order_flags || {};
+            Object.keys(m).forEach(function (id) {
+                var o = S.orders[id], d = m[id]; if (!o || !d) return;
+                Object.keys(d).forEach(function (k) { if (!same(o[k], d[k])) { o[k] = d[k]; changed = true; } });
+                var had = flags[id] || {};
+                if (!!had.tarp !== !!d.tarp || !!had.curtain_van !== !!d.curtain_van) {
+                    if (d.tarp || d.curtain_van) flags[id] = { tarp: !!d.tarp, curtain_van: !!d.curtain_van }; else delete flags[id];
+                    changed = true;
+                }
+            });
+            // A driver's tab cells keep their own copy of PO / PU #, Delivery # and the Dispatch Note.
+            (S.payload.drivers || []).forEach(function (t) {
+                (t.rows || []).forEach(function (r) {
+                    var o = S.orders[S.loadOrder[t.truck_id + "|" + r.date + "|" + r.slot]]; if (!o || !m[o.id]) return;
+                    var po = o.kind === "external" && !o.is_transfer ? o.po_number || "" : r.po_number;
+                    var del = o.kind === "external" && !o.is_transfer ? o.delivery_number || "" : r.delivery_number;
+                    var notes = o.driver_note || "";
+                    if (!same(r.po_number, po) || !same(r.delivery_number, del) || !same(r.notes, notes)) {
+                        r.po_number = po; r.delivery_number = del; r.notes = notes; changed = true;
+                    }
+                });
+            });
+            if (changed && !S.noteKey && !S.loading) { S.keepScroll = true; render(); }
+        }, function () { LIVE.busy = false; });
+    }
     setInterval(checkPublished, CHECK_MS);
-    document.addEventListener("visibilitychange", function () { if (!document.hidden) checkPublished(); });
+    setInterval(liveDetails, CHECK_MS);
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) { checkPublished(); liveDetails(); } });
     window.addEventListener("pageshow", checkPublished);
     // Publish on the dashboard pings open pages through Supabase Realtime (live.js): they check right away instead of within 2 minutes.
     if (window.Dept12Live && !DEMO) window.Dept12Live.init({
         base: function () { return { url: SB_URL, key: SB_KEY }; },
-        check: function () { checkPublished(); }
+        check: function () { checkPublished(); },
+        details: function () { liveDetails(); }
     });
     document.addEventListener("input", function (e) {
         if (e.target.id === "login-driver") { $("#login-go").disabled = !e.target.value.trim(); $("#login-err").textContent = ""; }

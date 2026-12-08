@@ -50,6 +50,7 @@ function applyOrderFkDenorm(o, field, value) {
 function patchOrderLocal(oid, row) {
   var o = order(oid); if (!o) return null;
   if (row && lastPushMs()) {
+    // shows as unpublished at once; the counter's comparison (pubRefresh) settles it a few seconds later
     var edited = PUB_ORDER_FIELDS.some(function (f) { return f in row && String(o[f] == null ? "" : o[f]) !== String(row[f] == null ? "" : row[f]); }) ||
       (o.is_transfer && "notes" in row && String(o.notes || "") !== String(row.notes || ""));
     if (edited) PUB.dirty[oid] = Date.now();

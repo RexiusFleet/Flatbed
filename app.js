@@ -1079,6 +1079,7 @@ function applyOrderFkDenorm(o, field, value) {
 function patchOrderLocal(oid, row) {
   var o = order(oid); if (!o) return null;
   if (row && lastPushMs()) {
+    // shows as unpublished at once; the counter's comparison (pubRefresh) settles it a few seconds later
     var edited = PUB_ORDER_FIELDS.some(function (f) { return f in row && String(o[f] == null ? "" : o[f]) !== String(row[f] == null ? "" : row[f]); }) ||
       (o.is_transfer && "notes" in row && String(o.notes || "") !== String(row.notes || ""));
     if (edited) PUB.dirty[oid] = Date.now();
@@ -2215,6 +2216,8 @@ function openInternalOrder(o) {
      dispatch fields come before the customer reference lookup, not after. */
   // Customer first: the same search as the Bag Orders page's Customer column, with "+ Add New Customer" for one not on file.
   h += '<div><div class="sec-h">Order details</div><div class="fields">' +
+    // The order number can be changed here too (dashes go in as you type; the number must not already be on another order).
+    fld("rexius_order_no", "Order #", o.rexius_order_no, formatOrderNumber(orderNumberSettings().internal_pattern || "07-{MM}{YY}-{####}", TODAY.slice(5, 7), String(YEAR), 1)) +
     "<label>Customer</label>" + partyCombo(o.id, "customer_party_id", o.customer_party_id, "Search customers") +
     fld("pallet_count", "PAL", o.pallet_count, "") +
     fld("order_date", "Ordered", o.order_date && String(o.order_date).slice(0, 10), "", "date") +
@@ -3594,61 +3597,19 @@ function syncHeaderSeen() {
   host.innerHTML = seenHtml();
   pubPaint(); pubRefresh();
 }
-/* Publish indicator, left of the driver icon: when the schedule was last published and how many
-   schedule edits (loads placed or moved, truck days off, notes, driver-visible order fields) came after it.
-   Counted from the edit history; Publish Schedule itself does not count as a change. */
-var PUB = { n: null, at: 0, base: -1, busy: false, dirty: {} };
-var PUB_ORDER_FIELDS = ["pickup_location_id", "delivery_location_id", "pallet_count", "driver_note", "po_number", "delivery_number", "route_mode",
-  "pick_appt_text", "drop_appt_text", "pick_appt_date", "pick_appt_from", "pick_appt_to", "drop_appt_date", "drop_appt_from", "drop_appt_to",
-  "customer_party_id", "broker_party_id", "rexius_order_no", "broker_load_no", "tarp", "curtain_van"];
-// An order edit counts when it touches something drivers see. A transfer's "Load info" (notes) is published; other orders' private notes are not.
-function pubOrderEdit(c) {
-  var f = c.changed_fields || [];
-  if (f.some(function (x) { return PUB_ORDER_FIELDS.indexOf(x) >= 0; })) return true;
-  if (f.indexOf("notes") >= 0) { var o = order((c.primary_key || {}).id); return !!(o && o.is_transfer); }
-  return false;
-}
-// Paperwork switched on / off for the driver (Show To Driver): the order id when this change flips the switch on a document.
-function pubDocFlip(c) {
-  var b = c.before_data || {}, a = c.after_data || {};
-  var on = function (r) { return !!(r && r.extracted_fields && r.extracted_fields.driver_visible === true); };
-  if (on(a) === on(b)) return null;
-  // The log keeps only the changed columns, so the order comes from the document itself.
-  var id = (c.primary_key || {}).id, doc = id ? (DB.documents || []).filter(function (x) { return x.id === id; })[0] : null;
-  return a.order_id || b.order_id || (doc && doc.order_id) || null;
-}
-function pubCounts(ev, since) {
-  if (!ev || new Date(ev.occurred_at).getTime() <= since + 8000) return false;
-  return (ev.changes || []).some(function (c) {
-    var f = c.changed_fields || [], t = c.table_name;
-    if (t === "loads") return f.some(function (x) { return x !== "pushed_at" && x !== "updated_at"; });
-    if (t === "load_orders" || t === "load_stops" || t === "schedule_notes" || t === "truck_off_days") return true;
-    if (t === "trucks") return f.indexOf("driver_id") >= 0;
-    if (t === "orders") return pubOrderEdit(c);
-    if (t === "documents") return !!pubDocFlip(c);
-    return false;
-  });
-}
-// Which orders an event changed (for the chips that need publishing again).
-function pubOrderIds(ev, since) {
-  var ids = [];
-  if (!ev || new Date(ev.occurred_at).getTime() <= since + 8000) return ids;
-  (ev.changes || []).forEach(function (c) {
-    var f = c.changed_fields || [], t = c.table_name, pk = c.primary_key || {};
-    if (t === "orders") { if (pubOrderEdit(c)) ids.push(pk.id); }
-    else if (t === "load_orders") ids.push(pk.order_id);
-    else if (t === "loads") {
-      if (!f.some(function (x) { return x !== "pushed_at" && x !== "updated_at"; })) return;
-      (DB.loads || []).filter(function (l) { return l.id === pk.id; }).forEach(function (l) { (l.order_ids || []).forEach(function (id) { ids.push(id); }); });
-    } else if (t === "documents") {
-      var did = pubDocFlip(c); if (did) ids.push(did);
-    } else if (t === "load_stops" || t === "order_stops") {
-      var d = c.after_data || c.before_data || {}; if (d.order_id) ids.push(d.order_id);
-    }
-  });
-  return ids.filter(Boolean);
-}
-// Orders edited since the last publish: their external chips drop back to the unpublished look (white, colored edge) until you publish again.
+/* Publish indicator, left of the driver icon: when the schedule was last published and how many things drivers would see
+   differently if you published now. It compares the latest published copy with what Publish Schedule would send (2026-12-08;
+   it used to count every save since the publish, so a typo fixed, or a load moved and moved back, counted twice).
+   Counted: a load placed, moved, removed or changed (its stops, its color), a typed or colored cell, a day off, a truck's
+   driver, paperwork shown to drivers, the days drivers see. Not counted: the details drivers get live without a publish
+   (numbers, the Dispatch Note, appointments, Tarp / Curtain Van; driver.js liveDetails). Worked out a few seconds after
+   edits stop, never while typing. */
+var PUB = { n: null, at: 0, base: -1, busy: false, dirty: {}, timer: null, again: false, detail: "" };
+// Order fields drivers see that still need a publish (the live ones are left out: PO / PU #, Delivery #, Load #, Rexius Order #,
+// Dispatch Note, appointments, Tarp, Curtain Van).
+var PUB_ORDER_FIELDS = ["pickup_location_id", "delivery_location_id", "pallet_count", "route_mode", "pick_appt_date", "pick_appt_from", "pick_appt_to",
+  "drop_appt_date", "drop_appt_from", "drop_appt_to", "customer_party_id", "broker_party_id"];
+window.dept12AfterWrite = function (route) { if (route !== "publish/compare" && route !== "driver/read") pubRefresh(); };
 function pubSetDirty(nd) {
   var changed = [];
   Object.keys(nd).forEach(function (id) { if (!PUB.dirty[id]) changed.push(id); });
@@ -3660,27 +3621,74 @@ function pubRepaintChips(oids) {
   var want = {}; oids.forEach(function (id) { want[id] = true; });
   Object.keys(CELLS || {}).forEach(function (key) { var v = CELLS[key]; if (v && v.oid && want[v.oid]) repaintCell(key); });
 }
+/* One published copy as comparable pieces: each load (by order: where it sits and what its cell shows, minus the live details),
+   each typed / colored cell, each day off, each truck's header, each order's paperwork, and the days shown. */
+function pubItems(p, raw) {
+  var out = { loads: {}, cells: {}, trucks: {}, docs: {}, days: "" };
+  if (!p) return out;
+  out.days = (p.dates || []).join(",");
+  var oidAt = {}, ext = {};
+  ((raw && raw.orders) || []).forEach(function (o) { if (o.kind === "external" && !o.is_transfer) ext[o.id] = true; });
+  ((raw && raw.loads) || []).forEach(function (l) {
+    if ((l.order_ids || []).length) oidAt[(l.truck_id || "") + "|" + String(l.scheduled_date).slice(0, 10) + "|" + l.slot] = l.order_ids[0];
+  });
+  // an external load's first line is "Broker - Rexius Order: … | Load: …": the numbers in it go out live, so it isn't compared
+  function core(oid, chip) { var ln = String(chip || "").split("\n"); if (ext[oid]) ln.shift(); return ln.join("\n"); }
+  function add(t, rows) {
+    (rows || []).forEach(function (r) {
+      var key = (t.truck_id || "") + "|" + r.date + "|" + r.slot, oid = oidAt[key];
+      if (oid) { out.loads[oid] = (out.loads[oid] ? out.loads[oid] + "~" : "") + key + "|" + (r.color || "") + "|" + core(oid, r.chip); return; }
+      if (r.off) { out.cells["off|" + (t.truck_id || "") + "|" + r.date] = "OFF"; return; }
+      if (r.chip || r.color || r.off_cell || r.po_number || r.delivery_number)
+        out.cells[key] = JSON.stringify([r.chip || "", r.color || "", !!r.off_cell, r.po_number || "", r.delivery_number || ""]);
+    });
+  }
+  (p.drivers || []).forEach(function (t) { out.trucks[t.truck_id] = [t.driver, t.truck, t.equipment_type, t.driver_color].join("|"); add(t, t.rows); });
+  if (p.outside) add({ truck_id: null }, p.outside.rows);
+  Object.keys(p.docs || {}).forEach(function (id) { out.docs[id] = (p.docs[id] || []).map(function (x) { return x.id; }).sort().join(","); });
+  return out;
+}
+function pubDiff(pub, now) {
+  var a = pubItems(pub && pub.payload, pub && pub.raw), b = pubItems(now && now.payload, now && now.raw);
+  var orders = {}, n = { loads: 0, cells: 0, offs: 0, trucks: 0, docs: 0, days: 0 };
+  function each(x, y, fn) { var k = {}; Object.keys(x).forEach(function (i) { k[i] = 1; }); Object.keys(y).forEach(function (i) { k[i] = 1; }); Object.keys(k).forEach(function (i) { if (x[i] !== y[i]) fn(i); }); }
+  each(a.loads, b.loads, function (id) { n.loads++; orders[id] = 1; });
+  each(a.cells, b.cells, function (k) { if (k.indexOf("off|") === 0) n.offs++; else n.cells++; });
+  each(a.trucks, b.trucks, function () { n.trucks++; });
+  each(a.docs, b.docs, function (id) { n.docs++; orders[id] = 1; });
+  if (a.days !== b.days) n.days = 1;
+  var parts = [], say = function (c, one, many) { if (c) parts.push(c + " " + (c === 1 ? one : many)); };
+  say(n.loads, "load", "loads"); say(n.cells, "cell", "cells"); say(n.offs, "day off", "days off"); say(n.trucks, "truck", "trucks");
+  say(n.docs, "paperwork change", "paperwork changes"); if (n.days) parts.push("the days shown");
+  return { n: n.loads + n.cells + n.offs + n.trucks + n.docs + n.days, detail: parts.join(", "), orders: Object.keys(orders) };
+}
 function pubRefresh(force) {
-  var base = lastPushMs();
-  if (PUB.busy || (!force && PUB.base === base && Date.now() - PUB.at < 6000)) return;
-  if (!base) { PUB.base = base; PUB.n = null; pubPaint(); return; }
+  if (!lastPushMs()) { PUB.base = 0; PUB.n = null; pubPaint(); return; }
+  clearTimeout(PUB.timer);
+  PUB.timer = setTimeout(pubCompare, force ? 300 : 2500);   // a few seconds after edits stop
+}
+function pubCompare() {
+  if (PUB.busy) { PUB.again = true; return; }
   PUB.busy = true;
-  api("history?limit=100", {}).then(function (r) {
-    var evs = (r && r.events) || [], n = evs.filter(function (e) { return pubCounts(e, base); }).length;
-    // order id -> time of its latest edit since the last full publish (a chip compares it with its own load's published time)
-    var nd = {}; evs.forEach(function (e) { var t = new Date(e.occurred_at).getTime(); pubOrderIds(e, base).forEach(function (id) { if (!(nd[id] >= t)) nd[id] = t; }); });
+  api("publish/compare", { start_date: CW_START, days: CW_DAYS }).then(function (r) {
+    if (!r || !r.pub || !r.pub.payload) { PUB.n = null; return; }
+    var d = pubDiff(r.pub, r.now), nd = {}, t = Date.now();
+    d.orders.forEach(function (id) { nd[id] = t; });
     pubSetDirty(nd);
-    var oldest = evs.length ? new Date(evs[evs.length - 1].occurred_at).getTime() : 0;
-    PUB.n = n; PUB.more = !!(r && r.has_more) && oldest > base;
-  }, function () {}).then(function () { PUB.busy = false; PUB.at = Date.now(); PUB.base = base; pubPaint(); });
+    PUB.n = d.n; PUB.detail = d.detail;
+  }, function () { /* offline: keep what is shown */ }).then(function () {
+    PUB.busy = false; PUB.at = Date.now(); PUB.base = lastPushMs(); pubPaint();
+    if (PUB.again) { PUB.again = false; pubRefresh(); }
+  });
 }
 function pubPaint() {
   var r = $(".hdr-right"); if (!r) return;
   var el = $("#hdr-pub");
   if (!el) { el = document.createElement("span"); el.id = "hdr-pub"; el.className = "hdr-pub"; r.insertBefore(el, $("#hdr-seen") || null); }
   var base = lastPushMs();
-  el.title = base ? "Schedule last published " + new Date(base).toLocaleString() : "The schedule has not been published yet";
-  var ch = PUB.n == null ? "" : PUB.n ? '<b class="pub-n">' + PUB.n + (PUB.more ? "+" : "") + " change" + (PUB.n === 1 && !PUB.more ? "" : "s") + "</b>" : '<span class="pub-ok">Up to date</span>';
+  el.title = base ? "Schedule last published " + new Date(base).toLocaleString() + (PUB.n ? ". Not published yet: " + PUB.detail + "." : "") +
+    "\nNumbers, Dispatch Notes, appointments and Tarp / Curtain Van on published loads reach drivers without publishing." : "The schedule has not been published yet";
+  var ch = PUB.n == null ? "" : PUB.n ? '<b class="pub-n">' + PUB.n + " change" + (PUB.n === 1 ? "" : "s") + "</b>" : '<span class="pub-ok">Up to date</span>';
   el.innerHTML = 'Published <span class="pub-when">' + (base ? esc(seenWhen(base)) : "never") + "</span>" + (ch ? " · " + ch : "");
   el.classList.toggle("stale", !!PUB.n || !base);
 }
@@ -9740,33 +9748,165 @@ document.addEventListener("drop", function (e) {
   toast(files.length ? "That isn't a PDF. Drop the rate con PDF." :
     "Nothing came through. If Outlook won't drag it here, save the attachment first and drag it from the folder.", true);
 }, true);
+/* New Bag Order: one row per order (Order #, Customer, PAL). The first row starts at the next free number; + Add Another adds
+   the number after the last one; pasting several numbers, or rows copied from Excel (number, customer, PAL separated by tabs),
+   into an Order # box makes one row each. One row with only a number works as before: an existing number opens that order.
+   Several rows add every new number (with its customer and PAL) and skip any already on file. */
+function newBagNext(prev) {
+  var pat = orderNumberSettings().internal_pattern || "07-{MM}{YY}-{####}", mm = TODAY.slice(5, 7), yy = String(YEAR);
+  var m = /^(.*?)(\d+)$/.exec(String(prev || ""));
+  if (m) return m[1] + String(+m[2] + 1).padStart(m[2].length, "0");
+  return formatOrderNumber(pat, mm, yy, nextInternalOrderStart(mm, yy));
+}
+function newBagRowHtml(num, cust, pal) {
+  return '<div class="nb-row"><input class="nb-num" type="text" autocomplete="off" value="' + esc(num || "") + '" placeholder="Order #" aria-label="Order number">' +
+    '<input class="nb-cust" type="text" list="nb-custs" autocomplete="off" value="' + esc(cust || "") + '" placeholder="Customer (optional)" aria-label="Customer">' +
+    '<input class="nb-pal" type="text" inputmode="numeric" autocomplete="off" value="' + esc(pal || "") + '" placeholder="PAL" aria-label="Pallets">' +
+    '<button class="nb-x" type="button" title="Remove this row" aria-label="Remove this row">&times;</button>' +
+    // Shown when the typed customer isn't on file: opens the Add Customer window with the name filled in.
+    '<button class="nb-addc" type="button" hidden></button></div>';
+}
+/* The "+ Add Customer" link under a row: shown while the typed name isn't a customer on file. */
+function newBagCustCheck(row) {
+  if (!row) return;
+  var v = row.querySelector(".nb-cust").value.trim(), btn = row.querySelector(".nb-addc");
+  var show = !!v && newBagCustomerId(v) === undefined;
+  btn.hidden = !show;
+  if (show) btn.textContent = "+ Add Customer \u201c" + v + "\u201d";
+}
+function newBagCustOptions() {
+  var dl = $("#nb-custs"); if (!dl) return;
+  dl.innerHTML = partySubsetFor("customer_party_id").map(function (p) { return '<option value="' + esc(p.name) + '">'; }).join("");
+}
 function newBagPanel() {
   closeModal(); DRAWER_OID = null;
-  setDrawerHtml('<div class="dw-hd"><div style="flex:1"><h2 id="dw-title">New Bag Order</h2><div class="sub">Enter the order number</div></div>' +
-    '<button class="btn" id="dw-close">Close</button></div><div class="dw-body"><div><div class="sec-h">Order</div><div class="fields">' +
-    '<label>Order #</label><input id="no-bag-num" type="text" autocomplete="off" placeholder="' +
-      esc(formatOrderNumber(orderNumberSettings().internal_pattern, TODAY.slice(5, 7), String(YEAR), 1)) + '"></div></div>' +
-    '<p style="font-size:var(--fs-label);color:var(--ink-3)">The next free number is filled in; type over it for a number you already have. If the number is already on a bag order, that order opens so you can fill it in. If not, it is added.</p>' +
+  var mm = TODAY.slice(5, 7), first = formatOrderNumber(orderNumberSettings().internal_pattern || "07-{MM}{YY}-{####}", mm, String(YEAR), nextInternalOrderStart(mm, String(YEAR)));
+  var custs = partySubsetFor("customer_party_id").map(function (p) { return '<option value="' + esc(p.name) + '">'; }).join("");
+  setDrawerHtml('<div class="dw-hd"><div style="flex:1"><h2 id="dw-title">New Bag Order</h2><div class="sub">One order number, or several</div></div>' +
+    '<button class="btn" id="dw-close">Close</button></div><div class="dw-body"><div><div class="sec-h">Orders</div>' +
+    '<datalist id="nb-custs">' + custs + "</datalist>" +
+    '<div class="nb-head"><span>Order #</span><span>Customer</span><span>PAL</span><span></span></div>' +
+    '<div id="nb-rows">' + newBagRowHtml(first) + "</div>" +
+    '<button class="btn sm" id="nb-add" type="button">+ Add Another</button></div>' +
+    '<p style="font-size:var(--fs-label);color:var(--ink-3);margin:0">The next free number is filled in; type over it for one you already have. ' +
+    "Paste several numbers (or rows from Excel) into an Order # box to add them all. One number already on file opens that order; with several, those are skipped.</p>" +
     '<div><button class="btn pri" id="no-bag-go" type="button">Open Or Add</button></div></div>');
   $("#drawer").classList.add("on"); $("#scrim").classList.add("on"); $("#drawer").setAttribute("aria-hidden", "false");
-  var mm = TODAY.slice(5, 7), nx = formatOrderNumber(orderNumberSettings().internal_pattern || "07-{MM}{YY}-{####}", mm, String(YEAR), nextInternalOrderStart(mm, String(YEAR)));
-  var bi = $("#no-bag-num"); if (bi) bi.value = nx;
-  setTimeout(function () { var i = $("#no-bag-num"); if (i) { i.focus(); i.select(); } }, 60);
+  setTimeout(function () { var i = document.querySelector("#nb-rows .nb-num"); if (i) { i.focus(); i.select(); } }, 60);
 }
-function newBagGo() {
-  var inp = $("#no-bag-num"), num = normalizeBagNumber(inp ? inp.value : "");
-  if (!num) { toast("Enter the order number", true); return; }
-  var have = orders().filter(function (o) { return String(o.rexius_order_no || "").toUpperCase() === num; })[0];
-  if (have) {
-    closeModal(); openOrder(have.id);
-    toast(isExt(have) || have.is_transfer ? "That number is " + (have.is_transfer ? "an internal freight" : "an external") + " order" : "Opened order " + num);
+function newBagRows() {
+  return [].map.call(document.querySelectorAll("#nb-rows .nb-row"), function (r) {
+    return { el: r, num: normalizeBagNumber(r.querySelector(".nb-num").value), cust: r.querySelector(".nb-cust").value.trim(), pal: r.querySelector(".nb-pal").value.trim() };
+  }).filter(function (x) { return x.num || x.cust || x.pal; });
+}
+function newBagGoLabel() {
+  var n = newBagRows().length, go = $("#no-bag-go"); if (!go) return;
+  go.textContent = n > 1 ? "Add " + n + " Orders" : "Open Or Add";
+}
+function newBagAddRow(num, cust, pal, focus) {
+  var host = $("#nb-rows"); if (!host) return null;
+  host.insertAdjacentHTML("beforeend", newBagRowHtml(num, cust, pal));
+  var row = host.lastElementChild;
+  if (focus) { var i = row.querySelector(".nb-num"); i.focus(); i.select(); }
+  newBagGoLabel();
+  return row;
+}
+document.addEventListener("click", function (e) {
+  if (e.target.closest("#nb-add")) {
+    var nums = [].map.call(document.querySelectorAll("#nb-rows .nb-num"), function (i) { return i.value.trim(); }).filter(Boolean);
+    newBagAddRow(newBagNext(nums[nums.length - 1]), "", "", true); return;
+  }
+  var ac = e.target.closest(".nb-addc");
+  if (ac) {
+    var row = ac.closest(".nb-row"), ci = row.querySelector(".nb-cust");
+    // The same Add Customer window as everywhere else; once saved, the new name goes in this row.
+    addCustomerModal("bagger", { name: ci.value.trim(), done: function (name) {
+      newBagCustOptions();
+      if (row.isConnected) { ci.value = name; newBagCustCheck(row); }
+    } });
     return;
   }
-  if (!bagNumberRegex().test(num)) { toast("That doesn't look like a bag order number, like " + formatOrderNumber(orderNumberSettings().internal_pattern, TODAY.slice(5, 7), String(YEAR), 1), true); return; }
+  var x = e.target.closest(".nb-x");
+  if (x) {
+    var rows = document.querySelectorAll("#nb-rows .nb-row");
+    if (rows.length > 1) x.closest(".nb-row").remove();
+    else [].forEach.call(x.closest(".nb-row").querySelectorAll("input"), function (i) { i.value = ""; });
+    newBagGoLabel();
+  }
+});
+document.addEventListener("input", function (e) {
+  if (!(e.target.closest && e.target.closest("#nb-rows"))) return;
+  newBagGoLabel();
+  if (e.target.classList.contains("nb-cust")) newBagCustCheck(e.target.closest(".nb-row"));
+});
+// Pasting several numbers (or Excel rows: number, customer, PAL) into an Order # box: one row each.
+document.addEventListener("paste", function (e) {
+  var inp = e.target.closest && e.target.closest("#nb-rows .nb-num"); if (!inp) return;
+  var text = (e.clipboardData && e.clipboardData.getData("text/plain")) || "";
+  var lines = text.replace(/\r/g, "").split("\n").map(function (l) { return l.trim(); }).filter(Boolean);
+  var rows = [];
+  if (lines.length > 1 || /\t/.test(text)) lines.forEach(function (l) { var c = l.split("\t"); rows.push([c[0] || "", c[1] || "", c[2] || ""]); });
+  else if (/[,;]|\s\S/.test(text.trim())) text.trim().split(/[\s,;]+/).forEach(function (n) { if (n) rows.push([n, "", ""]); });
+  if (rows.length < 2 && !/\t/.test(text)) return;   // one plain number: the box pastes it normally
+  e.preventDefault();
+  var cur = inp.closest(".nb-row");
+  rows.forEach(function (r, i) {
+    var row = i === 0 ? cur : newBagAddRow("", "", "", false);
+    row.querySelector(".nb-num").value = normalizeBagNumber(r[0]);
+    if (r[1]) { row.querySelector(".nb-cust").value = r[1].trim(); newBagCustCheck(row); }
+    if (r[2]) row.querySelector(".nb-pal").value = r[2].replace(/[^\d]/g, "");
+  });
+  newBagGoLabel();
+  toast(rows.length + " rows ready. Check them, then " + (rows.length > 1 ? "Add " + rows.length + " Orders." : "Open Or Add."));
+}, true);
+function newBagCustomerId(name) {
+  if (!name) return null;
+  var k = name.trim().toLowerCase().replace(/\s+/g, " ");
+  var hit = partySubsetFor("customer_party_id").filter(function (p) { return (p.name || "").trim().toLowerCase().replace(/\s+/g, " ") === k; })[0];
+  return hit ? hit.id : undefined;   // undefined: typed but not on file
+}
+function newBagGo() {
+  var rows = newBagRows();
+  if (!rows.length) { toast("Enter the order number", true); return; }
+  var bad = rows.filter(function (r) { return !r.num || !bagNumberRegex().test(r.num); });
+  if (bad.length) {
+    var ex = formatOrderNumber(orderNumberSettings().internal_pattern, TODAY.slice(5, 7), String(YEAR), 1);
+    toast(bad[0].num ? "“" + bad[0].num + "” doesn't look like a bag order number, like " + ex : "A row has no order number", true);
+    var bi = bad[0].el.querySelector(".nb-num"); bi.focus(); bi.select(); return;
+  }
+  var seen = {}, dup = rows.filter(function (r) { if (seen[r.num]) return true; seen[r.num] = 1; return false; })[0];
+  if (dup) { toast(dup.num + " is in the list twice", true); return; }
+  var unknown = rows.filter(function (r) { return r.cust && newBagCustomerId(r.cust) === undefined; })[0];
+  if (unknown) { newBagCustCheck(unknown.el); toast("“" + unknown.cust + "” isn't a customer on file. Pick one from the list, or click + Add Customer under it.", true); unknown.el.querySelector(".nb-cust").focus(); return; }
+  var have = function (num) { return orders().filter(function (o) { return String(o.rexius_order_no || "").toUpperCase() === num; })[0]; };
+  // One number already on file: open it (as before).
+  if (rows.length === 1 && have(rows[0].num)) {
+    var h0 = have(rows[0].num); closeModal(); openOrder(h0.id);
+    toast(isExt(h0) || h0.is_transfer ? "That number is " + (h0.is_transfer ? "an internal freight" : "an external") + " order" : "Opened order " + rows[0].num);
+    return;
+  }
+  var skip = rows.filter(function (r) { return have(r.num); }), todo = rows.filter(function (r) { return !have(r.num); });
   var go = $("#no-bag-go"); if (go) go.disabled = true;
-  api("order/ingest", { kind: "internal", rexius_order_no: num }).then(function (o) {
+  var made = [], failed = [];
+  todo.reduce(function (pr, r) {
+    return pr.then(function () {
+      return api("order/ingest", { kind: "internal", rexius_order_no: r.num }).then(function (o) {
+        var patch = { id: o.id }, cid = newBagCustomerId(r.cust), pal = parseInt(r.pal, 10);
+        if (cid) patch.customer_party_id = cid;
+        if (pal > 0) patch.pallet_count = pal;
+        made.push({ id: o.id, num: r.num });
+        return Object.keys(patch).length > 1 ? api("order/update", patch) : null;
+      }).catch(function (err) { failed.push(r.num + " (" + err.message + ")"); });
+    });
+  }, Promise.resolve()).then(function () {
     closeModal();
-    return reload().then(function () { openOrder(o.id); toast("Added bag order " + num + " — fill it in"); });
+    return reload();
+  }).then(function () {
+    if (made.length === 1 && !skip.length && !failed.length) { openOrder(made[0].id); toast("Added bag order " + made[0].num + " — fill it in"); return; }
+    var msg = made.length ? "Added " + made.length + " bag order" + (made.length === 1 ? "" : "s") + " (" + made[0].num + (made.length > 1 ? " … " + made[made.length - 1].num : "") + ")." : "Nothing new was added.";
+    if (skip.length) msg += " Already on file: " + skip.map(function (r) { return r.num; }).join(", ") + ".";
+    if (failed.length) msg += " Couldn't add: " + failed.join(", ") + ".";
+    toast(msg, !!failed.length);
   }).catch(function (err) { toast(err.message, true); if (go) go.disabled = false; });
 }
 document.addEventListener("click", function (e) {
@@ -9796,7 +9936,8 @@ document.addEventListener("click", function (e) {
   if (t.id === "no-ext-blank") { closeModal(); newExternalBlank(); return; }
   if (t.id === "no-bag-go") newBagGo();
 });
-document.addEventListener("keydown", function (e) { if (e.key === "Enter" && e.target && e.target.id === "no-bag-num") { e.preventDefault(); newBagGo(); } });
+// Enter in a New Bag Order box adds the orders (in a Customer box with its list open, the browser picks the name first).
+document.addEventListener("keydown", function (e) { if (e.key === "Enter" && e.target && e.target.closest && e.target.closest("#nb-rows")) { e.preventDefault(); newBagGo(); } });
 
 /* ── Billing queue: drag over rows to tick them (or untick, if the row you started on was ticked), like a spreadsheet.
    Shift-click ticks everything between the last row you clicked and this one. The checkboxes still work on their own. ── */
@@ -10160,9 +10301,9 @@ function addTransferOrder() {
 }
 /* Every box that takes a Rexius order # (order pages, the side window, New Bag Order, the rate con reader):
    dashes go in as you type, and the whole number is tidied before any save reads it (capture phase). */
-var ORDER_NO_BOX = '[data-field="rexius_order_no"],[data-of="rexius_order_no"],[data-afr="solomon"],#no-bag-num';
+var ORDER_NO_BOX = '[data-field="rexius_order_no"],[data-of="rexius_order_no"],[data-afr="solomon"],#no-bag-num,.nb-num';
 function orderNoKind(inp) {
-  if (inp.id === "no-bag-num") return "internal";
+  if (inp.id === "no-bag-num" || inp.classList.contains("nb-num")) return "internal";
   if (inp.dataset.afr) return "external";
   var o = order(inp.dataset.oedit || DRAWER_OID); return o && o.kind === "internal" ? "internal" : "external";
 }
@@ -10763,6 +10904,7 @@ document.addEventListener("click", function (e) {
       .then(reload).then(function () {
         MODAL_CUST_TARGET = null; closeModal();
         if (custTarget && custTarget.oid && DRAWER_OID === custTarget.oid) openOrder(custTarget.oid);
+        if (custTarget && custTarget.done) custTarget.done(cd.name, newPartyId);   // e.g. a New Bag Order row
         toast(custTarget && custTarget.oid ? "\u201c" + cd.name + "\u201d added and put on this order" : "Customer added");
       })
       .catch(function (err) { t.disabled = false; toast(/parties_name|duplicate key/i.test(err.message || "") ? "A customer with that name already exists." : err.message, true); });
@@ -11798,7 +11940,7 @@ function numFieldKind(el) {
   var td = el.classList.contains("cell-input") ? el.closest("td[data-field]") : null;
   var f = el.dataset.cf || el.dataset.field || el.dataset.of || (td && td.dataset.field) || "";
   if (el.hasAttribute("data-empphone") || el.hasAttribute("data-stopphone") || /\.phone$/.test(el.dataset.afr || "") || /phone/i.test(f)) return "phone";
-  if (f === "rexius_order_no" || el.id === "no-bag-num") return "order";
+  if (f === "rexius_order_no" || el.id === "no-bag-num" || el.classList.contains("nb-num")) return "order";
   return null;
 }
 function numFieldShape(kind, v) {
