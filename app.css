@@ -2278,3 +2278,19 @@ body.rdx-dragging,body.rdx-dragging *{cursor:grabbing!important;user-select:none
   table.grid td,table.grid th,table.data td,table.data th,.sub-tab,.nm-item,.nm-dbentry,#rail{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
   table.grid input,table.grid textarea,table.data input,table.data textarea{-webkit-user-select:text;user-select:text}
 }
+
+/* Safe areas (home-screen web app, viewport-fit=cover): the header row
+   reaches up behind the iPhone status bar in the panel color, so there is
+   no blurred strip; the rest of the page keeps clear of the notch and the
+   home bar. env() is 0 everywhere else, so desktop is unchanged. */
+:root{--sat:env(safe-area-inset-top,0px)}
+body{padding:0 env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
+.header-row{height:calc(52px + var(--sat));padding-top:var(--sat);background:var(--panel)}
+@media(max-width:980px){
+  #sidenav,#nav-scrim{top:calc(52px + var(--sat))}
+}
+@media(max-width:600px){
+  .gs-res{top:calc(52px + var(--sat))}
+  .gs:focus-within #gsearch{top:calc(8px + var(--sat))}
+}
+#drawer,.locwin{padding-top:var(--sat)}

@@ -2,12 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- Home-screen web app: a solid top bar in the header's color (applyPrefs keeps theme-color in step with the app's theme) -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Home-screen web app: the page runs under the status bar and the header paints that strip itself (app.css "Safe areas"), so iOS has nothing to blur. theme-color follows the theme (applyPrefs). -->
 <meta name="theme-color" content="#FAF8F4">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Department 12 Flatbed Trucking</title>
 <!-- open the connection to the database while the page loads, so the first data request does not wait for it -->
 <link rel="preconnect" href="https://hejfskuvehauviocqhxu.supabase.co" crossorigin>
@@ -15,7 +15,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="favicon.png?v=5f7cf6ab">
 <link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png?v=94a26197">
 <link rel="apple-touch-icon" href="apple-touch-icon.png?v=27554985">
-<link rel="stylesheet" href="app.css?v=ddba8092">
+<link rel="stylesheet" href="app.css?v=e81f0e12">
 <link rel="stylesheet" href="driver/driver.css?v=a06adbea">
 </head>
 <body>
