@@ -418,6 +418,9 @@ function applyPrefs() {
     root.style.setProperty("--brand-soft", hexToSoft(brand));
     root.style.setProperty("--brand-ink", accentInk(brand));
   } else { root.style.removeProperty("--brand"); root.style.removeProperty("--brand-soft"); }
+  /* The phone's top bar (home-screen web app, Safari's toolbar tint) matches the header: --panel of the theme in use. */
+  var tc = document.querySelector('meta[name="theme-color"]');
+  if (tc) tc.setAttribute("content", themeIsDark() ? "#1D2022" : "#FAF8F4");
   if (PREFS.font) root.style.setProperty("--font", PREFS.font);
   else root.style.removeProperty("--font");
   if (PREFS.monoFont) root.style.setProperty("--mono", PREFS.monoFont);
@@ -14418,6 +14421,50 @@ document.addEventListener("touchcancel", function () {
   }
   TOUCHDRAG = null;
 });
+/* Press and hold = right-click (2026-12-08). iPhones and iPads never send a
+   contextmenu event, so every right-click menu was out of reach on touch.
+   Holding a finger still for HOLD_MS sends one at that spot, so each menu
+   opens exactly as it does for a mouse. On a load chip the hold has already
+   started a drag (200ms); if the finger hasn't moved by then, the drag is put
+   down untouched and the menu opens instead (hold and move = drag, hold still
+   = menu). Android sends its own contextmenu on a long press; then this one
+   stands down. Fields keep the phone's own text selection. */
+var HOLD_MS = 550, HOLD = null;
+document.addEventListener("contextmenu", function (e) { if (HOLD && e.isTrusted) HOLD.native = true; }, true);
+document.addEventListener("touchstart", function (e) {
+  if (HOLD) clearTimeout(HOLD.timer);
+  HOLD = null;
+  if (e.touches.length !== 1) return;
+  var tg = e.target;
+  if (!tg.closest || tg.closest("input,textarea,select,[contenteditable=true],#ctxmenu,#modal.on,#viewer.on,.sgn-win")) return;
+  var t = e.touches[0];
+  HOLD = { x: t.clientX, y: t.clientY, tg: tg, fired: false, native: false, timer: null };
+  HOLD.timer = setTimeout(function () {
+    var h = HOLD; if (!h || h.native) return;
+    if (TOUCHDRAG && TOUCHDRAG.started) {   // a still chip: put the drag down, nothing dropped
+      if (TOUCHDRAG.clone) TOUCHDRAG.clone.remove();
+      TOUCHDRAG.chip.classList.remove("dragging");
+      $$(".over").forEach(function (n) { n.classList.remove("over"); });
+      DRAG = null; TOUCHDRAG = null;
+    }
+    var ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: h.x, clientY: h.y, button: 2, buttons: 2 });
+    h.fired = !h.tg.dispatchEvent(ev);   // true only when a menu took it
+    if (h.fired && navigator.vibrate) try { navigator.vibrate(10); } catch (err) {}
+  }, HOLD_MS);
+}, { passive: true });
+document.addEventListener("touchmove", function (e) {
+  if (!HOLD || HOLD.fired) return;
+  var t = e.touches[0];
+  if (Math.abs(t.clientX - HOLD.x) > 8 || Math.abs(t.clientY - HOLD.y) > 8) { clearTimeout(HOLD.timer); HOLD = null; }
+}, { passive: true });
+document.addEventListener("touchend", function (e) {
+  if (!HOLD) return;
+  clearTimeout(HOLD.timer);
+  if (HOLD.fired) e.preventDefault();   // no tap after the menu opens (it would open the order or close the menu)
+  HOLD = null;
+}, { passive: false });
+document.addEventListener("touchcancel", function () { if (HOLD) clearTimeout(HOLD.timer); HOLD = null; });
+
 /* Phone swipes (2026-12-08). On the narrow layout: swipe right from the left
    edge opens the menu, swipe left on the open menu closes it, and swipe right
    on the full-width order side window closes it. The panel follows the finger

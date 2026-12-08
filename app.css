@@ -2274,4 +2274,7 @@ body.rdx-dragging,body.rdx-dragging *{cursor:grabbing!important;user-select:none
   button.trf-past,.custom-accent-toggle{min-height:44px}
   table.order-tracker input[type=checkbox]{width:20px;height:20px}
   .chip,.touch-ghost{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+  /* press and hold opens the right-click menu, so grids, tabs and the menu don't also start a text selection */
+  table.grid td,table.grid th,table.data td,table.data th,.sub-tab,.nm-item,.nm-dbentry,#rail{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+  table.grid input,table.grid textarea,table.data input,table.data textarea{-webkit-user-select:text;user-select:text}
 }

@@ -412,6 +412,9 @@ function applyPrefs() {
     root.style.setProperty("--brand-soft", hexToSoft(brand));
     root.style.setProperty("--brand-ink", accentInk(brand));
   } else { root.style.removeProperty("--brand"); root.style.removeProperty("--brand-soft"); }
+  /* The phone's top bar (home-screen web app, Safari's toolbar tint) matches the header: --panel of the theme in use. */
+  var tc = document.querySelector('meta[name="theme-color"]');
+  if (tc) tc.setAttribute("content", themeIsDark() ? "#1D2022" : "#FAF8F4");
   if (PREFS.font) root.style.setProperty("--font", PREFS.font);
   else root.style.removeProperty("--font");
   if (PREFS.monoFont) root.style.setProperty("--mono", PREFS.monoFont);
