@@ -6846,6 +6846,7 @@ function renderRail() {
       (shut ? "" : g[1].map(function (id) { var c = chipHtml(order(id), true, 'data-from="STAGE"'); return g[0] === "On Hold" ? '<div class="rail-held">' + c + "</div>" : c; }).join(""));
   }).join("") : emptyStateHtml(Q ? "No matches for “" + Q + "”" : "Nothing staged");
   $("#stage-ct").textContent = STAGED.filter(function (id) { return order(id); }).length;
+  if ($("#rail-fab-n")) $("#rail-fab-n").textContent = $("#stage-ct").textContent;
   stageSyncUp();
 }
 /* Reorder within the Staging rail by drag (D197, Nate: "id also like to be
@@ -14369,6 +14370,7 @@ function startTouchDrag(x, y) {
   TOUCHDRAG.offX = Math.min(r.width / 2, x - r.left); TOUCHDRAG.offY = y - r.top;
   clone.style.left = (x - TOUCHDRAG.offX) + "px"; clone.style.top = (y - TOUCHDRAG.offY) + "px";
   document.body.appendChild(clone); TOUCHDRAG.clone = clone;
+  if (MOBILE_RAIL_OPEN) setMobileRail(false);  // phone: out of Staging onto the board, which is under the panel
   if (navigator.vibrate) try { navigator.vibrate(12); } catch (err) {}
 }
 document.addEventListener("touchmove", function (e) {
@@ -14388,7 +14390,7 @@ document.addEventListener("touchmove", function (e) {
   TOUCHDRAG.clone.style.display = "";
   $$(".over").forEach(function (n) { n.classList.remove("over"); });
   var td = el && el.closest("[data-key]:not([data-field])");  // broadened D137, see 11-toolbar.js dragover
-  var rail = el && el.closest("#rail");
+  var rail = el && el.closest("#rail,#rail-fab");
   // A text-only cell (no real load, D250) is a valid drop target too.
   if (td && !cellHasLoad(td.dataset.key)) { td.classList.add("over"); TOUCHDRAG.target = { td: td }; }
   else if (rail && TOUCHDRAG.from !== "STAGE") { rail.classList.add("over"); TOUCHDRAG.target = { rail: 1 }; }
@@ -14465,6 +14467,30 @@ document.addEventListener("touchend", function (e) {
 }, { passive: false });
 document.addEventListener("touchcancel", function () { if (HOLD) clearTimeout(HOLD.timer); HOLD = null; });
 
+/* Phone Staging (2026-12-08). On the narrow layout the Staging rail slides in
+   from the right: the Staging button (bottom right, with the count) or a swipe
+   in from the right edge opens it; its ">" button, a tap outside, a swipe right
+   or Escape closes it. Dragging a load out of it closes it so the board shows;
+   dropping a load on the Staging button stages it. */
+var MOBILE_RAIL_OPEN = false, RAIL_TOGGLE_APPLY = null;
+function railAvailable() { var b = $("#bodywrap"); return !!b && !b.classList.contains("norail") && !document.body.classList.contains("pre-auth"); }
+function setMobileRail(open) {
+  MOBILE_RAIL_OPEN = !!open && mobileNavMode() && railAvailable();
+  if (MOBILE_RAIL_OPEN && MOBILE_NAV_OPEN) closeMobileNav();
+  document.body.classList.toggle("mobile-rail-open", MOBILE_RAIL_OPEN);
+  var fab = $("#rail-fab"); if (fab) fab.setAttribute("aria-expanded", String(MOBILE_RAIL_OPEN));
+}
+document.addEventListener("click", function (e) {
+  if (e.target.closest("#rail-fab")) setMobileRail(true);
+  else if (e.target.closest("#rail-scrim")) setMobileRail(false);
+  else if (MOBILE_RAIL_OPEN && e.target.closest("#navtoggle")) setMobileRail(false);  // the menu takes the screen instead
+});
+if (MOBILE_NAV_QUERY) {
+  var railModeChanged = function () { setMobileRail(false); if (RAIL_TOGGLE_APPLY) RAIL_TOGGLE_APPLY(); };
+  if (MOBILE_NAV_QUERY.addEventListener) MOBILE_NAV_QUERY.addEventListener("change", railModeChanged);
+  else if (MOBILE_NAV_QUERY.addListener) MOBILE_NAV_QUERY.addListener(railModeChanged);
+}
+
 /* Phone swipes (2026-12-08). On the narrow layout: swipe right from the left
    edge opens the menu, swipe left on the open menu closes it, and swipe right
    on the full-width order side window closes it. The panel follows the finger
@@ -14489,7 +14515,10 @@ document.addEventListener("touchstart", function (e) {
     if (drawer.contains(tg) && drawer.getBoundingClientRect().left <= 1 && !swipeScrollsX(tg, drawer, 1)) { kind = "drawer"; panel = drawer; }
   } else if (MOBILE_NAV_OPEN) {
     if (tg.closest("#sidenav,#nav-scrim")) { kind = "nav-close"; panel = $("#sidenav"); }
+  } else if (MOBILE_RAIL_OPEN) {
+    if (tg.closest("#rail-wrap,#rail-scrim") && !swipeScrollsX(tg, $("#rail-wrap"), 1)) { kind = "rail-close"; panel = $("#rail-wrap"); }
   } else if (t.clientX <= 20 && t.clientY > 52) { kind = "nav-open"; panel = $("#sidenav"); }
+  else if (t.clientX >= innerWidth - 20 && t.clientY > 52 && railAvailable()) { kind = "rail-open"; panel = $("#rail-wrap"); }
   if (kind) SWIPE = { kind: kind, panel: panel, x0: t.clientX, y0: t.clientY, t0: Date.now(), dx: 0, live: false };
 }, { passive: true });
 document.addEventListener("touchmove", function (e) {
@@ -14498,13 +14527,15 @@ document.addEventListener("touchmove", function (e) {
   if (!SWIPE.live) {
     if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { SWIPE = null; return; }  // a scroll
     if (Math.abs(dx) < 12) return;
-    if ((SWIPE.kind === "nav-close" && dx > 0) || (SWIPE.kind !== "nav-close" && dx < 0)) { SWIPE = null; return; }
+    var wantLeft = SWIPE.kind === "nav-close" || SWIPE.kind === "rail-open";
+    if (wantLeft ? dx > 0 : dx < 0) { SWIPE = null; return; }
     SWIPE.live = true; SWIPE.panel.style.transition = "none";
   }
   e.preventDefault();
   var w = SWIPE.panel.getBoundingClientRect().width;
   SWIPE.dx = dx;
-  if (SWIPE.kind === "drawer") SWIPE.panel.style.transform = "translateX(" + Math.max(0, dx) + "px)";
+  if (SWIPE.kind === "drawer" || SWIPE.kind === "rail-close") SWIPE.panel.style.transform = "translateX(" + Math.max(0, dx) + "px)";
+  else if (SWIPE.kind === "rail-open") SWIPE.panel.style.transform = "translateX(" + (w + Math.max(dx, -w)) + "px)";
   else if (SWIPE.kind === "nav-close") SWIPE.panel.style.transform = "translateX(" + Math.min(0, dx) + "px)";
   else SWIPE.panel.style.transform = "translateX(" + (Math.min(dx, w) - w) + "px)";
 }, { passive: false });
@@ -14519,6 +14550,8 @@ function endSwipe(cancelled) {
     if (document.activeElement && s.panel.contains(document.activeElement)) document.activeElement.blur();  // save what was being typed
     closeDrawer();
   } else if (s.kind === "nav-close") closeMobileNav();
+  else if (s.kind === "rail-close") setMobileRail(false);
+  else if (s.kind === "rail-open") setMobileRail(true);
   else { MOBILE_NAV_OPEN = true; renderSideNav(); }
 }
 document.addEventListener("touchend", function () { endSwipe(false); });
@@ -14527,6 +14560,7 @@ document.addEventListener("touchcancel", function () { endSwipe(true); });
    desktop rail's persisted collapsed/expanded preference. */
 document.addEventListener("keydown", function (e) {
   if (e.key === "Escape" && mobileNavMode() && MOBILE_NAV_OPEN) closeMobileNav();
+  else if (e.key === "Escape" && MOBILE_RAIL_OPEN && !$("#drawer.on")) setMobileRail(false);
 });
 document.addEventListener("click", function (e) {
   var z = e.target.closest("#rc-drop,#batch-drop,#dw-drop,#loose-drop");
@@ -14609,12 +14643,15 @@ function applyNavWidth() {
   var btn = $("#rail-toggle");
   function apply() {
     $("#bodywrap").classList.toggle("rail-collapsed", collapsed);
-    btn.title = collapsed ? "Show staging" : "Hide staging";
+    var shut = collapsed && !mobileNavMode();  // on phones the button only closes the slide-in panel
+    btn.title = shut ? "Show staging" : "Hide staging";
     btn.setAttribute("aria-label", btn.title);
-    btn.textContent = collapsed ? "<" : ">";
+    btn.textContent = shut ? "<" : ">";
   }
   apply();
+  RAIL_TOGGLE_APPLY = apply;
   btn.addEventListener("click", function () {
+    if (mobileNavMode()) { setMobileRail(false); return; }
     collapsed = !collapsed;
     document.body.classList.add("shell-animating");
     clearTimeout(btn._motionTimer);

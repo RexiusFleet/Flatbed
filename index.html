@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<!-- maximum-scale=1: iPhone stops zooming in when a box is tapped (pinch zoom still works) -->
 <!-- Home-screen web app: the page runs under the status bar and the header paints that strip itself (app.css "Safe areas"), so iOS has nothing to blur. theme-color follows the theme (applyPrefs). -->
 <meta name="theme-color" content="#FAF8F4">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -15,7 +16,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="favicon.png?v=5f7cf6ab">
 <link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png?v=94a26197">
 <link rel="apple-touch-icon" href="apple-touch-icon.png?v=27554985">
-<link rel="stylesheet" href="app.css?v=e81f0e12">
+<link rel="stylesheet" href="app.css?v=1cd136db">
 <link rel="stylesheet" href="driver/driver.css?v=a06adbea">
 </head>
 <body>
@@ -69,6 +70,9 @@
   </aside>
 </div>
 <div id="scrim"></div>
+<!-- Phones: Staging slides in from the right (12-touch-boot.js "Phone Staging") -->
+<button id="rail-scrim" type="button" aria-label="Close staging" tabindex="-1"></button>
+<button id="rail-fab" type="button" aria-label="Show staging"><span>Staging</span><b id="rail-fab-n">0</b></button>
 <aside id="drawer" aria-hidden="true"></aside>
 <div id="toast"></div>
 <input type="file" id="file-ratecon" accept=".pdf" style="display:none">
@@ -79,6 +83,6 @@
 <script src="publish-schedule.js?v=c3b5052c"></script>
 <script src="ratecon-parser.js?v=606a3a4e"></script>
 <script src="supabase-api.js?v=a5ffa87a"></script>
-<script src="app.js?v=ab56f277"></script>
+<script src="app.js?v=e09058d9"></script>
 </body>
 </html>

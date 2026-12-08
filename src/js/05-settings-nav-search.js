@@ -354,6 +354,7 @@ function renderRail() {
       (shut ? "" : g[1].map(function (id) { var c = chipHtml(order(id), true, 'data-from="STAGE"'); return g[0] === "On Hold" ? '<div class="rail-held">' + c + "</div>" : c; }).join(""));
   }).join("") : emptyStateHtml(Q ? "No matches for “" + Q + "”" : "Nothing staged");
   $("#stage-ct").textContent = STAGED.filter(function (id) { return order(id); }).length;
+  if ($("#rail-fab-n")) $("#rail-fab-n").textContent = $("#stage-ct").textContent;
   stageSyncUp();
 }
 /* Reorder within the Staging rail by drag (D197, Nate: "id also like to be
