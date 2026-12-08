@@ -1335,8 +1335,9 @@ function vOrders(kind) {
   var rows = orders().filter(function (o) {
     return o.kind === "external" && !o.is_transfer && !isHistorical(o) && externalOrderInYear(o, YEAR);
   }).sort(externalOrderCompare);
-  var liveRows = rows.filter(function (o) { return !o.billed_date; });
-  var billedRows = rows.filter(function (o) { return o.billed_date; });
+  // A cancelled order is done too: it sits with the billed ones, off the active list (still shows Cancelled, with Restore).
+  var liveRows = rows.filter(function (o) { return !o.billed_date && o.stage !== "cancelled"; });
+  var billedRows = rows.filter(function (o) { return o.billed_date || o.stage === "cancelled"; });
   if (!OCR_WORKER && !OCR_WARMED) {   // load the PDF reader and OCR engine now so the first rate con doesn't wait for them
     OCR_WARMED = true;
     setTimeout(function () { loadVendor("pdfjs").catch(function () {}); getOcrWorker().catch(function () {}); }, 1500);
@@ -1524,8 +1525,9 @@ function vInternal() {
   var rows = orders().filter(function (o) {
     return o.kind === "internal" && internalOrderInYear(o, yy);
   }).sort(bagOrderCompare);
-  var liveRows = rows.filter(function (o) { return !o.delivery_date; });
-  var deliveredRows = rows.filter(function (o) { return o.delivery_date; });
+  // A cancelled order is done too: it sits with the delivered ones, off the active list (still shows Cancelled, with Restore).
+  var liveRows = rows.filter(function (o) { return !o.delivery_date && o.stage !== "cancelled"; });
+  var deliveredRows = rows.filter(function (o) { return o.delivery_date || o.stage === "cancelled"; });
 
   var h = toolbarHtml("Bag Orders", {
     className: "orders-toolbar", context: yearPicker(),
@@ -1600,8 +1602,9 @@ function vInternalFreight() {
   // orders_transfer_shape) so "handled" here reads delivery_date instead of
   // billed_date, unlike External Orders' Billed group (Nate: "same with
   // internal freight if its delivered collapse it").
-  var liveRows = rows.filter(function (o) { return !o.delivery_date; });
-  var deliveredRows = rows.filter(function (o) { return o.delivery_date; });
+  // A cancelled order is done too: it sits with the delivered ones, off the active list (still shows Cancelled, with Restore).
+  var liveRows = rows.filter(function (o) { return !o.delivery_date && o.stage !== "cancelled"; });
+  var deliveredRows = rows.filter(function (o) { return o.delivery_date || o.stage === "cancelled"; });
   var depts = departmentsForPicker(null);
   var h = toolbarHtml("Internal Freight", {
     className: "orders-toolbar", context: yearPicker(),
