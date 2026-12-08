@@ -166,7 +166,9 @@
         var prev = APP.session || {};
         APP.session = {
             access_token: j.access_token, refresh_token: j.refresh_token || prev.refresh_token || "",
-            expires_at: j.expires_at || (Math.floor(Date.now() / 1000) + (parseInt(j.expires_in, 10) || 3600)),
+            // A Supabase sign-in says how long it lasts (expires_in): counted from this device's own clock, so a tablet whose clock
+            // is off still renews in time (2026-12-08). Rexius sends only expires_at, which is used as before.
+            expires_at: j.expires_in ? Math.floor(Date.now() / 1000) + (parseInt(j.expires_in, 10) || 3600) : (j.expires_at || (Math.floor(Date.now() / 1000) + 3600)),
             email: (j.user && j.user.email) || prev.email || "",
             source: j.source || "supabase", rexius_code: j.source === "rexius" ? j.rexius_code : "",
             projectKey: j.source === "rexius" ? (j.projectKey || prev.projectKey || "") : "",
@@ -186,6 +188,16 @@
                 });
             });
     }
+    // The email-and-password sign-in saved on this device, if it is a different one than this page is holding (not Rexius).
+    function appKeptSession() {
+        var k = storeJson(APP_SESSION_KEY);
+        return k && k.source !== "rexius" && k.refresh_token && k.access_token ? k : null;
+    }
+    // Another copy of the page renewed or signed in: hold the same sign-in (an email-and-password one only).
+    window.addEventListener("storage", function (e) {
+        if (e.key !== APP_SESSION_KEY || !e.newValue || !APP.session || APP.session.source === "rexius") return;
+        var k = appKeptSession(); if (k) APP.session = k;
+    });
     var APP_REFRESHING = null;
     // A valid access token, refreshed a minute before it runs out. A refused refresh signs the page out; no answer at all does not.
     function appToken() {
@@ -199,10 +211,24 @@
             }, function (e) { APP_REFRESHING = null; if (!e.network) appClearSession(); throw e.network ? e : appNeedLogin(); });
             return APP_REFRESHING;
         }
+        // Another copy of this page (a second tab, a reopened window) may have renewed already: its newer key is saved on this device.
+        // Renewing with an old key after Supabase's 10-second grace makes it cancel the sign-in everywhere, so take the newest first.
+        var kept = appKeptSession();
+        if (kept && kept.refresh_token !== s.refresh_token) {
+            APP.session = s = kept;
+            if (s.expires_at - 60 > Date.now() / 1000) return Promise.resolve(s.access_token);
+        }
         if (!s.refresh_token) { appClearSession(); return Promise.reject(appNeedLogin()); }
         if (!APP_REFRESHING) APP_REFRESHING = appAuth("token?grant_type=refresh_token", { refresh_token: s.refresh_token }).then(function (j) {
             APP_REFRESHING = null; appSaveSession(j); return APP.session.access_token;
-        }, function (e) { APP_REFRESHING = null; if (!e.network) appClearSession(); throw e.network ? e : appNeedLogin(); });
+        }, function (e) {
+            APP_REFRESHING = null;
+            if (e.network) throw e;
+            // Refused, but another copy renewed in the meantime: use its key instead of signing out.
+            var newer = appKeptSession();
+            if (newer && newer.refresh_token !== s.refresh_token) { APP.session = newer; return appToken(); }
+            appClearSession(); throw appNeedLogin();
+        });
         return APP_REFRESHING;
     }
     function appEmp() {
@@ -279,7 +305,7 @@
             e.network = true; throw e;      // no answer at all (Safari says "Load failed")
         });
     }
-    function rpcPublic(fn, args) {
+    function rpcPublic(fn, args, again) {
         if (!SB_URL || !SB_KEY) return Promise.reject(new Error("The schedule isn't connected yet."));
         return (APP_MODE ? appToken() : Promise.resolve(null)).then(function (token) {
             var h = { "apikey": SB_KEY, "Content-Type": "application/json" };
@@ -289,6 +315,12 @@
             return r.text().then(function (t) {
                 var j = null; try { j = t ? JSON.parse(t) : null; } catch (e) { /* plain text */ }
                 if (!r.ok) {
+                    // Not allowed with an email-and-password sign-in: the pass may just have run out (a sleeping tablet). Renew once
+                    // and ask again before signing out. (Rexius sign-ins are handled as before.)
+                    if (APP_MODE && r.status === 401 && !again && APP.session && APP.session.source !== "rexius" && APP.session.refresh_token) {
+                        APP.session.expires_at = 0;
+                        return rpcPublic(fn, args, true);
+                    }
                     if (APP_MODE && r.status === 401) { appClearSession(); APP.err = "Your sign-in ended. Sign in again."; try { render(); } catch (x) { /* nothing to draw yet */ } }
                     var fail = new Error((j && j.message) || ("Request failed (" + r.status + ")")); fail.status = r.status; throw fail;
                 }
