@@ -299,41 +299,121 @@ document.addEventListener("scroll", positionFillHandle, true);
    to also carry fmt/category across, consistent rather than a special case. */
 /* 2026-12-04: it moves the whole cell like Sheets — the text AND its look (color, bold, borders, a note's PO / Delivery numbers,
    an off mark) — a colored cell with no text can be moved too, and the selected cell's edge shows the move cursor. */
-var NOTEDRAG = null;
+/* 2026-12-08: any selection, one cell or a block, on any grid (custom sheets, Database grids, the Scheduler): grab its outer
+   edge and drop it somewhere else. Values, formulas and formatting move together; Scheduler loads move too (moveLoad), and
+   a drop onto a load that isn't part of the move is refused. One undo step puts everything back. */
+var NOTEDRAG = null;   // the move in progress
 var NOTE_BORDER_PX = 7;
-function noteHasData(cv) { return !!(cv && !cv.oid && ((cv.text && String(cv.text).trim()) || (cv.fmt && Object.keys(cv.fmt).length))); }
-function noteDragSourceTd(e) {
-  if (!SEL || SEL.dataset.key == null) return null;
-  var cv = CELLS[SEL.dataset.key];
-  if (!noteHasData(cv)) return null;                        // a typed or formatted cell only, never a load or a blank cell
-  if (e.target.closest("td[data-key]") !== SEL) return null; // only the selection's own border
-  var r = SEL.getBoundingClientRect();
-  var nearEdge = e.clientX - r.left <= NOTE_BORDER_PX || r.right - e.clientX <= NOTE_BORDER_PX ||
-    e.clientY - r.top <= NOTE_BORDER_PX || r.bottom - e.clientY <= NOTE_BORDER_PX;
-  return nearEdge ? SEL : null;
-}
-function noteDragUpdate(x, y) {
-  var el = document.elementFromPoint(x, y);
-  var td = el && el.closest("td[data-key]");
-  if (NOTEDRAG.target && NOTEDRAG.target !== td) NOTEDRAG.target.classList.remove("note-drop-target");
-  if (td && td !== NOTEDRAG.source && !cellHasLoad(td.dataset.key)) {
-    td.classList.add("note-drop-target"); NOTEDRAG.target = td;
-  } else {
-    NOTEDRAG.target = null;
+/* What kind of cell this is, as a saved address that survives a redraw (null: not something that moves, e.g. a dropdown). */
+function moveDesc(td) {
+  if (!td || !td.dataset) return null;
+  if (td.dataset.sheet) return { kind: "sheet", sid: td.dataset.sheet, r: +td.dataset.r, c: +td.dataset.c, id: "s|" + td.dataset.sheet + "|" + td.dataset.r + "|" + td.dataset.c };
+  if (td.dataset.field) {
+    if (!td.querySelector(".cell") || td.querySelector("input,select,textarea:not(.cell-input)")) return null;
+    var k = td.dataset.table === "records" ? "records" : "grid";
+    return { kind: k, table: td.dataset.table, rid: td.dataset.id, field: td.dataset.field, id: "g|" + td.dataset.table + "|" + td.dataset.id + "|" + td.dataset.field };
   }
+  if (td.dataset.key && td.dataset.key.split("|").length === 3) return { kind: "sched", key: td.dataset.key, id: "k|" + td.dataset.key };
+  return null;
+}
+function moveSnap(d) {
+  if (d.kind === "sheet") { var sc = (SHEETCELLS[d.sid] || {})[d.r + "|" + d.c]; return { value: sc && sc.value != null ? String(sc.value) : "", fmt: JSON.parse(JSON.stringify((sc && sc.fmt) || {})) }; }
+  if (d.kind === "grid" || d.kind === "records") {
+    var td = document.querySelector('#main td[data-table="' + d.table + '"][data-id="' + d.rid + '"][data-field="' + CSS.escape(d.field) + '"]');
+    return { value: td ? cellRawValue(td) : "", fmt: d.kind === "grid" ? JSON.parse(JSON.stringify(gridFmtOf(d.table, d.rid, d.field))) : {} };
+  }
+  var cv = CELLS[d.key] || {};
+  return { oid: cv.oid || null, value: cv.oid ? "" : (cv.text || ""), fmt: cv.oid ? {} : JSON.parse(JSON.stringify(cv.fmt || {})) };
+}
+function snapEmpty(x) { return !x.oid && !(x.value && String(x.value).trim()) && !Object.keys(x.fmt || {}).length; }
+/* Write one cell's text and look (never a load: loads go through moveLoad). Shows at once, saves behind. */
+function moveWrite(d, x) {
+  if (d.kind === "sheet") {
+    sheetCellPut(d.sid, d.r, d.c, { value: x.value, fmt: x.fmt });
+    repaintSheetCell(d.sid, d.r, d.c); repaintSheetValues(d.sid);
+    return api("sheet/cell", { sheet_id: d.sid, r: d.r, c: d.c, value: x.value || "", fmt: x.fmt || {}, replace: true });
+  }
+  if (d.kind === "grid" || d.kind === "records") {
+    var td = document.querySelector('#main td[data-table="' + d.table + '"][data-id="' + d.rid + '"][data-field="' + CSS.escape(d.field) + '"]');
+    var p1 = (td ? cellRawValue(td) : "") === (x.value || "") ? Promise.resolve() : gridCellSet(d.table, d.rid, d.field, x.value || "").then(function () { if (td) showCellValue(td, x.value || ""); });
+    if (d.kind !== "grid") return p1;
+    var had = gridFmtOf(d.table, d.rid, d.field);
+    if (!Object.keys(had).length && !Object.keys(x.fmt || {}).length) return p1;
+    return p1.then(function () { return fmtSetFull({ kind: "grid", table: d.table, id: d.rid, field: d.field }, x.fmt || {}); });
+  }
+  var cur = CELLS[d.key] || {};
+  if (cur.oid) return Promise.resolve();   // never write a note over (or clear) a placed load
+  var saved = (cur.text || "") === (x.value || "") ? Promise.resolve() : scheduleNote(d.key, x.value || "");
+  var cv = CELLS[d.key] || (CELLS[d.key] = { text: "", fmt: {} });
+  cv.fmt = JSON.parse(JSON.stringify(x.fmt || {}));
+  if (!cv.oid && !(cv.text || "").trim() && !cv.catId && !Object.keys(cv.fmt).length) delete CELLS[d.key];
+  repaintCell(d.key);
+  return saved.then(function () { return fmtSetFull({ key: d.key }, x.fmt || {}); });
+}
+/* The block that would move: the selected cells that can move (with their grid positions). */
+function moveSources() {
+  var cells = selectionCells();
+  var out = cells.map(function (td) { var d = moveDesc(td); return d ? { td: td, d: d, pos: cellPos(td) } : null; }).filter(Boolean);
+  if (!out.length) return null;
+  var kinds = {}; out.forEach(function (x) { kinds[x.d.kind === "records" ? "grid" : x.d.kind] = 1; });
+  if (Object.keys(kinds).length > 1) return null;
+  if (!out.some(function (x) { return !snapEmpty(moveSnap(x.d)); })) return null;   // nothing in it to move
+  return out;
+}
+function selectionRect(cells) {
+  var r = null;
+  cells.forEach(function (td) {
+    var b = td.getBoundingClientRect();
+    r = r ? { l: Math.min(r.l, b.left), t: Math.min(r.t, b.top), r: Math.max(r.r, b.right), b: Math.max(r.b, b.bottom) } : { l: b.left, t: b.top, r: b.right, b: b.bottom };
+  });
+  return r;
+}
+/* Is the pointer on the selection's outer edge (inside one of its cells, within a few pixels of the block's border)? */
+function noteDragSourceTd(e) {
+  if (typeof EDITING !== "undefined" && EDITING) return null;
+  var cells = selectionCells(); if (!cells.length) return null;
+  var td = e.target.closest && e.target.closest("td[data-key],td[data-field]");
+  if (!td || cells.indexOf(td) < 0) return null;
+  var r = selectionRect(cells);
+  var nearEdge = e.clientX - r.l <= NOTE_BORDER_PX || r.r - e.clientX <= NOTE_BORDER_PX ||
+    e.clientY - r.t <= NOTE_BORDER_PX || r.b - e.clientY <= NOTE_BORDER_PX;
+  if (!nearEdge) return null;
+  if (cells.length === 1 && td.dataset.key && !td.dataset.field && cellHasLoad(td.dataset.key)) return null;   // one load: its chip drag already moves it
+  return td;
+}
+function clearMovePreview() {
+  [].forEach.call(document.querySelectorAll("td.note-drop-target"), function (t) { t.classList.remove("note-drop-target"); });
+}
+/* Where would the block land with the pointer at (x, y)? Fills NOTEDRAG.targets (null: no valid drop there). */
+function noteDragUpdate(x, y) {
+  var D = NOTEDRAG, el = document.elementFromPoint(x, y), over = el && el.closest("td[data-key],td[data-field]");
+  clearMovePreview(); D.targets = null;
+  if (!over || over.closest("table") !== D.table) return;
+  var po = cellPos(over), dr = po.ri - D.anchor.ri, dc = po.ci - D.anchor.ci;
+  if (!dr && !dc) return;
+  var srcIds = {}; D.src.forEach(function (x) { srcIds[x.d.id] = 1; });
+  var tg = [], ok = true;
+  D.src.forEach(function (x) {
+    var t = cellAtPos(x.pos, dr, dc), d = t && moveDesc(t);
+    if (!d || (d.kind === "records" ? "grid" : d.kind) !== (x.d.kind === "records" ? "grid" : x.d.kind)) { ok = false; return; }
+    // a load that is not part of the move is in the way
+    if (d.kind === "sched" && !srcIds[d.id] && cellHasLoad(d.key)) ok = false;
+    tg.push({ td: t, d: d });
+  });
+  if (!ok) return;
+  D.targets = tg; D.dr = dr; D.dc = dc;
+  tg.forEach(function (t) { t.td.classList.add("note-drop-target"); });
 }
 function noteDragAutoScrollTick() {
   if (!NOTEDRAG) return;
   if (edgeAutoScroll(NOTEDRAG.wrap, NOTEDRAG.lastX, NOTEDRAG.lastY)) noteDragUpdate(NOTEDRAG.lastX, NOTEDRAG.lastY);
 }
 function noteDragStart(e, td) {
-  var wrap = td.closest(".grid-wrap"); if (!wrap) return;
+  var wrap = td.closest(".grid-wrap") || td.closest("#main"), src = moveSources(); if (!wrap || !src) return;
   e.preventDefault(); e.stopImmediatePropagation();
-  var src = CELLS[td.dataset.key];
-  NOTEDRAG = { source: td, key: td.dataset.key, text: src.text || "", fmt: JSON.parse(JSON.stringify(src.fmt || {})), wrap: wrap,
-               target: null, lastX: e.clientX, lastY: e.clientY,
+  src.forEach(function (x) { x.snap = moveSnap(x.d); x.td.classList.add("note-dragging"); });
+  NOTEDRAG = { src: src, anchor: cellPos(td), table: td.closest("table"), wrap: wrap, targets: null, lastX: e.clientX, lastY: e.clientY,
                scrollTimer: setInterval(noteDragAutoScrollTick, 16) };
-  td.classList.add("note-dragging");
 }
 function noteDragMove(e) {
   if (!NOTEDRAG) return;
@@ -343,42 +423,63 @@ function noteDragMove(e) {
 }
 function noteDragEnd() {
   if (!NOTEDRAG) return;
-  clearInterval(NOTEDRAG.scrollTimer);
-  NOTEDRAG.source.classList.remove("note-dragging");
-  if (NOTEDRAG.target) NOTEDRAG.target.classList.remove("note-drop-target");
-  var fromKey = NOTEDRAG.key, toKey = NOTEDRAG.target && NOTEDRAG.target.dataset.key, text = NOTEDRAG.text, fmt = NOTEDRAG.fmt;
-  NOTEDRAG = null;
-  if (!toKey || toKey === fromKey) return;
-  var was = CELLS[toKey] || {}, wasText = was.text || "", wasFmt = JSON.parse(JSON.stringify(was.fmt || {}));
-  // put one cell's text and look in place (each step shows at once and saves behind)
-  function put(key, t, f) {
-    var cur = CELLS[key] || {};
-    var saved = (cur.text || "") === t ? Promise.resolve() : scheduleNote(key, t);
-    // the look shows right away too; it is saved after the text, one after the other
-    var cv = CELLS[key] || (CELLS[key] = { text: "", fmt: {} });
-    cv.fmt = JSON.parse(JSON.stringify(f || {}));
-    if (!cv.oid && !(cv.text || "").trim() && !cv.catId && !Object.keys(cv.fmt).length) delete CELLS[key];
-    repaintCell(key);
-    return saved.then(function () { return fmtSetFull({ key: key }, f); });
-  }
-  function doMove() { return put(toKey, text, fmt).then(function () { return put(fromKey, "", {}); }); }
-  function undoMove() { return put(fromKey, text, fmt).then(function () { return put(toKey, wasText, wasFmt); }); }
-  confirmHistoricalMove(fromKey, toKey, function () {
-    doMove().then(function () {
-      histPush("move cell", undoMove, doMove);
-      var td = document.querySelector('#main td[data-key="' + CSS.escape(toKey) + '"]');
-      if (td && typeof selectCell === "function") selectCell(td);   // the selection follows the cell, like Sheets
-    }).catch(function (err) { toast(err.message, true); });
+  var D = NOTEDRAG; NOTEDRAG = null;
+  clearInterval(D.scrollTimer); clearMovePreview();
+  D.src.forEach(function (x) { x.td.classList.remove("note-dragging"); });
+  if (!D.targets) return;
+  var pairs = D.src.map(function (x, i) { return { from: x.d, to: D.targets[i].d, snap: x.snap, pos: x.pos }; });
+  var tgtIds = {}; pairs.forEach(function (p) { tgtIds[p.to.id] = 1; });
+  // everything the move touches, as it was before (for undo)
+  var before = {}; pairs.forEach(function (p) { before[p.from.id] = { d: p.from, x: p.snap }; if (!before[p.to.id]) before[p.to.id] = { d: p.to, x: moveSnap(p.to) }; });
+  // loads move first, the far end first, so none lands on a spot another load hasn't left yet
+  var loads = pairs.filter(function (p) { return p.snap.oid; }).sort(function (a, b) {
+    return (b.pos.ri * D.dr + b.pos.ci * D.dc) - (a.pos.ri * D.dr + a.pos.ci * D.dc);
   });
+  function chain(list, fn) { return list.reduce(function (pr, x) { return pr.then(function () { return fn(x); }); }, Promise.resolve()); }
+  function doMove() {
+    return chain(loads, function (p) { return moveLoad(p.snap.oid, p.from.key, p.to.key); }).then(function () {
+      var jobs = [];
+      pairs.forEach(function (p) { if (!p.snap.oid) jobs.push(moveWrite(p.to, p.snap)); });
+      pairs.forEach(function (p) { if (!tgtIds[p.from.id] && !p.snap.oid) jobs.push(moveWrite(p.from, { value: "", fmt: {} })); });
+      return Promise.all(jobs);
+    });
+  }
+  function undoMove() {
+    var ids = Object.keys(before);
+    // clear what landed where a load used to be, bring the loads back (reverse order), then put every other cell back
+    return Promise.all(ids.filter(function (id) { return before[id].x.oid; }).map(function (id) { return before[id].d.kind === "sched" ? moveWrite(before[id].d, { value: "", fmt: {} }) : null; }))
+      .then(function () { return chain(loads.slice().reverse(), function (p) { return moveLoad(p.snap.oid, p.to.key, p.from.key); }); })
+      .then(function () { return Promise.all(ids.filter(function (id) { return !before[id].x.oid; }).map(function (id) { return moveWrite(before[id].d, before[id].x); })); });
+  }
+  function go() {
+    doMove().then(function () {
+      histPush("move " + pairs.length + " cell" + (pairs.length === 1 ? "" : "s"), undoMove, doMove);
+      // the selection follows the block, like Sheets
+      var landed = pairs.map(function (p) { return moveTdOf(p.to); }).filter(Boolean);
+      if (landed.length === 1) { setSel([]); selectCell(landed[0]); } else if (landed.length) setSel(landed);
+    }).catch(function (err) { toast(err.message, true); });
+  }
+  var f0 = pairs[0].from, t0 = pairs[0].to;
+  if (f0.kind === "sched") confirmHistoricalMove(f0.key, t0.key, go); else go();
 }
-// The selected cell's edge shows the move cursor when its contents can be dragged.
+function moveTdOf(d) {
+  if (d.kind === "sheet") return document.querySelector('td[data-sheet="' + d.sid + '"][data-r="' + d.r + '"][data-c="' + d.c + '"]');
+  if (d.kind === "sched") return document.querySelector('#main td[data-key="' + CSS.escape(d.key) + '"]');
+  return document.querySelector('#main td[data-table="' + d.table + '"][data-id="' + d.rid + '"][data-field="' + CSS.escape(d.field) + '"]');
+}
+// The selection's edge shows the move cursor when it holds something that can move.
+var NOTE_GRAB_TD = null;
 document.addEventListener("pointermove", function (e) {
-  if (NOTEDRAG || (typeof MARQ !== "undefined" && MARQ) || !SEL) return;
-  var on = !!noteDragSourceTd(e);
-  if (on !== !!SEL.classList.contains("note-grab")) SEL.classList.toggle("note-grab", on);
+  if (NOTEDRAG || (typeof MARQ !== "undefined" && MARQ) || (typeof FILL !== "undefined" && FILL)) return;
+  var td = noteDragSourceTd(e);
+  if (td && !moveSources()) td = null;
+  if (NOTE_GRAB_TD && NOTE_GRAB_TD !== td) NOTE_GRAB_TD.classList.remove("note-grab");
+  if (td) td.classList.add("note-grab");
+  NOTE_GRAB_TD = td;
 });
 document.addEventListener("pointerdown", function (e) {
-  if (e.target.closest("#fillhandle")) return; // fill handle owns this (checked first, above)
+  if (e.button !== 0 && e.pointerType === "mouse") return;
+  if (e.target.closest("#fillhandle,.sheet-rs,.chip")) return; // fill handle, resize edges and load chips own these
   var td = noteDragSourceTd(e);
   if (td) noteDragStart(e, td);
 });
@@ -501,20 +602,32 @@ function pasteBlockFrom(td, h, w) {
     for (var r = 0; r < h; r++) { var row = []; for (var c = 0; c < w; c++) row.push(document.querySelector('td[data-sheet="' + sid + '"][data-r="' + (r0 + r) + '"][data-c="' + (c0 + c) + '"]')); out.push(row); }
     return { grid: out, h: h, w: w };
   }
-  var tr = td.closest("tr"), rows = [].slice.call(td.closest("tbody").children).filter(function (x) { return x.querySelector("td[data-field]"); });
-  var ri = rows.indexOf(tr), ci = [].slice.call(tr.querySelectorAll("td[data-field]")).indexOf(td), grid = [];
-  for (var rr = 0; rr < h; rr++) {
-    var trr = rows[ri + rr], tds = trr ? [].slice.call(trr.querySelectorAll("td[data-field]")) : [], g = [];
-    for (var cc = 0; cc < w; cc++) g.push(tds[ci + cc] || null);
-    grid.push(g);
-  }
+  var p = cellPos(td), grid = [];
+  for (var rr = 0; rr < h; rr++) { var g = []; for (var cc = 0; cc < w; cc++) g.push(cellAtPos(p, rr, cc)); grid.push(g); }
   return { grid: grid, h: h, w: w };
+}
+/* Where a cell sits in its grid, counted in cells (rows that hold cells, then cells along the row) — the same for the
+   Scheduler (td[data-key]) and every Database grid (td[data-field]); cellAtPos finds the cell dr rows / dc cells away. */
+var GRID_CELL_SEL = "td[data-key],td[data-field]";
+function cellPos(td) {
+  var tr = td.closest("tr"), body = td.closest("tbody") || td.closest("table");
+  var rows = [].slice.call(body.children).filter(function (x) { return x.querySelector(GRID_CELL_SEL); });
+  return { rows: rows, ri: rows.indexOf(tr), ci: [].slice.call(tr.querySelectorAll(GRID_CELL_SEL)).indexOf(td) };
+}
+function cellAtPos(p, dr, dc) {
+  var tr = p.rows[p.ri + dr]; if (!tr || p.ci + dc < 0) return null;
+  return tr.querySelectorAll(GRID_CELL_SEL)[p.ci + dc] || null;
 }
 function pasteSelection() {
   if (!VALCLIP) { toast("Nothing copied", true); return; }
   var cells = selectionCells();
   if (!cells.length) { toast("Select where to paste", true); return; }
-  var one = cells.length === 1 && cells[0].dataset.field && (VALCLIP.h > 1 || VALCLIP.w > 1) ? cells[0] : null;
+  // Like Sheets: a copied block pastes whole from the top-left selected cell, unless the selection is an exact
+  // multiple of it (then it repeats to fill the selection). Any grid, the Scheduler included.
+  var selShape = gridShape(cells), one = null;
+  if ((VALCLIP.h > 1 || VALCLIP.w > 1) && (cells.length === 1 || selShape.h % VALCLIP.h || selShape.w % VALCLIP.w)) {
+    one = selShape.grid[0][0] || cells[0];
+  }
   if (one && one.dataset.sheet) {
     var sh = sheetById(one.dataset.sheet), needR = +one.dataset.r + VALCLIP.h, needC = +one.dataset.c + VALCLIP.w;
     if (sh && (needR > sh.n_rows || needC > sh.n_cols)) {
@@ -526,7 +639,7 @@ function pasteSelection() {
       return;
     }
   }
-  var shape = one ? pasteBlockFrom(one, VALCLIP.h, VALCLIP.w) : gridShape(cells);
+  var shape = one ? pasteBlockFrom(one, VALCLIP.h, VALCLIP.w) : selShape;
   var ops = [];
   for (var r = 0; r < shape.h; r++) {
     for (var c = 0; c < shape.w; c++) {

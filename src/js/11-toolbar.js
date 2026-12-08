@@ -693,7 +693,8 @@ document.addEventListener("drop", function (e) {
     }
     if (overChip && overChip.dataset.oid !== DRAG.oid) {
       e.preventDefault(); overChip.classList.remove("over");
-      reorderStagedRow(DRAG.oid, overChip.dataset.oid);
+      var ocr = overChip.getBoundingClientRect();
+      reorderStagedRow(DRAG.oid, overChip.dataset.oid, e.clientY > ocr.top + ocr.height / 2);
       DRAG = null; return;
     }
   }

@@ -300,7 +300,36 @@ function railCompare(a, b) {
   var ta = oa ? buildChip(oa).title || "" : "", tb = ob ? buildChip(ob).title || "" : "";
   return ta.localeCompare(tb, undefined, { numeric: true, sensitivity: "base" });
 }
+/* How each Staging group is sorted (the dropdown beside the filter, remembered on this computer):
+   date = oldest order date first (then A to Z), newest = newest first, name = A to Z by the name on the chip,
+   custom = your own order, set by dragging loads up and down (RAIL_ORDER; loads not placed yet go to the end of their group). */
+var RAIL_SORTS = [["date", "Oldest First"], ["newest", "Newest First"], ["name", "A to Z"], ["custom", "My Order"]];
+var RAIL_SORT = (function () { try { var v = localStorage.getItem("railSort"); return RAIL_SORTS.some(function (x) { return x[0] === v; }) ? v : "date"; } catch (e) { return "date"; } })();
+var RAIL_ORDER = (function () { try { var v = JSON.parse(localStorage.getItem("railOrder") || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; } })();
+function railSaveSort() {
+  try { localStorage.setItem("railSort", RAIL_SORT); localStorage.setItem("railOrder", JSON.stringify(RAIL_ORDER.slice(-500))); } catch (e) { /* not saved on this device */ }
+}
+function railTitle(id) { var o = order(id); return o ? buildChip(o).title || "" : ""; }
+function railSorter() {
+  if (RAIL_SORT === "newest") return function (a, b) { return railCompare(b, a); };
+  if (RAIL_SORT === "name") return function (a, b) { return railTitle(a).localeCompare(railTitle(b), undefined, { numeric: true, sensitivity: "base" }) || railCompare(a, b); };
+  if (RAIL_SORT === "custom") {
+    var pos = {}; RAIL_ORDER.forEach(function (id, i) { pos[id] = i; });
+    return function (a, b) {
+      var pa = a in pos ? pos[a] : Infinity, pb = b in pos ? pos[b] : Infinity;
+      return pa !== pb ? (pa < pb ? -1 : 1) : railCompare(a, b);
+    };
+  }
+  return railCompare;
+}
+function railSortSelectHtml() {
+  return '<select id="rail-sort" title="Sort the staged loads" aria-label="Sort staged loads">' + RAIL_SORTS.map(function (x) {
+    return '<option value="' + x[0] + '"' + (x[0] === RAIL_SORT ? " selected" : "") + ">" + x[1] + "</option>";
+  }).join("") + "</select>";
+}
 function renderRail() {
+  var sortHost = $("#rail-sort-host");
+  if (sortHost && (!$("#rail-sort") || $("#rail-sort").value !== RAIL_SORT)) sortHost.innerHTML = railSortSelectHtml();
   var list = STAGED.filter(function (id) {
     if (!Q) return true;
     var o = order(id); if (!o) return false;
@@ -314,7 +343,8 @@ function renderRail() {
     groups[stageOnHold(o) ? 3 : o.is_transfer ? 2 : isExt(o) ? 0 : 1][1].push(id);
   });
   // Each group: oldest order date first; the same day A to Z by the name on the chip; no order date last.
-  groups.forEach(function (g) { g[1].sort(railCompare); });
+  var sorter = railSorter();
+  groups.forEach(function (g) { g[1].sort(sorter); });
   $("#rail").innerHTML = list.length ? groups.filter(function (g) { return g[1].length; }).map(function (g) {
     var shut = !!RAIL_SHUT[g[0]];
     // Click the label to fold the group away; a folded group shows just how many are inside.
@@ -335,14 +365,31 @@ function renderRail() {
    live filter (Q) is active, the target's index in the full STAGED array
    still resolves correctly since both ids are looked up by identity, not
    by their filtered-list position. */
-function reorderStagedRow(draggedId, targetId) {
+/* 2026-12-08: the order is kept (RAIL_ORDER, remembered on this computer) and the rail switches to My Order, so the
+   group sort no longer puts it straight back. after = drop on the lower half of the target (goes below it). */
+function reorderStagedRow(draggedId, targetId, after) {
   if (draggedId === targetId) return;
-  var from = STAGED.indexOf(draggedId), to = STAGED.indexOf(targetId);
-  if (from < 0 || to < 0) return;
-  var moved = STAGED.splice(from, 1)[0];
-  STAGED.splice(to, 0, moved);
+  if (RAIL_SORT !== "custom") {
+    // start from what is on screen now, so nothing else jumps around
+    RAIL_ORDER = [].map.call(document.querySelectorAll("#rail .chip[data-oid]"), function (c) { return c.dataset.oid; });
+    STAGED.slice().sort(railSorter()).forEach(function (id) { if (RAIL_ORDER.indexOf(id) < 0) RAIL_ORDER.push(id); });
+    RAIL_SORT = "custom";
+    toast("Sorted by My Order. Change it with the sort menu above the list.");
+  }
+  STAGED.forEach(function (id) { if (RAIL_ORDER.indexOf(id) < 0) RAIL_ORDER.push(id); });
+  RAIL_ORDER = RAIL_ORDER.filter(function (id) { return id !== draggedId; });
+  var to = RAIL_ORDER.indexOf(targetId); if (to < 0) return;
+  RAIL_ORDER.splice(after ? to + 1 : to, 0, draggedId);
+  railSaveSort();
   renderRail();
 }
+document.addEventListener("change", function (e) {
+  if (!e.target || e.target.id !== "rail-sort") return;
+  RAIL_SORT = e.target.value;
+  if (RAIL_SORT === "custom" && !RAIL_ORDER.length)   // first time: My Order starts as the list you see now
+    RAIL_ORDER = [].map.call(document.querySelectorAll("#rail .chip[data-oid]"), function (c) { return c.dataset.oid; });
+  railSaveSort(); renderRail();
+});
 /* D170/D205: persisted $/mile rate + minimum charge, at the far right of the
    global formatting toolbar on Orders pages. Nate: "why dont we have an adjustable rate thing... that
    changes the rate calc... only changes what it calculates that run not
@@ -694,10 +741,15 @@ function render() {
   var keepScroll = viewKey === LAST_VIEW_KEY ? [].map.call(main.querySelectorAll(SCROLL_SEL), function (el) { return [el.scrollTop, el.scrollLeft]; }) : null;
   // The selected cell is found again after the redraw (a save, a reload, a live update from the other dispatcher),
   // so it doesn't drop out from under you.
-  var selQ = null, sd = keepScroll && SEL && SEL.dataset;
-  if (sd && sd.table && sd.id && sd.field) selQ = 'td[data-table="' + sd.table + '"][data-id="' + sd.id + '"][data-field="' + CSS.escape(sd.field) + '"]';
-  else if (sd && sd.sheet) selQ = 'td[data-sheet="' + sd.sheet + '"][data-r="' + sd.r + '"][data-c="' + sd.c + '"]';
-  else if (sd && sd.key) selQ = 'td[data-key="' + CSS.escape(sd.key) + '"]';
+  function cellQ(d) {
+    if (d.sheet) return 'td[data-sheet="' + d.sheet + '"][data-r="' + d.r + '"][data-c="' + d.c + '"]';
+    if (d.table && d.id && d.field) return 'td[data-table="' + d.table + '"][data-id="' + d.id + '"][data-field="' + CSS.escape(d.field) + '"]';
+    if (d.key) return 'td[data-key="' + CSS.escape(d.key) + '"]';
+    return null;
+  }
+  var selQ = keepScroll && SEL && SEL.dataset ? cellQ(SEL.dataset) : null;
+  // a selected block of cells is found again too (it used to drop on every save or live update)
+  var selSetQ = keepScroll && typeof SELSET !== "undefined" && SELSET.length ? SELSET.map(function (td) { return td.dataset ? cellQ(td.dataset) : null; }).filter(Boolean) : null;
   var railEl = $("#rail"), railTop = railEl ? railEl.scrollTop : 0;
   var navEl = $("#sidenav-body"), navTop = navEl ? navEl.scrollTop : 0;
   // Same view drawn again: the box or dropdown you were in gets the cursor back, with anything typed (same as the side window).
@@ -769,7 +821,11 @@ function render() {
   }
   if (railEl && $("#rail")) $("#rail").scrollTop = railTop;
   if (navEl && $("#sidenav-body")) $("#sidenav-body").scrollTop = navTop;
-  if (selQ && !SEL.isConnected) {
+  if (selSetQ && selSetQ.length && !SELSET.every(function (td) { return td.isConnected; })) {
+    var backs = selSetQ.map(function (q) { return main.querySelector(q); }).filter(Boolean);
+    if (backs.length) setSel(backs); else SELSET = [];
+  }
+  if (selQ && SEL && !SEL.isConnected) {
     var again = main.querySelector(selQ);
     SEL = again || null;
     if (again) { again.classList.add("sel"); if (typeof positionFillHandle === "function") positionFillHandle(); }

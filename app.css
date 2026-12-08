@@ -308,7 +308,11 @@ aside{border-left:1px solid var(--rule-2);background:var(--panel);display:flex;f
 .rail-toggle-icon:hover{background:none;color:var(--ink)}
 .rail-collapsed .rail-toggle-icon{margin:0 auto}
 .rail-search{padding:6px 9px;border-bottom:1px solid var(--rule)}
-.rail-search input{width:100%;background:var(--paper);border:1px solid var(--rule-2);border-radius:var(--r-sm);padding:4px 7px;font-size:var(--fs-body-sm)}
+.rail-search{display:flex;gap:6px;align-items:center}
+.rail-search #rail-sort{flex:none;max-width:96px;height:24px;background:var(--paper);border:1px solid var(--rule-2);border-radius:var(--r-sm);
+     font-size:var(--fs-label);color:var(--ink-2);padding:0 4px}
+.rail-search #rail-sort:focus{outline:none;border-color:var(--focus)}
+.rail-search input{flex:1;min-width:0;width:100%;background:var(--paper);border:1px solid var(--rule-2);border-radius:var(--r-sm);padding:4px 7px;font-size:var(--fs-body-sm)}
 .rail-search input:focus{outline:none;border-color:var(--focus)}
 .rail-body{overflow-y:auto;padding:7px;display:flex;flex-direction:column;gap:5px;flex:1;min-height:0}
 .rail-body.over{background:var(--focus-soft);box-shadow:inset 0 0 0 2px var(--focus)}
