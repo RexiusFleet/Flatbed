@@ -3,7 +3,7 @@
   --ink:#1A1C19;--ink-2:#5C6058;--ink-3:#8A8D83;
   --rule:rgba(26,28,25,.14);--rule-2:rgba(26,28,25,.26);
   --brand:#E2510B;--brand-soft:rgba(226,81,11,.12);--brand-ink:#111315;
-  --focus:var(--brand);--focus-soft:var(--brand-soft);--billed:#6B4FA8;
+  --focus:var(--brand);--focus-soft:var(--brand-soft);--billed:#6B4FA8;--ifr:#4B6FA8;--dis-op:.4;
   --early:#3F7D3A;--anytime:#C6931A;--early-e:#9A6A15;--anytime-e:#7A4A22;--ext:#2F5D8C;
   --good:#3F7D3A;--warn:#C6931A;--bad:#B03A2E;
   --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;
@@ -35,28 +35,28 @@
 @media(prefers-color-scheme:dark){:root{
   color-scheme:dark;
   --paper:#16181A;--panel:#1D2022;--panel-2:#25282B;--sunk:#111314;
-  --ink:#E8E6E0;--ink-2:#9BA09A;--ink-3:#6B706A;
-  --rule:rgba(232,230,224,.13);--rule-2:rgba(232,230,224,.24);
+  --ink:#E8E6E0;--ink-2:#AEB2AB;--ink-3:#92978F;
+  --rule:rgba(232,230,224,.18);--rule-2:rgba(232,230,224,.40);
   --brand:#FF6B24;--brand-soft:rgba(255,107,36,.15);
-  --billed:#9F7FCC;
-  --early:#5FA758;--anytime:#DCA92C;--early-e:#B98A2A;--anytime-e:#A9714A;--ext:#5A92C9;
-  --good:#5FA758;--warn:#DCA92C;--bad:#D9635A;}}
+  --billed:#A88AD4;--ifr:#7C9FD6;--dis-op:.66;
+  --early:#5FA758;--anytime:#DCA92C;--early-e:#B98A2A;--anytime-e:#C88A5E;--ext:#6A9FD4;
+  --good:#5FA758;--warn:#DCA92C;--bad:#E5776E;}}
 :root[data-theme="dark"]{
   color-scheme:dark;
   --paper:#16181A;--panel:#1D2022;--panel-2:#25282B;--sunk:#111314;
-  --ink:#E8E6E0;--ink-2:#9BA09A;--ink-3:#6B706A;
-  --rule:rgba(232,230,224,.13);--rule-2:rgba(232,230,224,.24);
+  --ink:#E8E6E0;--ink-2:#AEB2AB;--ink-3:#92978F;
+  --rule:rgba(232,230,224,.18);--rule-2:rgba(232,230,224,.40);
   --brand:#FF6B24;--brand-soft:rgba(255,107,36,.15);
-  --billed:#9F7FCC;
-  --early:#5FA758;--anytime:#DCA92C;--early-e:#B98A2A;--anytime-e:#A9714A;--ext:#5A92C9;
-  --good:#5FA758;--warn:#DCA92C;--bad:#D9635A;}
+  --billed:#A88AD4;--ifr:#7C9FD6;--dis-op:.66;
+  --early:#5FA758;--anytime:#DCA92C;--early-e:#B98A2A;--anytime-e:#C88A5E;--ext:#6A9FD4;
+  --good:#5FA758;--warn:#DCA92C;--bad:#E5776E;}
 :root[data-theme="light"]{
   color-scheme:light;
   --paper:#F0EDE6;--panel:#FAF8F4;--panel-2:#E7E3DA;--sunk:#E2DED4;
   --ink:#1A1C19;--ink-2:#5C6058;--ink-3:#8A8D83;
   --rule:rgba(26,28,25,.14);--rule-2:rgba(26,28,25,.26);
   --brand:#E2510B;--brand-soft:rgba(226,81,11,.12);
-  --billed:#6B4FA8;
+  --billed:#6B4FA8;--ifr:#4B6FA8;--dis-op:.4;
   --early:#3F7D3A;--anytime:#C6931A;--early-e:#9A6A15;--anytime-e:#7A4A22;--ext:#2F5D8C;
   --good:#3F7D3A;--warn:#C6931A;--bad:#B03A2E;}
 
@@ -113,7 +113,7 @@ header{display:flex;align-items:center;gap:12px;height:52px;padding:0 14px;backg
 .btn:active:not(:disabled),.hbtn:active,.nm-item:active,.nm-dbentry:active,.setting-choice:active,.accent-swatch:active{transform:scale(.98)}
 .btn.pri{background:var(--brand);border-color:transparent;color:var(--brand-ink);box-shadow:0 1px 2px var(--brand-soft)}
 .btn.pri:hover{background:var(--brand);color:var(--brand-ink);filter:brightness(1.04);box-shadow:0 3px 9px var(--brand-soft)}
-.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn:disabled{opacity:var(--dis-op);cursor:not-allowed}
 /* Toolbar icon set (D172) — inherits currentColor, so it follows the
    button's own color/hover/disabled state automatically. */
 .btn .ico{display:inline-flex;margin-right:5px;vertical-align:-1px}
@@ -337,8 +337,6 @@ aside{border-left:1px solid var(--rule-2);background:var(--panel);display:flex;f
 .chip .note .notepad{vertical-align:-1px}
 .chip.filled:hover{box-shadow:inset 0 0 0 100px color-mix(in srgb,var(--ink) 6%,transparent)}
 .chip.filled .who,.chip.filled .meta,.chip.filled .note,.chip.filled .dnote{color:inherit}
-.chip.filled .meta{opacity:.85}
-.chip.filled .note,.chip.filled .dnote{opacity:.9}
 .chip.dragging{opacity:.4}
 .chip .who{font-size:var(--fs-label);font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chip .meta{font-family:var(--mono);font-size:var(--fs-caption);color:var(--ink-2);display:flex;gap:5px;flex-wrap:wrap}
@@ -424,7 +422,7 @@ body.nav-collapsed .nav-cycle-controls{display:flex}
      color:var(--ink);cursor:pointer;font-size:var(--fs-body-lg);line-height:1}
 .fb:hover:not([disabled]){background:var(--panel-2);border-color:var(--rule-2)}
 .fb.on{background:color-mix(in srgb,var(--brand) 18%,transparent);border-color:var(--brand)}
-.fb[disabled]{opacity:.35;cursor:default}
+.fb[disabled]{opacity:var(--dis-op);cursor:default}
 .fb svg{display:block;fill:currentColor}
 .fb.fb-clr{gap:0}
 .fb-sep{width:1px;height:20px;background:var(--rule-2);margin:0 5px}
@@ -444,7 +442,7 @@ body.nav-collapsed .nav-cycle-controls{display:flex}
      border:1px solid var(--rule-2);border-radius:var(--r-md);background:var(--panel);color:var(--ink);
      font-size:var(--fs-body-sm);padding:0 5px;cursor:pointer;text-align:left}
 .fb-font:hover:not([disabled]){border-color:var(--ink-3)}
-.fb-font[disabled]{opacity:.35;cursor:default}
+.fb-font[disabled]{opacity:var(--dis-op);cursor:default}
 .fb-font-lbl{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fb-font svg{width:14px;height:14px;flex:none;color:var(--ink-3)}
 .font-menu{position:fixed;z-index:60;background:var(--panel);border:1px solid var(--rule-2);
@@ -457,7 +455,7 @@ body.nav-collapsed .nav-cycle-controls{display:flex}
 /* Sheets-style font-size stepper: −  [ 10 ]  +  (D78). */
 .fb-fs{display:inline-flex;align-items:stretch;height:26px;border:1px solid var(--rule-2);
      border-radius:var(--r-md);overflow:hidden;background:var(--panel)}
-.fb-fs[disabled]{opacity:.35;pointer-events:none}
+.fb-fs[disabled]{opacity:var(--dis-op);pointer-events:none}
 .fb-fs-b{width:20px;border:0;background:none;color:var(--ink-2);cursor:pointer;font-size:var(--fs-body-lg);line-height:1;padding:0}
 .fb-fs-b:hover{background:var(--panel-2);color:var(--ink)}
 /* Scoped .fb-fs .fb-fs-inp, not bare .fb-fs-inp — the generic .toolbar
@@ -1424,7 +1422,7 @@ body.nav-collapsed .nav-footer-btn>span:last-child{display:none}
 .dv-embed .drv-note-item{margin-top:4px;padding:3px 6px;border-radius:var(--r-sm);background:var(--panel-2);font-size:var(--fs-label)}
 .dv-embed .drv-note-item span{display:block;font-family:var(--mono);font-size:var(--fs-caption);color:var(--ink-3)}
 .dv-embed .dv-cell.mono{font-family:var(--mono);font-size:var(--fs-label)}
-.dv-dead{pointer-events:none;opacity:.4;filter:grayscale(1)}
+.dv-dead{pointer-events:none;opacity:var(--dis-op);filter:grayscale(1)}
 .dv-embed .chip-scan .dv-dead{background:var(--panel);color:var(--ink)}
 .dv-tabs-wrap{margin-bottom:10px;border:1px solid var(--rule-2);border-radius:var(--r-sm);overflow:hidden}
 .dv-tabs-wrap .db-tabs{overflow-x:auto}
@@ -1609,7 +1607,7 @@ th.tsortable:hover{color:var(--ink);background:var(--panel)}
 .mrv-n{font-family:var(--mono)}
 .mrv-n.mute{color:var(--ink-3)}
 .mrv-tag{font:700 var(--fs-caption) var(--mono);letter-spacing:.06em;text-transform:uppercase}
-.mrv-tag.b,.mot-tag.b{color:var(--good)}.mrv-tag.i,.mot-tag.i{color:#4B6FA8}.mrv-tag.x,.mot-tag.x{color:var(--warn)}
+.mrv-tag.b,.mot-tag.b{color:var(--good)}.mrv-tag.i,.mot-tag.i{color:var(--ifr)}.mrv-tag.x,.mot-tag.x{color:var(--warn)}
 .mrv-in{width:100%;box-sizing:border-box;font:inherit;font-family:var(--mono);font-size:var(--fs-body-sm);text-align:right;padding:3px 6px;background:var(--panel);color:var(--ink);border:1px solid var(--rule-2);border-radius:var(--r-sm)}
 .mrv-in.sug{border-style:dashed}
 .mrv-in::placeholder{color:var(--ink-3);opacity:1}
@@ -1622,7 +1620,7 @@ th.tsortable:hover{color:var(--ink);background:var(--panel)}
 .mot-tile i{display:block;font:600 var(--fs-caption) var(--mono);font-style:normal;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3)}
 .mot-tile i.b::before,.mot-tile i.i::before,.mot-tile i.x::before{content:"";display:inline-block;width:8px;height:8px;margin-right:6px}
 .mot-tile i.b::before,.mot-bar b.b,.mot-legend .b::before{background:var(--good)}
-.mot-tile i.i::before,.mot-bar b.i,.mot-legend .i::before{background:#4B6FA8}
+.mot-tile i.i::before,.mot-bar b.i,.mot-legend .i::before{background:var(--ifr)}
 .mot-tile i.x::before,.mot-bar b.x,.mot-legend .x::before{background:var(--warn)}
 .mot-tile b{font:600 var(--fs-h2) var(--mono)}
 .mot-tile small{display:block;color:var(--ink-3);font-size:var(--fs-label)}
@@ -1902,7 +1900,7 @@ table.grid thead th .trk{font-size:var(--fs-body-sm);margin-top:1px;display:bloc
 .pn-plus{flex:none;width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;padding:0;border:1px solid var(--rule-2);
   border-radius:var(--r-sm);background:var(--panel);color:var(--ink-2);font:600 var(--fs-body-lg)/1 var(--font);cursor:pointer}
 .pn-plus:hover:not(:disabled){background:var(--panel-2);border-color:var(--brand);color:var(--brand)}
-.pn-plus:disabled{opacity:.4;cursor:default}
+.pn-plus:disabled{opacity:var(--dis-op);cursor:default}
 .drvnote-hd .pn-plus{margin-left:auto;width:22px;height:22px}
 .pn-pop{position:fixed;z-index:340;width:340px;max-width:calc(100vw - 16px);background:var(--panel);border:1px solid var(--rule-2);
   border-radius:var(--r-md);box-shadow:var(--e2);padding:12px 14px;animation:pn-in var(--motion-fast,.12s) var(--ease-ui,ease-out)}
@@ -2259,3 +2257,21 @@ body.rdx-dragging,body.rdx-dragging *{cursor:grabbing!important;user-select:none
 .nb-addc:hover{text-decoration:underline}
 .nb-addc[hidden]{display:none}
 
+
+/* Phones (2026-12-08). The header gives Search the room: the logo steps aside under 480px (the menu's Scheduler is the way
+   home there), and the two round header buttons sit closer. Touch screens get finger-size targets for the few controls
+   that were still desktop-small, and a held load chip never pops the iOS copy / look-up bubble. */
+@media(max-width:480px){
+  header:not(.drv-hdr) .brand{display:none}
+  header:not(.drv-hdr){gap:6px;padding:0 8px}
+  header:not(.drv-hdr) .hdr-right{gap:6px}
+  .gs{min-width:0;flex:1 1 auto}
+}
+@media(pointer:coarse){
+  .fb-zoomsel{height:36px}
+  .rdx-x{width:36px;height:36px}
+  .rpt-date{height:var(--ctl-h)}
+  button.trf-past,.custom-accent-toggle{min-height:44px}
+  table.order-tracker input[type=checkbox]{width:20px;height:20px}
+  .chip,.touch-ghost{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+}

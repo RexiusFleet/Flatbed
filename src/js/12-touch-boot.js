@@ -78,6 +78,64 @@ document.addEventListener("touchcancel", function () {
   }
   TOUCHDRAG = null;
 });
+/* Phone swipes (2026-12-08). On the narrow layout: swipe right from the left
+   edge opens the menu, swipe left on the open menu closes it, and swipe right
+   on the full-width order side window closes it. The panel follows the finger
+   and snaps open or shut on release. A swipe that starts in a field, or inside
+   something that can still scroll sideways that way, is left to the page. */
+var SWIPE = null;
+function swipeScrollsX(el, stop, dir) {
+  for (var e = el; e && e !== stop; e = e.parentElement) {
+    if (e.scrollWidth > e.clientWidth + 1 && /(auto|scroll)/.test(getComputedStyle(e).overflowX)) {
+      if (dir > 0 ? e.scrollLeft > 0 : e.scrollLeft + e.clientWidth < e.scrollWidth - 1) return true;
+    }
+  }
+  return false;
+}
+document.addEventListener("touchstart", function (e) {
+  SWIPE = null;
+  if (e.touches.length !== 1 || !mobileNavMode()) return;
+  if (document.querySelector("#modal.on,#viewer.on,.sgn-win")) return;
+  var t = e.touches[0], tg = e.target, drawer = $("#drawer"), kind = null, panel = null;
+  if (tg.closest("input,textarea,select,[contenteditable=true]")) return;
+  if (drawer && drawer.classList.contains("on")) {
+    if (drawer.contains(tg) && drawer.getBoundingClientRect().left <= 1 && !swipeScrollsX(tg, drawer, 1)) { kind = "drawer"; panel = drawer; }
+  } else if (MOBILE_NAV_OPEN) {
+    if (tg.closest("#sidenav,#nav-scrim")) { kind = "nav-close"; panel = $("#sidenav"); }
+  } else if (t.clientX <= 20 && t.clientY > 52) { kind = "nav-open"; panel = $("#sidenav"); }
+  if (kind) SWIPE = { kind: kind, panel: panel, x0: t.clientX, y0: t.clientY, t0: Date.now(), dx: 0, live: false };
+}, { passive: true });
+document.addEventListener("touchmove", function (e) {
+  if (!SWIPE || (TOUCHDRAG && TOUCHDRAG.started)) return;
+  var t = e.touches[0], dx = t.clientX - SWIPE.x0, dy = t.clientY - SWIPE.y0;
+  if (!SWIPE.live) {
+    if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { SWIPE = null; return; }  // a scroll
+    if (Math.abs(dx) < 12) return;
+    if ((SWIPE.kind === "nav-close" && dx > 0) || (SWIPE.kind !== "nav-close" && dx < 0)) { SWIPE = null; return; }
+    SWIPE.live = true; SWIPE.panel.style.transition = "none";
+  }
+  e.preventDefault();
+  var w = SWIPE.panel.getBoundingClientRect().width;
+  SWIPE.dx = dx;
+  if (SWIPE.kind === "drawer") SWIPE.panel.style.transform = "translateX(" + Math.max(0, dx) + "px)";
+  else if (SWIPE.kind === "nav-close") SWIPE.panel.style.transform = "translateX(" + Math.min(0, dx) + "px)";
+  else SWIPE.panel.style.transform = "translateX(" + (Math.min(dx, w) - w) + "px)";
+}, { passive: false });
+function endSwipe(cancelled) {
+  var s = SWIPE; SWIPE = null;
+  if (!s || !s.live) return;
+  var w = s.panel.getBoundingClientRect().width || 1, fast = Math.abs(s.dx) > 40 && Date.now() - s.t0 < 300;
+  var go = !cancelled && (fast || Math.abs(s.dx) > w * 0.35);
+  s.panel.style.transition = ""; s.panel.style.transform = "";
+  if (!go) return;
+  if (s.kind === "drawer") {
+    if (document.activeElement && s.panel.contains(document.activeElement)) document.activeElement.blur();  // save what was being typed
+    closeDrawer();
+  } else if (s.kind === "nav-close") closeMobileNav();
+  else { MOBILE_NAV_OPEN = true; renderSideNav(); }
+}
+document.addEventListener("touchend", function () { endSwipe(false); });
+document.addEventListener("touchcancel", function () { endSwipe(true); });
 /* D208: Escape closes the mobile navigation drawer without affecting the
    desktop rail's persisted collapsed/expanded preference. */
 document.addEventListener("keydown", function (e) {

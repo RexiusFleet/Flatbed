@@ -37,7 +37,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .driver-app .db-tabs .sub-tab:hover{background:var(--panel-2)}
 .driver-app .db-tabs .sub-tab[aria-selected="true"]{color:var(--brand);background:var(--brand-soft)}
 .driver-app .db-tabs .sub-tab .trk{font-weight:500;font-size:var(--fs-label)}
-.driver-app .db-tabs .sub-tab[aria-selected="true"] .trk{color:inherit;opacity:.75}
+.driver-app .db-tabs .sub-tab[aria-selected="true"] .trk{color:inherit}
 
 /* Toolbar */
 .drv-note{padding:6px 14px;font-size:var(--fs-body-sm);color:var(--ink-2);background:var(--sunk);

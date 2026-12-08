@@ -63,11 +63,19 @@ function cellDisplayHtml(val) {
   var href = /^https?:\/\//i.test(t) ? t : "https://" + t;
   return '<a class="cell-link" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' + esc(v) + "</a>";
 }
-/* Readable text color on a filled swatch/chip (D66) — luminance threshold. */
+/* Readable text color on a filled swatch/chip (D66): whichever of near-black
+   or white has the higher WCAG contrast on the fill (the old brightness
+   threshold put white on mid greens and oranges at under 4.5:1). */
 function textOn(hex) {
   if (!hex || hex.charAt(0) !== "#" || hex.length < 7) return "";
-  var r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16);
-  return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? "#1a1a1a" : "#ffffff";
+  var fill = hex.slice(0, 7);
+  if (/^#[0-9a-f]{8}$/i.test(hex)) {   // see-through fill: judge it over the page it sits on
+    var a = parseInt(hex.slice(7, 9), 16) / 255, under = colorRgb(themeIsDark() ? "#16181A" : "#F0EDE6");
+    fill = "#" + colorRgb(fill).map(function (v, i) {
+      return Math.round(v * a + under[i] * (1 - a)).toString(16).padStart(2, "0");
+    }).join("");
+  }
+  return contrastRatio(fill, "#1a1a1a") >= contrastRatio(fill, "#ffffff") ? "#1a1a1a" : "#ffffff";
 }
 /* CSS supports #RRGGBBAA, which keeps color and opacity together in existing
    text/JSON fields without a schema change. Older six-digit colors stay opaque. */
@@ -356,14 +364,53 @@ function hexToSoft(hex) {
   var rgb = colorRgb(hex);
   return "rgba(" + rgb[0] + "," + rgb[1] + "," + rgb[2] + ",.14)";
 }
+/* Dark theme: the accent is used as text (links, the active tab, the
+   Scheduler title) on dark panels, where a deep color like Forest green is
+   under 4.5:1. Raise its lightness (same hue and saturation) until it reads
+   on --panel-2 and on its own soft tint; --brand-ink is then worked out for
+   the lifted color. Light theme keeps the exact color picked. */
+var DARK_PANEL_2 = "#25282B";
+function hexToHsl(hex) {
+  var c = colorRgb(hex).map(function (v) { return v / 255; });
+  var mx = Math.max(c[0], c[1], c[2]), mn = Math.min(c[0], c[1], c[2]), l = (mx + mn) / 2, h = 0, s = 0, d = mx - mn;
+  if (d) {
+    s = l > .5 ? d / (2 - mx - mn) : d / (mx + mn);
+    h = mx === c[0] ? (c[1] - c[2]) / d + (c[1] < c[2] ? 6 : 0) : mx === c[1] ? (c[2] - c[0]) / d + 2 : (c[0] - c[1]) / d + 4;
+    h /= 6;
+  }
+  return [h, s, l];
+}
+function hslToHex(h, s, l) {
+  function f(n) {
+    var k = (n + h * 12) % 12, a = s * Math.min(l, 1 - l);
+    return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, "0");
+  }
+  return "#" + f(0) + f(8) + f(4);
+}
+function accentForDark(hex) {
+  var v = normalizeHex(hex); if (!v) return hex;
+  var hsl = hexToHsl(v), c = v, soft;
+  for (var l = hsl[2]; l <= 1; l += .01) {
+    c = hslToHex(hsl[0], hsl[1], Math.min(l, 1));
+    soft = colorRgb(c).map(function (x, i) { return Math.round(x * .14 + colorRgb(DARK_PANEL_2)[i] * .86); });
+    soft = "#" + soft.map(function (x) { return x.toString(16).padStart(2, "0"); }).join("");
+    if (contrastRatio(c, DARK_PANEL_2) >= 4.6 && contrastRatio(c, soft) >= 4.5) break;
+  }
+  return c;
+}
+var DARK_QUERY = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+function themeIsDark() {
+  return PREFS.theme === "dark" || (PREFS.theme !== "light" && !!(DARK_QUERY && DARK_QUERY.matches));
+}
 function applyPrefs() {
   var root = document.documentElement;
   if (PREFS.theme === "light" || PREFS.theme === "dark") root.setAttribute("data-theme", PREFS.theme);
   else root.removeAttribute("data-theme");
   if (PREFS.accent) {
-    root.style.setProperty("--brand", PREFS.accent);
-    root.style.setProperty("--brand-soft", hexToSoft(PREFS.accent));
-    root.style.setProperty("--brand-ink", accentInk(PREFS.accent));
+    var brand = themeIsDark() ? accentForDark(PREFS.accent) : PREFS.accent;
+    root.style.setProperty("--brand", brand);
+    root.style.setProperty("--brand-soft", hexToSoft(brand));
+    root.style.setProperty("--brand-ink", accentInk(brand));
   } else { root.style.removeProperty("--brand"); root.style.removeProperty("--brand-soft"); }
   if (PREFS.font) root.style.setProperty("--font", PREFS.font);
   else root.style.removeProperty("--font");
@@ -373,6 +420,12 @@ function applyPrefs() {
   root.style.setProperty("--col-w", PREFS.colWidth + "px");
 }
 function setPref(k, v) { PREFS[k] = v; localStorage.setItem("pref_" + k, v); applyPrefs(); }
+/* "System" theme: follow the device switching light / dark while the app is open. */
+if (DARK_QUERY) {
+  var onSchemeChange = function () { if (PREFS.theme !== "light" && PREFS.theme !== "dark") applyPrefs(); };
+  if (DARK_QUERY.addEventListener) DARK_QUERY.addEventListener("change", onSchemeChange);
+  else if (DARK_QUERY.addListener) DARK_QUERY.addListener(onSchemeChange);
+}
 function setAccentPref(v) {
   var hex = normalizeHex(v);
   if (!accentIsReadable(hex)) return false;
