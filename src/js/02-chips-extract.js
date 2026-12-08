@@ -85,6 +85,15 @@ function buildCatColor() { CATCOLOR = {}; (DB.categories || []).forEach(function
 /* Custom Database sheets (D74). */
 function sheetById(id) { for (var i = 0; i < (DB.sheets || []).length; i++) if (DB.sheets[i].id === id) return DB.sheets[i]; return null; }
 var SHEETCELLS = {};   // sheet_id -> { "r|c": {value,fmt} }
+/* Change one sheet cell here in the app: both the working map and the loaded data it is rebuilt from on every redraw
+   (otherwise a redraw put back the last loaded value). sc null removes the cell. */
+function sheetCellPut(sid, r, c, sc) {
+  var m = SHEETCELLS[sid] = SHEETCELLS[sid] || {}, key = r + "|" + c, list = DB.sheet_cells = DB.sheet_cells || [];
+  for (var i = list.length - 1; i >= 0; i--) if (list[i].sheet_id === sid && +list[i].r === +r && +list[i].c === +c) list.splice(i, 1);
+  if (!sc || ((sc.value == null || sc.value === "") && !Object.keys(sc.fmt || {}).length)) { delete m[key]; return; }
+  m[key] = { value: sc.value == null || sc.value === "" ? null : sc.value, fmt: sc.fmt || {} };
+  list.push({ sheet_id: sid, r: +r, c: +c, value: m[key].value, fmt: m[key].fmt });
+}
 function buildSheetCells() {
   SHEETCELLS = {};
   (DB.sheet_cells || []).forEach(function (sc) {

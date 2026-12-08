@@ -565,7 +565,6 @@ table.data .cell-input,table.data input,table.data textarea{user-select:text;-we
 .sub-div{width:1px;background:var(--rule-2);margin:6px 6px;align-self:stretch;flex:none}
 table.data.sheet{table-layout:fixed}
 table.data.sheet th.sheet-colh{width:96px;text-align:center;background:var(--panel-2);color:var(--ink-2)}
-table.data.sheet td[data-field]{width:96px}
 table.data.sheet .sheet-corner{width:44px;background:var(--panel-2);position:sticky;left:0;z-index:3}
 table.data.sheet td.sheet-rowh{width:44px;text-align:center;color:var(--ink-3);font-size:var(--fs-label);
      background:var(--panel-2);position:sticky;left:0;z-index:2}
@@ -578,6 +577,15 @@ table.data.sheet th.sheet-plus:hover,table.data.sheet td.sheet-plus:hover{color:
 table.data.sheet td.sheet-plusgap{border:0;background:none}
 /* a formula whose answer is an error (#REF!, #DIV/0!…) */
 table.data.sheet td.sheet-err .cell{color:var(--bad)}
+/* Resize edges on column letters and row numbers (drag; double-click fits). */
+.sheet-rs{position:absolute;z-index:6;touch-action:none;user-select:none}
+.sheet-rs-w{top:0;right:-4px;width:8px;height:100%;cursor:col-resize}
+.sheet-rs-h{left:0;bottom:-4px;height:8px;width:100%;cursor:row-resize}
+.sheet-rs-w:hover{background:linear-gradient(to right,transparent 3px,var(--focus) 3px,var(--focus) 5px,transparent 5px)}
+.sheet-rs-h:hover{background:linear-gradient(to bottom,transparent 3px,var(--focus) 3px,var(--focus) 5px,transparent 5px)}
+body.sheet-rs-col,body.sheet-rs-col *{cursor:col-resize!important;user-select:none}
+body.sheet-rs-row,body.sheet-rs-row *{cursor:row-resize!important;user-select:none}
+table.data.sheet td[data-field]{vertical-align:top}
 /* Inline sheet-tab rename (D75). */
 .sub-rename{font:inherit;font-size:var(--fs-body-sm);font-weight:600;width:110px;border:1px solid var(--focus);
      border-radius:var(--r-sm);padding:1px 5px;background:var(--paper);color:var(--ink)}

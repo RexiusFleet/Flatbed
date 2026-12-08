@@ -276,7 +276,7 @@ var HISTORY_LABELS = {
   "location-change/decide": "Decide a driver's Pick/Drop change", "driver-upload/done": "File a driver upload", "driver-upload/delete": "Delete a driver message", "driver-message/send": "Message a driver", "location-file/add": "Add a location photo or file", "location-file/delete": "Delete a location photo or file",
   "department": "Add department", "customer": "Add customer",
   "category": "Edit scheduler category", "sheet": "Change sheet",
-  "sheet/cell": "Edit sheet cell", "grid/cell-fmt": "Format database cell",
+  "sheet/cell": "Edit sheet cell", "sheet/shift": "Insert or delete sheet rows / columns", "grid/cell-fmt": "Format database cell",
   "row": "Edit database row", "row/custom": "Edit custom field",
   "grid/column": "Add database column", "grid/column/update": "Edit database column",
   "grid/column/delete": "Delete database column", "entity": "Add database",
@@ -336,6 +336,7 @@ function scopeFor(route, d) {
   if (/^(row|row\/custom|grid\/cell-fmt)$/.test(route)) return ["database", tableSub(d.table, d.id)];
   if (/^(grid\/row|grid\/row\/delete|database\/archive|grid\/row\/reorder)$/.test(route)) return ["database", gridSub(d.grid || "")];
   if (route === "record") return ["database", "custom:" + d.entity_id];
+  if (route === "sheet/shift") return ["database", "sheet:" + d.id];
   if (route === "sheet/cell") return ["database", "sheet:" + d.sheet_id];
   if (/^admin\//.test(route)) return ["settings", "appearance"];
   return [null, null];
@@ -946,6 +947,7 @@ var ROUTES = {
   "grid/row/reorder": viaRpc("api_grid_row_reorder"),
   "sheet": viaRpc("api_sheet"),
   "sheet/cell": viaRpc("api_sheet_cell"),
+  "sheet/shift": viaRpc("api_sheet_shift"),
 
   // Settings
   "admin/order-number-settings": viaRpc("api_order_number_settings_save"),

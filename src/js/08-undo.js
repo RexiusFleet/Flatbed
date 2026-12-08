@@ -193,13 +193,12 @@ function patchLocalRow(table, id, row) {
 function gridCellSet(table, id, field, value) {
   if (table === "sheet") {                    // custom spreadsheet cell (D74): field is "r|c"
     // Saved in place, no reload: a reload per cell redrew the whole page, so a paste of 20 cells flickered 20 times and lost the selection.
-    var rc = field.split("|"), m = SHEETCELLS[id] = SHEETCELLS[id] || {}, had = m[field], prevV = had ? had.value : null;
+    var rc = field.split("|"), m = SHEETCELLS[id] = SHEETCELLS[id] || {}, had = m[field] ? JSON.parse(JSON.stringify(m[field])) : null;
     var nv = value == null || value === "" ? null : String(value);
-    if (nv == null && !(had && had.fmt && Object.keys(had.fmt).length)) delete m[field];
-    else m[field] = { value: nv, fmt: (had && had.fmt) || {} };
+    sheetCellPut(id, rc[0], rc[1], { value: nv, fmt: (had && had.fmt) || {} });
     repaintSheetValues(id);
     return api("sheet/cell", { sheet_id: id, r: +rc[0], c: +rc[1], value: nv == null ? "" : nv }).catch(function (err) {
-      if (had) { had.value = prevV; m[field] = had; } else delete m[field];
+      sheetCellPut(id, rc[0], rc[1], had);
       repaintSheetValues(id);
       throw err;
     });

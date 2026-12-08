@@ -2365,6 +2365,8 @@ function sheetCellStyles(fmt) {
   if (fmt.italic) cell += "font-style:italic;";
   if (fmt.size) { var _fs = parseInt(fmt.size, 10); if (_fs > 0) cell += "font-size:" + _fs + "px;"; }
   if (cssFont(fmt.font)) cell += "font-family:" + cssFont(fmt.font) + ";";
+  if (fmt.align === "left" || fmt.align === "center" || fmt.align === "right") cell += "text-align:" + fmt.align + ";";
+  if (fmt.wrap) cell += "white-space:pre-wrap;overflow-wrap:anywhere;";
   return { td: td, cell: cell };
 }
 function sheetCellHtml(sid, r, c, cell) {
@@ -2395,15 +2397,17 @@ function vSheet(id) {
   if (!sh) return '<div class="card"><p>Sheet not found.</p></div>';
   var cells = SHEETCELLS[id] || {};
   SHEET_SHOWN[id] = sheetCompute(id);
-  var h = '<div class="toolbar" style="border:0;background:none;padding:0 0 8px;align-items:center">' +
-    '<span class="lbl">Double-click the tab to rename, right-click for more. Start a cell with = for a formula, like =SUM(B2:B10)</span></div>';
-  h += '<div class="grid-wrap"><table class="data sheet" style="min-width:' + (44 + sh.n_cols * 96 + 32) +
+  var h = '<div class="grid-wrap"><table class="data sheet" style="width:' + sheetTableWidth(sh) +
     'px"><thead><tr><th class="sheet-corner"></th>';
-  for (var c = 0; c < sh.n_cols; c++) h += '<th class="sheet-colh">' + colLetter(c) + "</th>";
+  // Each letter / number has a grab edge: drag to resize, double-click to fit (15-sheet-formulas.js).
+  for (var c = 0; c < sh.n_cols; c++) h += '<th class="sheet-colh" data-sid="' + id + '" data-c="' + c + '" style="width:' + sheetColW(sh, c) + 'px">' + colLetter(c) +
+    '<span class="sheet-rs sheet-rs-w" data-sid="' + id + '" data-axis="w" data-i="' + c + '" title="Drag to resize, double-click to fit"></span></th>';
   h += '<th class="sheet-plus" data-sheet-addcol="' + id + '" title="Add column">+</th>';
   h += "</tr></thead><tbody>";
   for (var r = 0; r < sh.n_rows; r++) {
-    h += '<tr><td class="sheet-rowh">' + (r + 1) + "</td>";
+    var rh = sheetRowH(sh, r);
+    h += '<tr' + (rh ? ' style="height:' + rh + 'px"' : "") + '><td class="sheet-rowh" data-sid="' + id + '" data-r="' + r + '">' + (r + 1) +
+      '<span class="sheet-rs sheet-rs-h" data-sid="' + id + '" data-axis="h" data-i="' + r + '" title="Drag to resize, double-click to reset"></span></td>';
     for (var cc = 0; cc < sh.n_cols; cc++) {
       var cell = cells[r + "|" + cc];
       h += sheetCellHtml(id, r, cc, cell);

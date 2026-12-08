@@ -127,12 +127,14 @@ function mergeFmt(base, patch, replace) {
    model + repaint in place. */
 function fmtApply(t, patch, replace) {
   if (t.kind === "sheet") {
-    return api("sheet/cell", { sheet_id: t.sid, r: t.r, c: t.c, fmt: patch, replace: !!replace }).then(function () {
-      var m = SHEETCELLS[t.sid] = SHEETCELLS[t.sid] || {};
-      var sc = m[t.r + "|" + t.c] = m[t.r + "|" + t.c] || { value: null, fmt: {} };
-      sc.fmt = mergeFmt(sc.fmt, patch, replace);
-      if ((sc.value == null || sc.value === "") && Object.keys(sc.fmt).length === 0) delete m[t.r + "|" + t.c];
+    // Shown at once, saved after (put back if the save fails), like the Scheduler.
+    var m = SHEETCELLS[t.sid] = SHEETCELLS[t.sid] || {}, key = t.r + "|" + t.c, had = m[key] ? JSON.parse(JSON.stringify(m[key])) : null;
+    sheetCellPut(t.sid, t.r, t.c, { value: had ? had.value : null, fmt: mergeFmt(had ? had.fmt : {}, patch, replace) });
+    repaintSheetCell(t.sid, t.r, t.c);
+    return api("sheet/cell", { sheet_id: t.sid, r: t.r, c: t.c, fmt: patch, replace: !!replace }).catch(function (err) {
+      sheetCellPut(t.sid, t.r, t.c, had);
       repaintSheetCell(t.sid, t.r, t.c);
+      throw err;
     });
   }
   if (t.kind === "grid") {
@@ -372,6 +374,10 @@ var ICONS = {
   collapse: "M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z",
   expand: "M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z",
   condfmt: "M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z",
+  alignLeft: "M15 15H3v2h12v-2zm0-8H3v2h12V7zM3 13h18v-2H3v2zm0 8h18v-2H3v2zM3 3v2h18V3H3z",
+  alignCenter: "M7 15v2h10v-2H7zm-4 6h18v-2H3v2zm0-8h18v-2H3v2zm4-6v2h10V7H7zM3 3v2h18V3H3z",
+  alignRight: "M3 21h18v-2H3v2zm6-4h12v-2H9v2zm-6-4h18v-2H3v2zm6-4h12V7H9v2zM3 3v2h18V3H3z",
+  wrap: "M4 19h6v-2H4v2zM20 5H4v2h16V5zm-3 6H4v2h13.25c1.1 0 2 .9 2 2s-.9 2-2 2H15v-2l-3 3 3 3v-2h2c2.21 0 4-1.79 4-4s-1.79-4-4-4z",
   pencil: "M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"
 };
 function svgIcon(name) {
@@ -430,6 +436,13 @@ function renderFmtBar() {
     '<button class="fb' + (fs.bold ? " on" : "") + '"' + dis + ' data-fb="bold" title="Bold (Cmd/Ctrl-B)">' + svgIcon("bold") + "</button>" +
     '<button class="fb' + (fs.italic ? " on" : "") + '"' + dis + ' data-fb="italic" title="Italic (Cmd/Ctrl-I)">' + svgIcon("italic") + "</button>" +
     '<button class="fb"' + dis + ' data-fb="border" title="Borders">' + svgIcon("border") + "</button>" +
+    // Alignment and wrap: custom sheets only (the other grids have fixed layouts).
+    (SEC === "database" && SUB.indexOf("sheet:") === 0 ?
+      '<span class="fb-sep"></span>' +
+      [["left", "alignLeft", "Align left"], ["center", "alignCenter", "Align center"], ["right", "alignRight", "Align right"]].map(function (a) {
+        return '<button class="fb' + (fs.align === a[0] ? " on" : "") + '"' + dis + ' data-fb="align" data-align="' + a[0] + '" title="' + a[2] + '">' + svgIcon(a[1]) + "</button>";
+      }).join("") +
+      '<button class="fb' + (fs.wrap ? " on" : "") + '"' + dis + ' data-fb="wrap" title="Wrap text">' + svgIcon("wrap") + "</button>" : "") +
     '<span class="fb-sep"></span>' +
     '<button class="fb-font"' + dis + ' data-fb="font" title="Font" style="font-family:' + (cssFont(fs.font) || "inherit") + '">' +
       '<span class="fb-font-lbl">' + esc(fontLabel(fs.font)) + "</span>" + svgIcon("expand") + "</button>" +
@@ -501,6 +514,8 @@ $("#fmtbar") && $("#fmtbar").addEventListener("click", function (e) {
   }
   if (a === "bold") { applyFormat({ bold: firstFmt().bold ? null : true }, "bold"); }
   else if (a === "italic") { applyFormat({ italic: firstFmt().italic ? null : true }, "italic"); }
+  else if (a === "align") { var al = b.dataset.align; applyFormat({ align: firstFmt().align === al ? null : al }, "align"); }
+  else if (a === "wrap") { applyFormat({ wrap: firstFmt().wrap ? null : true }, "wrap text"); }
 });
 $("#fmtbar") && $("#fmtbar").addEventListener("change", function (e) {
   var z = e.target.closest('[data-fb="zoomsel"]');

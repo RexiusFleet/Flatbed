@@ -1114,6 +1114,15 @@ function buildCatColor() { CATCOLOR = {}; (DB.categories || []).forEach(function
 /* Custom Database sheets (D74). */
 function sheetById(id) { for (var i = 0; i < (DB.sheets || []).length; i++) if (DB.sheets[i].id === id) return DB.sheets[i]; return null; }
 var SHEETCELLS = {};   // sheet_id -> { "r|c": {value,fmt} }
+/* Change one sheet cell here in the app: both the working map and the loaded data it is rebuilt from on every redraw
+   (otherwise a redraw put back the last loaded value). sc null removes the cell. */
+function sheetCellPut(sid, r, c, sc) {
+  var m = SHEETCELLS[sid] = SHEETCELLS[sid] || {}, key = r + "|" + c, list = DB.sheet_cells = DB.sheet_cells || [];
+  for (var i = list.length - 1; i >= 0; i--) if (list[i].sheet_id === sid && +list[i].r === +r && +list[i].c === +c) list.splice(i, 1);
+  if (!sc || ((sc.value == null || sc.value === "") && !Object.keys(sc.fmt || {}).length)) { delete m[key]; return; }
+  m[key] = { value: sc.value == null || sc.value === "" ? null : sc.value, fmt: sc.fmt || {} };
+  list.push({ sheet_id: sid, r: +r, c: +c, value: m[key].value, fmt: m[key].fmt });
+}
 function buildSheetCells() {
   SHEETCELLS = {};
   (DB.sheet_cells || []).forEach(function (sc) {
@@ -5424,6 +5433,8 @@ function sheetCellStyles(fmt) {
   if (fmt.italic) cell += "font-style:italic;";
   if (fmt.size) { var _fs = parseInt(fmt.size, 10); if (_fs > 0) cell += "font-size:" + _fs + "px;"; }
   if (cssFont(fmt.font)) cell += "font-family:" + cssFont(fmt.font) + ";";
+  if (fmt.align === "left" || fmt.align === "center" || fmt.align === "right") cell += "text-align:" + fmt.align + ";";
+  if (fmt.wrap) cell += "white-space:pre-wrap;overflow-wrap:anywhere;";
   return { td: td, cell: cell };
 }
 function sheetCellHtml(sid, r, c, cell) {
@@ -5454,15 +5465,17 @@ function vSheet(id) {
   if (!sh) return '<div class="card"><p>Sheet not found.</p></div>';
   var cells = SHEETCELLS[id] || {};
   SHEET_SHOWN[id] = sheetCompute(id);
-  var h = '<div class="toolbar" style="border:0;background:none;padding:0 0 8px;align-items:center">' +
-    '<span class="lbl">Double-click the tab to rename, right-click for more. Start a cell with = for a formula, like =SUM(B2:B10)</span></div>';
-  h += '<div class="grid-wrap"><table class="data sheet" style="min-width:' + (44 + sh.n_cols * 96 + 32) +
+  var h = '<div class="grid-wrap"><table class="data sheet" style="width:' + sheetTableWidth(sh) +
     'px"><thead><tr><th class="sheet-corner"></th>';
-  for (var c = 0; c < sh.n_cols; c++) h += '<th class="sheet-colh">' + colLetter(c) + "</th>";
+  // Each letter / number has a grab edge: drag to resize, double-click to fit (15-sheet-formulas.js).
+  for (var c = 0; c < sh.n_cols; c++) h += '<th class="sheet-colh" data-sid="' + id + '" data-c="' + c + '" style="width:' + sheetColW(sh, c) + 'px">' + colLetter(c) +
+    '<span class="sheet-rs sheet-rs-w" data-sid="' + id + '" data-axis="w" data-i="' + c + '" title="Drag to resize, double-click to fit"></span></th>';
   h += '<th class="sheet-plus" data-sheet-addcol="' + id + '" title="Add column">+</th>';
   h += "</tr></thead><tbody>";
   for (var r = 0; r < sh.n_rows; r++) {
-    h += '<tr><td class="sheet-rowh">' + (r + 1) + "</td>";
+    var rh = sheetRowH(sh, r);
+    h += '<tr' + (rh ? ' style="height:' + rh + 'px"' : "") + '><td class="sheet-rowh" data-sid="' + id + '" data-r="' + r + '">' + (r + 1) +
+      '<span class="sheet-rs sheet-rs-h" data-sid="' + id + '" data-axis="h" data-i="' + r + '" title="Drag to resize, double-click to reset"></span></td>';
     for (var cc = 0; cc < sh.n_cols; cc++) {
       var cell = cells[r + "|" + cc];
       h += sheetCellHtml(id, r, cc, cell);
@@ -11943,13 +11956,12 @@ function patchLocalRow(table, id, row) {
 function gridCellSet(table, id, field, value) {
   if (table === "sheet") {                    // custom spreadsheet cell (D74): field is "r|c"
     // Saved in place, no reload: a reload per cell redrew the whole page, so a paste of 20 cells flickered 20 times and lost the selection.
-    var rc = field.split("|"), m = SHEETCELLS[id] = SHEETCELLS[id] || {}, had = m[field], prevV = had ? had.value : null;
+    var rc = field.split("|"), m = SHEETCELLS[id] = SHEETCELLS[id] || {}, had = m[field] ? JSON.parse(JSON.stringify(m[field])) : null;
     var nv = value == null || value === "" ? null : String(value);
-    if (nv == null && !(had && had.fmt && Object.keys(had.fmt).length)) delete m[field];
-    else m[field] = { value: nv, fmt: (had && had.fmt) || {} };
+    sheetCellPut(id, rc[0], rc[1], { value: nv, fmt: (had && had.fmt) || {} });
     repaintSheetValues(id);
     return api("sheet/cell", { sheet_id: id, r: +rc[0], c: +rc[1], value: nv == null ? "" : nv }).catch(function (err) {
-      if (had) { had.value = prevV; m[field] = had; } else delete m[field];
+      sheetCellPut(id, rc[0], rc[1], had);
       repaintSheetValues(id);
       throw err;
     });
@@ -13376,12 +13388,14 @@ function mergeFmt(base, patch, replace) {
    model + repaint in place. */
 function fmtApply(t, patch, replace) {
   if (t.kind === "sheet") {
-    return api("sheet/cell", { sheet_id: t.sid, r: t.r, c: t.c, fmt: patch, replace: !!replace }).then(function () {
-      var m = SHEETCELLS[t.sid] = SHEETCELLS[t.sid] || {};
-      var sc = m[t.r + "|" + t.c] = m[t.r + "|" + t.c] || { value: null, fmt: {} };
-      sc.fmt = mergeFmt(sc.fmt, patch, replace);
-      if ((sc.value == null || sc.value === "") && Object.keys(sc.fmt).length === 0) delete m[t.r + "|" + t.c];
+    // Shown at once, saved after (put back if the save fails), like the Scheduler.
+    var m = SHEETCELLS[t.sid] = SHEETCELLS[t.sid] || {}, key = t.r + "|" + t.c, had = m[key] ? JSON.parse(JSON.stringify(m[key])) : null;
+    sheetCellPut(t.sid, t.r, t.c, { value: had ? had.value : null, fmt: mergeFmt(had ? had.fmt : {}, patch, replace) });
+    repaintSheetCell(t.sid, t.r, t.c);
+    return api("sheet/cell", { sheet_id: t.sid, r: t.r, c: t.c, fmt: patch, replace: !!replace }).catch(function (err) {
+      sheetCellPut(t.sid, t.r, t.c, had);
       repaintSheetCell(t.sid, t.r, t.c);
+      throw err;
     });
   }
   if (t.kind === "grid") {
@@ -13621,6 +13635,10 @@ var ICONS = {
   collapse: "M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z",
   expand: "M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z",
   condfmt: "M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z",
+  alignLeft: "M15 15H3v2h12v-2zm0-8H3v2h12V7zM3 13h18v-2H3v2zm0 8h18v-2H3v2zM3 3v2h18V3H3z",
+  alignCenter: "M7 15v2h10v-2H7zm-4 6h18v-2H3v2zm0-8h18v-2H3v2zm4-6v2h10V7H7zM3 3v2h18V3H3z",
+  alignRight: "M3 21h18v-2H3v2zm6-4h12v-2H9v2zm-6-4h18v-2H3v2zm6-4h12V7H9v2zM3 3v2h18V3H3z",
+  wrap: "M4 19h6v-2H4v2zM20 5H4v2h16V5zm-3 6H4v2h13.25c1.1 0 2 .9 2 2s-.9 2-2 2H15v-2l-3 3 3 3v-2h2c2.21 0 4-1.79 4-4s-1.79-4-4-4z",
   pencil: "M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"
 };
 function svgIcon(name) {
@@ -13679,6 +13697,13 @@ function renderFmtBar() {
     '<button class="fb' + (fs.bold ? " on" : "") + '"' + dis + ' data-fb="bold" title="Bold (Cmd/Ctrl-B)">' + svgIcon("bold") + "</button>" +
     '<button class="fb' + (fs.italic ? " on" : "") + '"' + dis + ' data-fb="italic" title="Italic (Cmd/Ctrl-I)">' + svgIcon("italic") + "</button>" +
     '<button class="fb"' + dis + ' data-fb="border" title="Borders">' + svgIcon("border") + "</button>" +
+    // Alignment and wrap: custom sheets only (the other grids have fixed layouts).
+    (SEC === "database" && SUB.indexOf("sheet:") === 0 ?
+      '<span class="fb-sep"></span>' +
+      [["left", "alignLeft", "Align left"], ["center", "alignCenter", "Align center"], ["right", "alignRight", "Align right"]].map(function (a) {
+        return '<button class="fb' + (fs.align === a[0] ? " on" : "") + '"' + dis + ' data-fb="align" data-align="' + a[0] + '" title="' + a[2] + '">' + svgIcon(a[1]) + "</button>";
+      }).join("") +
+      '<button class="fb' + (fs.wrap ? " on" : "") + '"' + dis + ' data-fb="wrap" title="Wrap text">' + svgIcon("wrap") + "</button>" : "") +
     '<span class="fb-sep"></span>' +
     '<button class="fb-font"' + dis + ' data-fb="font" title="Font" style="font-family:' + (cssFont(fs.font) || "inherit") + '">' +
       '<span class="fb-font-lbl">' + esc(fontLabel(fs.font)) + "</span>" + svgIcon("expand") + "</button>" +
@@ -13750,6 +13775,8 @@ $("#fmtbar") && $("#fmtbar").addEventListener("click", function (e) {
   }
   if (a === "bold") { applyFormat({ bold: firstFmt().bold ? null : true }, "bold"); }
   else if (a === "italic") { applyFormat({ italic: firstFmt().italic ? null : true }, "italic"); }
+  else if (a === "align") { var al = b.dataset.align; applyFormat({ align: firstFmt().align === al ? null : al }, "align"); }
+  else if (a === "wrap") { applyFormat({ wrap: firstFmt().wrap ? null : true }, "wrap text"); }
 });
 $("#fmtbar") && $("#fmtbar").addEventListener("change", function (e) {
   var z = e.target.closest('[data-fb="zoomsel"]');
@@ -14930,6 +14957,7 @@ function sheetTokens(src) {
   while (i < src.length) {
     var s = src.slice(i);
     if ((m = re.space.exec(s))) { i += m[0].length; continue; }
+    if (/^#REF!/i.test(s)) { out.push({ t: "err", v: "#REF!" }); i += 5; continue; }   // left by a deleted row / column
     if ((m = re.num.exec(s))) {
       var nv = parseFloat(m[1] + (m[2] || ""));
       if (/%$/.test(m[0])) nv /= 100;
@@ -14976,6 +15004,7 @@ function sheetParse(src) {
   }
   function prim() {
     var t = tk[p++]; if (!t) throw sheetErr("#ERROR!");
+    if (t.t === "err") return { k: "err", v: t.v };
     if (t.t === "num") return { k: "num", v: t.v };
     if (t.t === "str") return { k: "str", v: t.v };
     if (t.t === "ref" || t.t === "col") return refOrRange(t.v);
@@ -15128,6 +15157,7 @@ var SHEET_FN = {
 function sheetEval(n, ctx) {
   switch (n.k) {
     case "num": case "str": case "bool": return n.v;
+    case "err": throw sheetErr(n.v);
     case "neg": return -sheetNum(sheetEval(n.e, ctx));
     case "ref": var rc = sheetRefRC(n.v); return ctx.get(rc.r, rc.c);
     case "range": return ctx.range(n.a, n.b);
@@ -15252,4 +15282,162 @@ function sheetShiftFormula(f, dr, dc) {
   }
   return out;
 }
+
+/* ── Sheet layout: column widths, row heights, insert / delete rows and columns ─────────────
+   Sizes live on the sheet (sheets.layout = {w: {col: px}, h: {row: px}}) and save when a drag ends.
+   Drag a column letter's right edge or a row number's bottom edge; double-click the edge to fit the contents.
+   Insert / delete (right-click a cell, letter or number) moves the cells on the server (api_sheet_shift) and
+   fixes every formula that pointed past it, like Sheets (a reference to a deleted row becomes #REF!). */
+var SHEET_COL_W = 96, SHEET_ROW_H = 26;
+function sheetLayout(sh) { var l = (sh && sh.layout) || {}; return { w: l.w || {}, h: l.h || {} }; }
+function sheetColW(sh, c) { var v = +sheetLayout(sh).w[c]; return v > 0 ? v : SHEET_COL_W; }
+function sheetRowH(sh, r) { var v = +sheetLayout(sh).h[r]; return v > 0 ? v : 0; }
+function sheetSaveLayout(sh, prev) {
+  var next = JSON.parse(JSON.stringify(sh.layout || {}));
+  return api("sheet", { id: sh.id, layout: next }).then(function () {
+    histPush("resize sheet",
+      function () { sh.layout = JSON.parse(JSON.stringify(prev)); render(); return api("sheet", { id: sh.id, layout: prev }); },
+      function () { sh.layout = JSON.parse(JSON.stringify(next)); render(); return api("sheet", { id: sh.id, layout: next }); });
+  }).catch(function (err) { toast(err.message, true); });
+}
+function sheetTableWidth(sh) { var w = 44 + 30; for (var c = 0; c < sh.n_cols; c++) w += sheetColW(sh, c); return w; }
+var SHEET_RS = null;   // the drag in progress: { sh, axis, i, start, base, prev, el }
+document.addEventListener("pointerdown", function (e) {
+  var hd = e.target.closest && e.target.closest(".sheet-rs"); if (!hd) return;
+  var sh = sheetById(hd.dataset.sid); if (!sh) return;
+  e.preventDefault(); e.stopPropagation();
+  var axis = hd.dataset.axis, i = +hd.dataset.i;
+  var cur = axis === "w" ? sheetColW(sh, i) : (sheetRowH(sh, i) || hd.closest("tr").getBoundingClientRect().height / (ZOOM || 1));
+  SHEET_RS = { sh: sh, axis: axis, i: i, start: axis === "w" ? e.clientX : e.clientY, base: cur, prev: JSON.parse(JSON.stringify(sh.layout || {})), moved: false };
+  document.body.classList.add(axis === "w" ? "sheet-rs-col" : "sheet-rs-row");
+}, true);
+document.addEventListener("pointermove", function (e) {
+  if (!SHEET_RS) return;
+  var R = SHEET_RS, d = ((R.axis === "w" ? e.clientX : e.clientY) - R.start) / (ZOOM || 1);
+  var v = Math.max(R.axis === "w" ? 24 : 18, Math.round(R.base + d));
+  if (Math.abs(d) > 1) R.moved = true;
+  var lay = R.sh.layout = R.sh.layout || {}; (lay[R.axis] = lay[R.axis] || {})[R.i] = v;
+  var sid = R.sh.id;
+  if (R.axis === "w") {
+    var th = document.querySelector('th.sheet-colh[data-sid="' + sid + '"][data-c="' + R.i + '"]'); if (th) th.style.width = v + "px";
+    var tb = th && th.closest("table"); if (tb) tb.style.width = sheetTableWidth(R.sh) + "px";
+  } else {
+    var tr = document.querySelector('td.sheet-rowh[data-sid="' + sid + '"][data-r="' + R.i + '"]'); tr = tr && tr.closest("tr"); if (tr) tr.style.height = v + "px";
+  }
+  if (typeof positionFillHandle === "function") positionFillHandle();
+});
+document.addEventListener("pointerup", function () {
+  if (!SHEET_RS) return;
+  var R = SHEET_RS; SHEET_RS = null;
+  document.body.classList.remove("sheet-rs-col", "sheet-rs-row");
+  if (R.moved) sheetSaveLayout(R.sh, R.prev);
+});
+/* Double-click an edge: fit the column to its widest text, or the row back to its natural height. */
+document.addEventListener("dblclick", function (e) {
+  var hd = e.target.closest && e.target.closest(".sheet-rs"); if (!hd) return;
+  var sh = sheetById(hd.dataset.sid); if (!sh) return;
+  e.preventDefault(); e.stopPropagation();
+  var prev = JSON.parse(JSON.stringify(sh.layout || {})), lay = sh.layout = sh.layout || {}, i = +hd.dataset.i;
+  if (hd.dataset.axis === "w") {
+    var widest = 40;
+    [].forEach.call(document.querySelectorAll('td[data-sheet="' + sh.id + '"][data-c="' + i + '"] .cell'), function (c) {
+      if (!c.textContent) return;
+      var probe = c.cloneNode(true); probe.style.cssText += ";position:absolute;visibility:hidden;width:auto;white-space:pre";
+      c.parentNode.appendChild(probe); widest = Math.max(widest, Math.ceil(probe.getBoundingClientRect().width / (ZOOM || 1)) + 4); probe.remove();
+    });
+    (lay.w = lay.w || {})[i] = Math.min(widest, 600);
+  } else if (lay.h) delete lay.h[i];
+  render(); sheetSaveLayout(sh, prev);
+}, true);
+
+/* After rows / columns move, fix a formula: references at or past `at` move by `delta`; one pointing at a deleted
+   row / column becomes #REF! (a range just shrinks). Fixed ($) references move too, the same as Sheets. */
+function sheetAdjustRefs(f, axis, at, delta) {
+  if (!sheetIsFormula(f)) return f;
+  var re = /(\$?)([A-Za-z]{1,3})(\$?)(\d+)(?::(\$?)([A-Za-z]{1,3})(\$?)(\d+))?/g, out = "", last = 0, m;
+  function inStr(pos) { var q = 0; for (var k = 0; k < pos; k++) if (f.charAt(k) === '"') q++; return q % 2 === 1; }
+  function mv(n, isEnd, single) {   // n: 0-based index along the axis
+    if (n < at) return n;
+    if (delta < 0 && n === at) return single ? null : (isEnd ? n - 1 : n);
+    return n + delta;
+  }
+  while ((m = re.exec(f))) {
+    var pre = m.index ? f.charAt(m.index - 1) : "", post = f.charAt(m.index + m[0].length);
+    if (/[A-Za-z0-9_.]/.test(pre) || /[A-Za-z0-9_(]/.test(post) || inStr(m.index)) continue;
+    var single = !m[6], ends = [[m[1], m[2], m[3], m[4]]].concat(single ? [] : [[m[5], m[6], m[7], m[8]]]), parts = [], bad = false;
+    ends.forEach(function (p, idx) {
+      var c = sheetColIndex(p[1]), r = +p[3] - 1;
+      if (axis === "row") { r = mv(r, idx === 1, single); if (r == null) bad = true; }
+      else { c = mv(c, idx === 1, single); if (c == null) bad = true; }
+      parts.push(p[0] + colLetter(Math.max(c, 0)) + p[2] + (Math.max(r, 0) + 1));
+    });
+    if (!single) {   // a range whose rows / columns were all deleted
+      var a = parts[0].replace(/\$/g, ""), b = parts[1].replace(/\$/g, "");
+      var ra = sheetRefRC(a), rb = sheetRefRC(b); if (ra.r > rb.r || ra.c > rb.c) bad = true;
+    }
+    out += f.slice(last, m.index) + (bad ? "#REF!" : parts.join(":")); last = m.index + m[0].length;
+  }
+  return out + f.slice(last);
+}
+/* Insert (delta 1, before `at`) or delete (delta -1, `at` itself) a row or column. One undo step. */
+function sheetShift(sid, axis, at, delta) {
+  var sh = sheetById(sid); if (!sh) return;
+  var cells = SHEETCELLS[sid] || {}, before = JSON.parse(JSON.stringify(cells)), layoutBefore = JSON.parse(JSON.stringify(sh.layout || {}));
+  function fixFormulas(ax, a, d) {
+    var m = SHEETCELLS[sid] || {}, jobs = [];
+    Object.keys(m).forEach(function (k) {
+      var v = m[k].value, nv = sheetAdjustRefs(v, ax, a, d);
+      if (nv !== v) { var rc = k.split("|"); sheetCellPut(sid, rc[0], rc[1], { value: nv, fmt: m[k].fmt }); jobs.push(api("sheet/cell", { sheet_id: sid, r: +rc[0], c: +rc[1], value: nv })); }
+    });
+    return Promise.all(jobs);
+  }
+  function run(ax, a, d) {
+    return api("sheet/shift", { id: sid, axis: ax, at: a, delta: d }).then(reload).then(function () { return fixFormulas(ax, a, d); }).then(function () { render(); });
+  }
+  var lost = Object.keys(before).filter(function (k) { var rc = k.split("|"); return delta < 0 && +(axis === "row" ? rc[0] : rc[1]) === at; });
+  run(axis, at, delta).then(function () {
+    var what = (delta > 0 ? "insert " : "delete ") + (axis === "row" ? "row" : "column");
+    histPush(what,
+      function () {   // put it back exactly: shift back, then restore every cell that was there before (values, formulas, formats)
+        return api("sheet/shift", { id: sid, axis: axis, at: at, delta: -delta }).then(function () {
+          var jobs = [];
+          Object.keys(before).forEach(function (k) {
+            var rc = k.split("|"), b = before[k];
+            jobs.push(api("sheet/cell", { sheet_id: sid, r: +rc[0], c: +rc[1], value: b.value == null ? "" : b.value, fmt: b.fmt || {}, replace: true }));
+          });
+          return Promise.all(jobs).then(function () { return api("sheet", { id: sid, layout: layoutBefore }); });
+        }).then(reload).then(function () { render(); });
+      },
+      function () { return run(axis, at, delta); });
+    if (lost.length) toast("Deleted. Undo (Cmd+Z) brings it back.");
+  }).catch(function (err) { toast(err.message, true); });
+}
+/* Right-click menu for sheet cells, column letters and row numbers. */
+function sheetMenuItems(sid, r, c) {
+  var items = [];
+  if (r != null) items.push(
+    { label: "Insert row above", run: function () { sheetShift(sid, "row", r, 1); } },
+    { label: "Insert row below", run: function () { sheetShift(sid, "row", r + 1, 1); } });
+  if (c != null) items.push(
+    { label: "Insert column left", run: function () { sheetShift(sid, "col", c, 1); } },
+    { label: "Insert column right", run: function () { sheetShift(sid, "col", c + 1, 1); } });
+  if (r != null) items.push({ label: "Delete row " + (r + 1), danger: true, run: function () { sheetShift(sid, "row", r, -1); } });
+  if (c != null) items.push({ label: "Delete column " + colLetter(c), danger: true, run: function () { sheetShift(sid, "col", c, -1); } });
+  return items;
+}
+document.addEventListener("contextmenu", function (e) {
+  var t = e.target.closest && e.target.closest('td[data-sheet],th.sheet-colh[data-sid],td.sheet-rowh[data-sid]'); if (!t) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  var sid = t.dataset.sheet || t.dataset.sid, items = [];
+  if (t.matches("td[data-sheet]")) {
+    var inSel = selectionCells().indexOf(t) >= 0;
+    if (!inSel) { if (typeof EDITING !== "undefined" && EDITING) commitEdit(); setSel([]); selectCell(t); }
+    items.push({ label: "Copy", run: function () { copySelection(); } });
+    if (VALCLIP) items.push({ label: "Paste", run: function () { pasteSelection(); } });
+    items.push({ label: "Clear", run: function () { deleteSelection(); } });
+    items = items.concat(sheetMenuItems(sid, +t.dataset.r, +t.dataset.c));
+  } else if (t.matches("th")) items = sheetMenuItems(sid, null, +t.dataset.c);
+  else items = sheetMenuItems(sid, +t.dataset.r, null);
+  openMenu(e.clientX, e.clientY, items);
+}, true);
 })();
