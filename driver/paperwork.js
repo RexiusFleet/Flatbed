@@ -58,30 +58,38 @@ function open(opts) {
   if (document.querySelector(".paper")) return;
   var el = document.createElement("div");
   el.className = "paper"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "Paperwork");
+  // One slim bar: Close, the title (and page count when there is room), Notes, Sign, Send. Undo / Clear sit in a small strip at
+  // the bottom that shows only while Sign is on; messages show as a line at the bottom, so the bar never grows.
   el.innerHTML =
-    '<div class="paper-top"><button class="btn" data-pp="close" type="button">Close</button>' +
-    '<div class="paper-title"><b>' + esc(opts.title || "Paperwork") + '</b><span data-pp="status">Loading…</span></div>' +
-    '<div class="paper-tools"><a class="btn" data-pp="raw" target="_blank" rel="noopener" hidden>Open File</a><button class="btn" data-pp="sign" type="button" aria-pressed="false" disabled>Sign</button>' +
-    '<button class="btn" data-pp="undo" type="button" disabled>Undo</button>' +
-    '<button class="btn" data-pp="clear" type="button" disabled>Clear</button>' +
-    '<button class="btn" data-pp="notes" type="button" disabled>Notes</button>' +
-    '<button class="btn pri" data-pp="send" type="button" disabled>Send Signed Copy</button></div></div>' +
-    '<div class="paper-body" data-pp="body"></div>';
+    '<div class="paper-top"><button class="btn sm" data-pp="close" type="button">Close</button>' +
+    '<div class="paper-title"><b>' + esc(opts.title || "Paperwork") + '</b><span data-pp="count"></span></div>' +
+    '<div class="paper-tools"><a class="btn sm" data-pp="raw" target="_blank" rel="noopener" hidden>Open File</a>' +
+    '<button class="btn sm" data-pp="notes" type="button" disabled>Notes</button>' +
+    '<button class="btn sm" data-pp="sign" type="button" aria-pressed="false" disabled>Sign</button>' +
+    '<button class="btn sm pri" data-pp="send" type="button" disabled><span class="pp-long">Send Signed Copy</span><span class="pp-short">Send</span></button></div></div>' +
+    '<div class="paper-body" data-pp="body"></div>' +
+    '<div class="paper-pen" data-pp="penbar" hidden><span>Draw with a finger or pencil</span>' +
+    '<button class="btn sm" data-pp="undo" type="button" disabled>Undo</button>' +
+    '<button class="btn sm" data-pp="clear" type="button" disabled>Clear</button>' +
+    '<button class="btn sm pri" data-pp="sign" type="button">Done</button></div>' +
+    '<div class="paper-msg" data-pp="status" role="status" aria-live="polite">Loading…</div>';
   document.body.appendChild(el);
   document.body.style.overflow = "hidden";
 
   var $ = function (sel) { return el.querySelector(sel); };
-  var statusEl = $('[data-pp="status"]'), body = $('[data-pp="body"]');
-  var bSign = $('[data-pp="sign"]'), bUndo = $('[data-pp="undo"]'), bClear = $('[data-pp="clear"]'), bSend = $('[data-pp="send"]');
-  var pages = [], hist = [], bytes = null, busy = false, pen = false, dead = false, notesEl = null;
+  var statusEl = $('[data-pp="status"]'), body = $('[data-pp="body"]'), countEl = $('[data-pp="count"]'), penBar = $('[data-pp="penbar"]');
+  var bSign = $('.paper-tools [data-pp="sign"]'), bUndo = $('[data-pp="undo"]'), bClear = $('[data-pp="clear"]'), bSend = $('[data-pp="send"]');
+  var pages = [], hist = [], bytes = null, busy = false, pen = false, dead = false, notesEl = null, notesCard = null;
+  var fitW = 0, Z = 1, gen = 0;   // page width that fits the screen, the pinch zoom (1 = fit), the current drawing pass
   var saved = null;
   try { saved = opts.saveKey ? JSON.parse(localStorage.getItem(opts.saveKey) || "null") : null; } catch (e) { saved = null; }
   if (opts.readOnly) {      // a scan: view only, no pen
-    ["sign", "undo", "clear", "notes", "send"].forEach(function (k) { $('[data-pp="' + k + '"]').hidden = true; });
+    ["sign", "undo", "clear", "notes", "send"].forEach(function (k) { [].forEach.call(el.querySelectorAll('[data-pp="' + k + '"]'), function (b) { b.hidden = true; }); });
   }
-  if (saved) bSend.textContent = "Send New Copy";
+  if (saved) bSend.innerHTML = '<span class="pp-long">Send New Copy</span><span class="pp-short">Send</span>';
 
-  function say(t) { statusEl.textContent = t; }
+  // A message at the bottom of the screen (nothing when there is nothing to say).
+  function say(t) { statusEl.textContent = t || ""; statusEl.hidden = !t; }
   function strokeCount() { return hist.length; }
   function drawn() { return pages.some(function (pg) { return pg.strokes.length; }); }
   function notesText() { return notesEl ? notesEl.value.trim() : ""; }
@@ -91,18 +99,18 @@ function open(opts) {
     bSend.disabled = busy || !changed();
     bSign.disabled = busy || !pages.length;
     $('[data-pp="notes"]').disabled = busy || !pages.length;
-    if (opts.readOnly) { say(pages.length ? pages.length + " page" + (pages.length > 1 ? "s" : "") : ""); return; }
+    countEl.textContent = pages.length ? pages.length + " page" + (pages.length > 1 ? "s" : "") : "";
+    if (opts.readOnly) { say(""); return; }
     bSign.classList.toggle("active", pen); bSign.setAttribute("aria-pressed", String(pen));
     body.classList.toggle("pen", pen);
-    say(busy ? "Working…" : pen ? "Sign is on: draw with a finger or pencil. Turn Sign off to scroll." :
-      saved && saved.at ? "You sent a copy " + saved.at + ". Change it and send again; the office gets the new copy." :
-      changed() ? "Ready. Send Signed Copy when you are done." : pages.length ? pages.length + " page" + (pages.length > 1 ? "s" : "") + ". Sign to draw on it, Notes to type notes onto a last page." : "");
+    penBar.hidden = !pen;
+    say(busy ? "Sending…" : pen ? "" : saved && saved.at ? "You sent a copy " + saved.at + ". Change it and send again; the office gets the new copy." : "");
   }
   function paint(pg) {
     var c = pg.over, ctx = c.getContext("2d"), cw = c.width, ch = c.height;
     ctx.clearRect(0, 0, cw, ch);
     ctx.strokeStyle = INK; ctx.fillStyle = INK; ctx.lineCap = "round"; ctx.lineJoin = "round";
-    ctx.lineWidth = Math.max(1.6 * pg.dpr, PEN * cw);
+    ctx.lineWidth = Math.max(1.6 * Math.max(1, cw / Math.max(1, pg.wrap ? pg.wrap.clientWidth : cw)), PEN * cw);
     pg.strokes.forEach(function (st) {
       if (st.length === 1) { ctx.beginPath(); ctx.arc(st[0].u * cw, st[0].v * ch, ctx.lineWidth / 2, 0, 6.2832); ctx.fill(); return; }
       ctx.beginPath(); ctx.moveTo(st[0].u * cw, st[0].v * ch);
@@ -129,38 +137,116 @@ function open(opts) {
     pg.over.addEventListener("pointerup", end); pg.over.addEventListener("pointercancel", end);
   }
 
+  /* Pages fit the screen's width (pinch to zoom in, up to 4x) and are drawn sharp for that size; turning the phone or a pinch
+     draws them again. The drawing is kept as points on the page (0 to 1), so it stays in place at any size. */
+  function pageWidth() { return Math.round(fitW * Z); }
+  function sizePages() {
+    var w = pageWidth();
+    pages.forEach(function (pg) { pg.wrap.style.width = w + "px"; pg.wrap.style.height = Math.round(w * pg.ratio) + "px"; });
+    if (notesCard) notesCard.style.width = fitW + "px";
+  }
+  function drawPages() {
+    var my = ++gen, w = pageWidth(), dpr = Math.min(2, window.devicePixelRatio || 1);
+    return pages.reduce(function (chain, pg) {
+      return chain.then(function () {
+        if (dead || my !== gen) return;
+        var scale = w / pg.base.width * dpr, px = pg.base.width * scale * pg.base.height * scale;
+        if (px > 16e6) scale *= Math.sqrt(16e6 / px);            // keep each page's picture a size a phone can hold
+        var vp = pg.page.getViewport({ scale: scale }), cw = Math.round(vp.width), ch = Math.round(vp.height);
+        if (pg.task) { try { pg.task.cancel(); } catch (e) { /* done already */ } }
+        var tmp = document.createElement("canvas"); tmp.width = cw; tmp.height = ch;   // drawn off screen, then swapped in: no blank flash
+        pg.task = pg.page.render({ canvasContext: tmp.getContext("2d"), viewport: vp });
+        return pg.task.promise.then(function () {
+          if (dead || my !== gen) return;
+          pg.cv.width = cw; pg.cv.height = ch; pg.cv.getContext("2d").drawImage(tmp, 0, 0);
+          if (pg.over.width !== cw || pg.over.height !== ch) { pg.over.width = cw; pg.over.height = ch; paint(pg); }
+        }, function () { /* replaced by a newer pass */ });
+      });
+    }, Promise.resolve());
+  }
   function render(doc) {
-    var width = Math.min(960, Math.max(280, body.clientWidth - 24)), dpr = Math.min(2, window.devicePixelRatio || 1);
+    fitW = Math.min(960, Math.max(260, body.clientWidth - 24));
     var chain = Promise.resolve();
     for (var n = 1; n <= doc.numPages; n++) (function (n) {
       chain = chain.then(function () { return doc.getPage(n); }).then(function (page) {
         if (dead) return;
-        var base = page.getViewport({ scale: 1 }), scale = width / base.width, vp = page.getViewport({ scale: scale * dpr });
-        var wrap = document.createElement("div"); wrap.className = "paper-page"; wrap.style.width = width + "px"; wrap.style.height = Math.round(vp.height / dpr) + "px";
+        var base = page.getViewport({ scale: 1 });
+        var wrap = document.createElement("div"); wrap.className = "paper-page";
         var cv = document.createElement("canvas"), over = document.createElement("canvas");
-        cv.width = over.width = Math.round(vp.width); cv.height = over.height = Math.round(vp.height);
         cv.style.width = over.style.width = "100%"; cv.style.height = over.style.height = "100%";
         over.className = "paper-over"; over.setAttribute("aria-label", "Signature layer for page " + n);
         wrap.appendChild(cv); wrap.appendChild(over); body.appendChild(wrap);
-        var pg = { over: over, strokes: [], dpr: dpr, index: n - 1 }; pages.push(pg); bindPen(pg);
-        return page.render({ canvasContext: cv.getContext("2d"), viewport: vp }).promise;
+        var pg = { page: page, base: base, ratio: base.height / base.width, wrap: wrap, cv: cv, over: over, strokes: [], dpr: 1, index: n - 1 };
+        pages.push(pg); bindPen(pg);
       });
     })(n);
     return chain.then(function () {
-      if (dead || opts.readOnly) return;
+      if (dead) return;
+      sizePages();
+      var drawn1 = drawPages();
+      if (opts.readOnly) return drawn1;
       // The typed notes: a card after the last page, sent as the copy's last page.
-      var card = document.createElement("div"); card.className = "paper-notes"; card.style.width = width + "px";
+      var card = notesCard = document.createElement("div"); card.className = "paper-notes"; card.style.width = fitW + "px";
       card.innerHTML = '<div class="paper-notes-hd"><b>Notes</b><span>Typed notes are added as the last page of the copy you send.</span></div>' +
         '<textarea data-pp-notes rows="6" placeholder="e.g. 2 pallets damaged on the left side. Receiver Jim signed."></textarea>';
       body.appendChild(card); notesEl = card.querySelector("textarea");
       notesEl.addEventListener("input", sync);
       // What was sent last time (this device): the drawing on each page and the notes.
       if (saved) {
-        (saved.strokes || []).forEach(function (list, i) { var pg = pages[i]; if (!pg || !list) return; pg.strokes = list; list.forEach(function () { hist.push(pg); }); paint(pg); });
+        (saved.strokes || []).forEach(function (list, i) { var pg = pages[i]; if (!pg || !list) return; pg.strokes = list; list.forEach(function () { hist.push(pg); }); });
         notesEl.value = saved.notes || "";
       }
+      return drawn1.then(function () { pages.forEach(paint); });
     });
   }
+
+  // Turning the phone or resizing the window: fit the new width and draw again.
+  var resizeT = null;
+  function onResize() {
+    clearTimeout(resizeT);
+    resizeT = setTimeout(function () {
+      if (dead || !pages.length) return;
+      var w = Math.min(960, Math.max(260, body.clientWidth - 24)); if (w === fitW) return;
+      fitW = w; sizePages(); drawPages();
+    }, 200);
+  }
+  window.addEventListener("resize", onResize);
+
+  // Two-finger zoom on the pages (not while signing): the spot between the fingers stays put; drawn sharp again after.
+  var PZ = null;
+  function tdist(t) { var dx = t[0].clientX - t[1].clientX, dy = t[0].clientY - t[1].clientY; return Math.sqrt(dx * dx + dy * dy) || 1; }
+  function tmid(t) { return { x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 }; }
+  function zoomTo(z, mx, my) {
+    z = Math.min(4, Math.max(1, z)); if (z === Z) return;
+    var r = body.getBoundingClientRect(), x = mx - r.left, y = my - r.top;
+    var cx = (body.scrollLeft + x) / Z, cy = (body.scrollTop + y) / Z;
+    Z = z; sizePages();
+    body.scrollLeft = cx * Z - x; body.scrollTop = cy * Z - y;
+  }
+  body.addEventListener("touchstart", function (e) {
+    if (pen || e.touches.length !== 2 || !pages.length) return;
+    PZ = { d0: tdist(e.touches), z0: Z, last: tmid(e.touches) };
+  }, { passive: true });
+  body.addEventListener("touchmove", function (e) {
+    if (!PZ || e.touches.length !== 2) return;
+    e.preventDefault();
+    var m = tmid(e.touches);
+    zoomTo(PZ.z0 * tdist(e.touches) / PZ.d0, PZ.last.x, PZ.last.y);
+    body.scrollLeft -= m.x - PZ.last.x; body.scrollTop -= m.y - PZ.last.y;   // two fingers also pan
+    PZ.last = m;
+  }, { passive: false });
+  function pinchEnd(e) { if (!PZ || (e.touches && e.touches.length >= 2)) return; PZ = null; drawPages(); }
+  body.addEventListener("touchend", pinchEnd, { passive: true });
+  body.addEventListener("touchcancel", pinchEnd, { passive: true });
+  // On a computer: Ctrl + scroll wheel (or a trackpad pinch) zooms the same way.
+  var wheelT = null;
+  body.addEventListener("wheel", function (e) {
+    if (!e.ctrlKey || !pages.length) return;
+    e.preventDefault();
+    zoomTo(Z * Math.exp(-e.deltaY / 200), e.clientX, e.clientY);
+    clearTimeout(wheelT); wheelT = setTimeout(drawPages, 250);
+  }, { passive: false });
+  el.addEventListener("gesturestart", function (e) { e.preventDefault(); });
 
   // Text broken into lines that fit maxW at the given size (a word longer than a line is cut).
   function wrap(text, font, size, maxW) {
@@ -225,9 +311,10 @@ function open(opts) {
     });
   }
 
+  function finish() { dead = true; ++gen; window.removeEventListener("resize", onResize); el.remove(); document.body.style.overflow = ""; }
   function close() {
     if (changed() && !saved && !busy && !window.confirm("Close without sending your signature and notes?")) return;
-    dead = true; el.remove(); document.body.style.overflow = "";
+    finish();
   }
   el.addEventListener("click", function (e) {
     var b = e.target.closest("[data-pp]"); if (!b || b.disabled) return;
@@ -244,7 +331,7 @@ function open(opts) {
           var d = new Date(), at = (d.getMonth() + 1) + "/" + d.getDate() + " " + ((d.getHours() % 12) || 12) + ":" + String(d.getMinutes()).padStart(2, "0") + (d.getHours() < 12 ? " AM" : " PM");
           try { localStorage.setItem(opts.saveKey, JSON.stringify({ at: at, notes: notesText(), strokes: pages.map(function (pg) { return pg.strokes; }) })); } catch (e) { /* no storage: nothing kept */ }
         }
-        dead = true; el.remove(); document.body.style.overflow = "";
+        finish();
       }, function (err) { busy = false; sync(); say("Couldn't send it: " + ((err && err.message) || "try again") + "."); });
     }
   });

@@ -311,12 +311,25 @@ body.driver-app.drv-bagplant .chip.bp-bag{border:2px solid var(--ink)}
 
 /* Paperwork viewer and signature (driver/paperwork.js) */
 .paper{position:fixed;inset:0;z-index:600;background:var(--paper);display:flex;flex-direction:column}
-.paper-top{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:10px;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--rule-2)}
-.paper-title{display:flex;flex-direction:column;align-items:center;text-align:center;min-width:0}
-.paper-title b{font-size:var(--fs-body-lg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
-.paper-title span{font-size:var(--fs-label);color:var(--ink-3);min-height:14px}
-.paper-tools{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
-.paper-body{flex:1;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch;background:var(--sunk);padding:12px;display:flex;flex-direction:column;align-items:center;gap:12px}
+.paper-top{display:flex;align-items:center;gap:8px;min-height:var(--bar-h);box-sizing:border-box;padding:6px 10px;background:var(--panel);border-bottom:1px solid var(--rule-2)}
+.paper-top .btn{flex:none;white-space:nowrap}
+.paper-title{flex:1;min-width:0;display:flex;align-items:baseline;gap:8px;overflow:hidden}
+.paper-title b{font-size:var(--fs-body);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.paper-title span{flex:none;font-size:var(--fs-label);color:var(--ink-3);white-space:nowrap}
+.paper-tools{flex:none;display:flex;gap:6px;align-items:center}
+.paper-top .pp-short{display:none}
+@media (max-width:560px){.paper-top .pp-long{display:none}.paper-top .pp-short{display:inline}.paper-title span{display:none}}
+.paper-body{flex:1;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch;background:var(--sunk);padding:12px;display:flex;flex-direction:column;align-items:flex-start;gap:12px;touch-action:pan-x pan-y}
+.paper-body > *{margin-left:auto;margin-right:auto}
+/* While signing: a small strip at the bottom with Undo, Clear and Done. */
+.paper-pen{position:absolute;left:50%;bottom:calc(12px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:2;display:flex;align-items:center;gap:6px;
+     max-width:calc(100% - 20px);padding:6px 6px 6px 12px;background:var(--panel);border:1px solid var(--rule-2);border-radius:var(--r-lg);box-shadow:var(--e2)}
+.paper-pen span{font-size:var(--fs-label);color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.paper-pen[hidden],.paper-msg[hidden]{display:none}
+/* Loading, sending, a problem, "You sent a copy…": one line at the bottom instead of in the bar. */
+.paper-msg{position:absolute;left:50%;bottom:calc(12px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:1;max-width:calc(100% - 24px);
+     padding:6px 12px;background:var(--ink);color:var(--paper);border-radius:var(--r-lg);font-size:var(--fs-label);text-align:center;box-shadow:var(--e2);pointer-events:none}
+.paper-pen:not([hidden]) ~ .paper-msg{bottom:calc(64px + env(safe-area-inset-bottom,0px))}
 .paper-page{position:relative;flex:none;background:#fff;box-shadow:var(--e2)}
 .paper-page canvas{position:absolute;left:0;top:0;display:block}
 .paper-over{touch-action:auto}
