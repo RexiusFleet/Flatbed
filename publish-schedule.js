@@ -43,11 +43,11 @@ function internalChipText(o, pallets = null) {
   if (pallets !== null && pallets !== void 0) orderLine += ` - ${pallets} PAL`;
   return [customer, info.trim(), orderLine].filter(Boolean).join("\n");
 }
-// An internal freight load shows its Load Info box (the whole text), then what's being loaded (po_number, "Loading / PO" on the
+// An internal freight load shows its Load Info box (the whole text), then its PO / Instructions (po_number, plain, on the
 // dashboard). The department is not shown. A driver's own tab shows the Dispatch Note on its own Note line, so only the short
 // Current Week text (compact) carries it.
 function transferChipText(o, compact) {
-  return [o.notes, compact && o.po_number ? "Loading: " + o.po_number : "", compact || !o.notes ? o.driver_note : ""].filter(Boolean).join("\n") || "(no load info)";
+  return [o.notes, compact ? o.po_number : "", compact || !o.notes ? o.driver_note : ""].filter(Boolean).join("\n") || "(no load info)";
 }
 function driverChipText(o, pallets, stops) {
   if (o.is_transfer) return transferChipText(o, false);
@@ -169,7 +169,7 @@ function buildPayload(dates, data) {
           row.chip = compact ? currentWeekChipText(o, routeStops) : driverChipText(o, o.pallet_count, routeStops);
           row.color = chipFill(o, t.driver_color);
           if (!compact) {
-            if (o.kind === "external" && !o.is_transfer) {   // internal freight's po_number is its Loading line, drawn on the load itself
+            if (o.kind === "external" && !o.is_transfer) {   // internal freight's po_number is its PO / Instructions line, drawn on the load itself
               row.po_number = o.po_number || "";
               row.delivery_number = o.delivery_number || "";
               // Map links are not sent any more: drivers see the address as text.

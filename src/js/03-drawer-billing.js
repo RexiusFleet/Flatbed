@@ -583,7 +583,7 @@ function openTransferOrder(o) {
     })() + "</div>" +
     fld("notes", "Load info", o.notes, "") +
     // What's going on the truck (POs, product): shows on the load's chip, here and on the drivers' page, under the load info.
-    fld("po_number", "Loading / PO", o.po_number, "") +
+    fld("po_number", "PO / Instructions", o.po_number, "") +
     fld("driver_note", "Dispatch Note", o.driver_note, "") +
     fld("order_date", "Date", o.order_date && String(o.order_date).slice(0, 10), "", "date") +
     fld("delivery_date", "Delivered", o.delivery_date && String(o.delivery_date).slice(0, 10), "", "date") +

@@ -575,7 +575,7 @@
             "<b>DROP:</b> " + esc(drop) + placePhone(o.delivery_location_id, o.delivery_phone) + apptTag(apptLabel(o, "drop", day))])) + flagsHtml(loadFlags(o));
         }
         // Internal freight: what's being loaded, then its Pickup and Drop (when either is set) under the load info, printed like an external load's.
-        var xl = o && o.is_transfer && o.po_number ? '<div class="ls xfer-load"><b>Loading:</b> ' + esc(o.po_number) + "</div>" : "";
+        var xl = o && o.is_transfer && o.po_number ? '<div class="ls xfer-load">' + esc(o.po_number) + "</div>" : "";
         if (o && o.is_transfer && (o.pickup_name || o.delivery_name)) {
             return loadTextHtml(r.chip) + xl + '<div style="margin-top:6px">' + lsHtml(["<b>PICK:</b> " + esc(stopLine(o.pickup_name, o.pickup_address, o.pickup_city, o.pickup_state)) + placePhone(o.pickup_location_id, o.pickup_phone),
                 "<b>DROP:</b> " + esc(stopLine(o.delivery_name, o.delivery_address, o.delivery_city, o.delivery_state)) + placePhone(o.delivery_location_id, o.delivery_phone)]) + "</div>" + flagsHtml(loadFlags(o));
@@ -832,7 +832,7 @@
         var ext = o.kind !== "internal" && !o.is_transfer, flags = [], title, meta;
         if (o.is_transfer) {
             title = o.notes || o.driver_note || "(no load info)";   // the whole Load Info box, not the department
-            meta = o.po_number ? '<div class="meta xfer-load"><span><b>Loading:</b> ' + esc(o.po_number) + "</span></div>" : "";   // what's being loaded
+            meta = o.po_number ? '<div class="meta xfer-load"><span>' + esc(o.po_number) + "</span></div>" : "";   // what's being loaded
         } else if (ext) {
             // Broker and City → City only: the order and load numbers are on the
             // driver's own tab, and too much here is confusing.

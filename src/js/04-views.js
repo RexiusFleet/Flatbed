@@ -188,7 +188,7 @@ function drvCwChipHtml(o, key) {
   // Bag orders and internal freight: the published chip's lines (customer / city and forklift / order and pallets, or the
   // Load Info text), the forklift boxes, in the designation or department color, like the drivers' page.
   var d = dvChip(o, null, truck, null), fill = isHex(d.color) ? d.color : "";
-  var lines = o.is_transfer ? ([o.notes, o.po_number ? "Loading: " + o.po_number : "", o.driver_note].filter(Boolean).join("\n") || "(no load info)").split("\n")
+  var lines = o.is_transfer ? ([o.notes, o.po_number, o.driver_note].filter(Boolean).join("\n") || "(no load info)").split("\n")
     : [o.customer_name || "(no customer)"].concat((function () {
         var loc = o.customer_party_id ? locFor(o.customer_party_id) : null, cst = loc ? [loc.city, loc.state].filter(Boolean).join(" ") : "";
         return [(cst + (loc && loc.forklift ? " - " + loc.forklift : "")).trim(), (o.rexius_order_no || "(no order #)") + (o.pallet_count ? " - " + o.pallet_count + " PAL" : "")];
@@ -836,7 +836,7 @@ function dvChip(o, v, truck, day) {
     // the Pickup and Drop (when either is set) print the same way as on an external load
     var pd = o.pickup_location_id || o.delivery_location_id ? "\n\n<b>PICK:</b> " + esc(dvPlace(locById(o.pickup_location_id))) + dvPhone(o, o.pickup_location_id) +
       "\n\n<b>DROP:</b> " + esc(dvPlace(locById(o.delivery_location_id))) + dvPhone(o, o.delivery_location_id) : "";
-    return { html: esc(o.notes || o.driver_note || "(no load info)") + (o.po_number ? "\n<b>Loading:</b> " + esc(o.po_number) : "") + pd,
+    return { html: esc(o.notes || o.driver_note || "(no load info)") + (o.po_number ? "\n" + esc(o.po_number) : "") + pd,
              color: transferChipColor(o) || null };
   }
   if (isExt(o)) {
@@ -1582,7 +1582,7 @@ function xferOrderRowHtml(o, i, pm) {
     '<td><div class="cell n if-no" title="Set automatically, can\'t be changed">' + esc(o.transfer_no || "") + "</div></td>" +
     '<td><div class="cell"><input class="cell-i" data-oedit="' + o.id + '" data-field="notes" value="' +
       esc(o.notes || "") + '"></div></td>' +
-    // Loading / PO (what's going on the truck, shown on the chip) and the Dispatch Note, typed straight in like Load Info.
+    // PO / Instructions (shown on the chip under the load info) and the Dispatch Note, typed straight in like Load Info.
     '<td><div class="cell"><input class="cell-i" data-oedit="' + o.id + '" data-field="po_number" value="' +
       esc(o.po_number || "") + '"></div></td>' +
     '<td><div class="cell"><input class="cell-i" data-oedit="' + o.id + '" data-field="driver_note" value="' +
@@ -1627,7 +1627,7 @@ function vInternalFreight() {
     trackerOpenTh() +
     '<th class="order-actions-col" style="width:220px">Status / Stage</th>' +
     tsortTh("xfer", "ifno", "IF #", 96) + tsortTh("xfer", "notes", "Load Info", 300) +
-    tsortTh("xfer", "po", "Loading / PO", 240) + tsortTh("xfer", "dnote", "Dispatch Note", 240) + tsortTh("xfer", "dept", "Department", 200) +
+    tsortTh("xfer", "po", "PO / Instructions", 240) + tsortTh("xfer", "dnote", "Dispatch Note", 240) + tsortTh("xfer", "dept", "Department", 200) +
     tsortTh("xfer", "pickup", "Pickup", 180) + tsortTh("xfer", "drop", "Drop", 180) +
     tsortTh("xfer", "ordered", "Ordered", 112) + tsortTh("xfer", "delivered", "Delivered", 112) +
     tsortTh("xfer", "truck", "Truck", 80) + tsortTh("xfer", "miles", "Miles", 150) +
