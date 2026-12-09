@@ -527,6 +527,7 @@ var NAV_SEC_ICONS = {
   database: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="2" width="13" height="12" rx="1"/><path d="M1.5 6h13M1.5 10h13M6 2v12M10.5 2v12"/></svg>',
   reports: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2 14V9M6 14V5M10 14V7M14 14V2"/></svg>',
   motive: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 11.5a5.5 5.5 0 1 1 11 0"/><path d="M8 11.5l2.6-3.4"/><circle cx="8" cy="11.5" r=".8"/></svg>',
+  shop: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M10.2 2.6a3 3 0 0 0-3.9 3.9L2.6 10.2a1.3 1.3 0 0 0 1.9 1.9l3.7-3.7a3 3 0 0 0 3.9-3.9L10.4 6.2 9.1 5.6 8.5 4.3z"/></svg>',
   settings: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.09a2 2 0 0 1 1 1.74v.5a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>'
 };
 function navSecIcon(k) { return '<span class="ico" aria-hidden="true">' + (NAV_SEC_ICONS[k] || "") + "</span>"; }
@@ -616,8 +617,8 @@ function navMenuHtml() {
         navSecIcon("database") + '<span>Database</span></button>';
       return;
     }
-    if (s.k === "motive") {
-      html += '<button class="nm-dbentry' + (SEC === "motive" ? " on" : "") + '" data-navto="motive|motive">' + navSecIcon("motive") + "<span>ELD</span></button>";
+    if (s.k === "motive" || s.k === "shop") {
+      html += '<button class="nm-dbentry' + (SEC === s.k ? " on" : "") + '" data-navto="' + s.k + "|" + s.k + '">' + navSecIcon(s.k) + "<span>" + esc(s.t) + "</span></button>";
       return;
     }
     var body = navSectionSubsHtml(s.k, false);
@@ -640,8 +641,8 @@ function navMenuCollapsedHtml() {
         '" title="Database">' + navSecIcon("database") + "</button>";
       return;
     }
-    if (s.k === "motive") {
-      html += '<button class="nm-cicon nm-dbentry' + (SEC === "motive" ? " on" : "") + '" data-navto="motive|motive" title="ELD">' + navSecIcon("motive") + "</button>";
+    if (s.k === "motive" || s.k === "shop") {
+      html += '<button class="nm-cicon nm-dbentry' + (SEC === s.k ? " on" : "") + '" data-navto="' + s.k + "|" + s.k + '" title="' + esc(s.t) + '">' + navSecIcon(s.k) + "</button>";
       return;
     }
     var orderCounts = s.k === "orders" ? navUnplacedCounts() : null;

@@ -208,7 +208,9 @@ var NAV = [
   { k: "database", t: "Database", subs: [{ k: "bagger", t: "Bagger Customers" }, { k: "brokers", t: "External Customers" },
       { k: "pickdrop", t: "Pick/Drop List" }, { k: "fleet", t: "Drivers" }] },
   // One entry under Database, drawn the same way (navMenuHtml): Motive's truck-days, miles and hours.
-  { k: "motive", t: "ELD", subs: [{ k: "motive", t: "ELD" }] }
+  { k: "motive", t: "ELD", subs: [{ k: "motive", t: "ELD" }] },
+  // One more entry under ELD, drawn the same way: rexius-tools' Defect Report and shop Work Orders, shown inside the app (shopShow).
+  { k: "shop", t: "DVIR & Shop", subs: [{ k: "shop", t: "DVIR & Shop" }] }
 ];
 /* Settings (D54) is reached from the header gear, not the main nav, so it lives
    outside NAV — subsOf resolves its tabs specially. */
@@ -758,6 +760,7 @@ function render() {
   LAST_VIEW_KEY = viewKey;
   if (!keepScroll) requestAnimationFrame(function () { [].forEach.call(main.querySelectorAll(".grid-wrap, .rpt-page"), function (el) { el.classList.add("page-in"); }); });
   main.innerHTML = ""; applyZoom();
+  shopShow(SUB === "shop");   // DVIR & Shop lives beside #main (it must not reload on every redraw), so #main stays empty there
   if (SEC === "database") main.insertAdjacentHTML("beforeend", databaseTabsHtml());
   if (SEC === "settings") main.insertAdjacentHTML("beforeend", settingsTabsHtml());
   var railOn = !!RAIL_ON[SUB];
@@ -781,6 +784,8 @@ function render() {
       // a live update can drop the cached grid before this frame runs; then there is nothing to restore
       var keepNode = schedNode; requestAnimationFrame(function () { if (keepNode) keepNode.scrollTop = schedScrollTop; });
     }
+  } else if (SUB === "shop") {
+    // drawn once by shopShow, kept loaded
   } else if (SUB === "cw" || SUB === "driver" || SUB === "int" || SUB === "xfer" || SUB === "ext" ||
              SUB === "bill" || SUB === "transfers" || SUB === "rep" || SUB === "motive" || SEC === "database") {
     // Inserted straight into #main, not wrapped in a .pad (D137/D140,

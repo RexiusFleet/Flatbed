@@ -533,6 +533,7 @@ var NAV_SEC_ICONS = {
   database: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="2" width="13" height="12" rx="1"/><path d="M1.5 6h13M1.5 10h13M6 2v12M10.5 2v12"/></svg>',
   reports: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2 14V9M6 14V5M10 14V7M14 14V2"/></svg>',
   motive: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 11.5a5.5 5.5 0 1 1 11 0"/><path d="M8 11.5l2.6-3.4"/><circle cx="8" cy="11.5" r=".8"/></svg>',
+  shop: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M10.2 2.6a3 3 0 0 0-3.9 3.9L2.6 10.2a1.3 1.3 0 0 0 1.9 1.9l3.7-3.7a3 3 0 0 0 3.9-3.9L10.4 6.2 9.1 5.6 8.5 4.3z"/></svg>',
   settings: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.09a2 2 0 0 1 1 1.74v.5a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>'
 };
 function navSecIcon(k) { return '<span class="ico" aria-hidden="true">' + (NAV_SEC_ICONS[k] || "") + "</span>"; }
@@ -622,8 +623,8 @@ function navMenuHtml() {
         navSecIcon("database") + '<span>Database</span></button>';
       return;
     }
-    if (s.k === "motive") {
-      html += '<button class="nm-dbentry' + (SEC === "motive" ? " on" : "") + '" data-navto="motive|motive">' + navSecIcon("motive") + "<span>ELD</span></button>";
+    if (s.k === "motive" || s.k === "shop") {
+      html += '<button class="nm-dbentry' + (SEC === s.k ? " on" : "") + '" data-navto="' + s.k + "|" + s.k + '">' + navSecIcon(s.k) + "<span>" + esc(s.t) + "</span></button>";
       return;
     }
     var body = navSectionSubsHtml(s.k, false);
@@ -646,8 +647,8 @@ function navMenuCollapsedHtml() {
         '" title="Database">' + navSecIcon("database") + "</button>";
       return;
     }
-    if (s.k === "motive") {
-      html += '<button class="nm-cicon nm-dbentry' + (SEC === "motive" ? " on" : "") + '" data-navto="motive|motive" title="ELD">' + navSecIcon("motive") + "</button>";
+    if (s.k === "motive" || s.k === "shop") {
+      html += '<button class="nm-cicon nm-dbentry' + (SEC === s.k ? " on" : "") + '" data-navto="' + s.k + "|" + s.k + '" title="' + esc(s.t) + '">' + navSecIcon(s.k) + "</button>";
       return;
     }
     var orderCounts = s.k === "orders" ? navUnplacedCounts() : null;
@@ -6490,6 +6491,57 @@ document.addEventListener("change", function (e) {
     return;
   }
 });
+
+/* ── DVIR & Shop (2026-12-08) ─────────────────────────────────────────────────────────────────────────────
+   rexius-tools (the DVIR and shop system, its own Supabase project) shown inside the app: its Defect Report
+   (Manager Portal) and the shop's Work Orders, each in a frame. They sit in #shop-host beside #main, not in it,
+   because #main is redrawn on every save and live update and a frame that is redrawn loads again. Each frame is
+   made the first time its tab is opened and then kept, so switching away and back finds it as you left it.
+   The pages are on the same site as this app (rexiusfleet.github.io), so signing in there once keeps you signed in
+   here and in their own tab. Nothing here reads or changes their data; it is their pages, as they are. */
+var SHOP_BASE = "https://rexiusfleet.github.io/rexius-tools/";
+var SHOP_TABS = [
+  { k: "defects", t: "Defects", file: "rexius-fleet-manager.html", title: "Defect Report (rexius-tools Manager Portal)" },
+  { k: "wo", t: "Work Orders", file: "rexius-work-orders.html", title: "Shop Work Orders (rexius-tools)" }
+];
+var SHOP_TAB = localStorage.getItem("shopTab") === "wo" ? "wo" : "defects";
+function shopTab(k) { return SHOP_TABS.filter(function (t) { return t.k === k; })[0] || SHOP_TABS[0]; }
+function shopShow(on) {
+  var host = $("#shop-host"); if (!host) return;
+  document.body.classList.toggle("shop-on", !!on);
+  host.hidden = !on;
+  if (!on) return;
+  var tab = shopTab(SHOP_TAB);
+  if (!host.firstChild) host.innerHTML = '<div class="shop-bar"></div><div class="shop-frames"></div>';
+  var seg = '<span class="rpt-seg" role="group" aria-label="Show">' + SHOP_TABS.map(function (t) {
+    return '<button type="button" class="' + (t.k === tab.k ? "on" : "") + '" data-shoptab="' + t.k + '" aria-pressed="' + (t.k === tab.k) + '">' + esc(t.t) + "</button>"; }).join("") + "</span>";
+  host.querySelector(".shop-bar").innerHTML = toolbarHtml("DVIR & Shop", {
+    className: "orders-toolbar shop-toolbar", context: seg,
+    secondary: '<button class="btn sm" type="button" data-shopreload title="Load this page again">Reload</button>',
+    primary: '<a class="btn pri sm" href="' + SHOP_BASE + tab.file + '" target="_blank" rel="noopener" title="Open ' + esc(tab.t) + ' in its own tab">Open in New Tab</a>'
+  });
+  var frames = host.querySelector(".shop-frames");
+  var fr = frames.querySelector('iframe[data-shop="' + tab.k + '"]');
+  if (!fr) {
+    fr = document.createElement("iframe");
+    fr.setAttribute("data-shop", tab.k);
+    fr.title = tab.title;
+    fr.src = SHOP_BASE + tab.file;
+    frames.appendChild(fr);
+  }
+  [].forEach.call(frames.children, function (f) { f.hidden = f !== fr; });
+}
+document.addEventListener("click", function (e) {
+  var b = e.target.closest && e.target.closest("[data-shoptab],[data-shopreload]"); if (!b) return;
+  if (b.hasAttribute("data-shopreload")) {
+    var fr = document.querySelector('#shop-host iframe[data-shop="' + SHOP_TAB + '"]');
+    if (fr) fr.src = fr.src;
+    return;
+  }
+  SHOP_TAB = b.getAttribute("data-shoptab");
+  localStorage.setItem("shopTab", SHOP_TAB);
+  shopShow(true);
+});
 /* ═══ 05-settings-nav-search ═══ */
 /* ── Settings (D54) ──────────────────────────────────────────────────────── */
 var CUSTOM_ACCENT_OPEN = false;
@@ -6700,7 +6752,9 @@ var NAV = [
   { k: "database", t: "Database", subs: [{ k: "bagger", t: "Bagger Customers" }, { k: "brokers", t: "External Customers" },
       { k: "pickdrop", t: "Pick/Drop List" }, { k: "fleet", t: "Drivers" }] },
   // One entry under Database, drawn the same way (navMenuHtml): Motive's truck-days, miles and hours.
-  { k: "motive", t: "ELD", subs: [{ k: "motive", t: "ELD" }] }
+  { k: "motive", t: "ELD", subs: [{ k: "motive", t: "ELD" }] },
+  // One more entry under ELD, drawn the same way: rexius-tools' Defect Report and shop Work Orders, shown inside the app (shopShow).
+  { k: "shop", t: "DVIR & Shop", subs: [{ k: "shop", t: "DVIR & Shop" }] }
 ];
 /* Settings (D54) is reached from the header gear, not the main nav, so it lives
    outside NAV — subsOf resolves its tabs specially. */
@@ -7250,6 +7304,7 @@ function render() {
   LAST_VIEW_KEY = viewKey;
   if (!keepScroll) requestAnimationFrame(function () { [].forEach.call(main.querySelectorAll(".grid-wrap, .rpt-page"), function (el) { el.classList.add("page-in"); }); });
   main.innerHTML = ""; applyZoom();
+  shopShow(SUB === "shop");   // DVIR & Shop lives beside #main (it must not reload on every redraw), so #main stays empty there
   if (SEC === "database") main.insertAdjacentHTML("beforeend", databaseTabsHtml());
   if (SEC === "settings") main.insertAdjacentHTML("beforeend", settingsTabsHtml());
   var railOn = !!RAIL_ON[SUB];
@@ -7273,6 +7328,8 @@ function render() {
       // a live update can drop the cached grid before this frame runs; then there is nothing to restore
       var keepNode = schedNode; requestAnimationFrame(function () { if (keepNode) keepNode.scrollTop = schedScrollTop; });
     }
+  } else if (SUB === "shop") {
+    // drawn once by shopShow, kept loaded
   } else if (SUB === "cw" || SUB === "driver" || SUB === "int" || SUB === "xfer" || SUB === "ext" ||
              SUB === "bill" || SUB === "transfers" || SUB === "rep" || SUB === "motive" || SEC === "database") {
     // Inserted straight into #main, not wrapped in a .pad (D137/D140,
