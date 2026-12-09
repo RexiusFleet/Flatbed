@@ -173,23 +173,30 @@ function openCtxMenu(x, y, key) {
   var cv = CELLS[key], p = key.split("|"), truckId = p[0], ds = p[1];
   var isOff = !!OFFDAYS[truckId + "|" + ds], hasChip = !!(cv && cv.oid);
   var many = selectedKeys(key).length > 1, cellOff = cellIsOff(key);
-  var items = [];
+  var items = [], dropOid = dropOf(key), dropO = dropOid && order(dropOid);
+  var realTruck = DB.trucks.some(function (t) { return t.id === truckId; }), fmN = (cv && cv.fmt) || {};
+  if (dropO) {   // a drop day (16-drops.js)
+    items.push({ a: "dropopen", t: "Open order" }, { a: "dropcopy", t: "Copy drop", hl: 1 }, { a: "dropdel", t: "Remove drop", hl: 1 });
+    items.push({ a: "off", t: isOff ? "Clear whole day off" : "Mark whole day off" });
+  } else {
   // An empty cell: make a new order that goes right in it.
   if (!hasChip && !cellOff && !isOff && !many && !(cv && cv.text && String(cv.text).trim())) items.push({ a: "neworder", t: "New order" });
   // two ways to give time off: just these cells (a partial day), or the truck's whole day
   if (!hasChip) items.push({ a: "celloff", t: (cellOff ? "Clear " : "Mark ") + (many ? "selected cells" : "this cell") + " off" });
   items.push({ a: "off", t: isOff ? "Clear whole day off" : "Mark whole day off" });
-  if (hasChip) items.push({ a: "open", t: "Open order" }, { a: "copy", t: "Copy chip" }, { a: "clear", t: "Clear cell" });
+  if (hasChip) items.push({ a: "open", t: "Open order" }, { a: "copy", t: "Copy chip" }, { a: "dropcopy", t: "Copy drop", hl: 1 }, { a: "clear", t: "Clear cell" });
   else items.push({ a: "paste", t: "Paste chip" });
+  var clipO = DROP_CLIP && order(DROP_CLIP);
+  if (!hasChip && clipO && dropCellFree(key) && !many) items.push({ a: "droppaste", t: "Paste drop · " + esc(dropPlace(clipO).city || dropWho(clipO)), hl: 1 });
   if (!hasChip && cv && cv.text && String(cv.text).trim() && !cellOff) items.push({ a: "toload", t: "Turn into load" });
   // A note can carry a PO / PU # and Delivery # for the driver; they go out with Publish Schedule.
-  var realTruck = DB.trucks.some(function (t) { return t.id === truckId; }), fmN = (cv && cv.fmt) || {};
   if (!hasChip && !cellOff && !isOff && realTruck && !many) items.push({ a: "nums", t: fmN.pu || fmN.del ? "Edit numbers" : "Add numbers" });
+  }
   var colT = realTruck && DB.trucks.filter(function (t) { return t.id === truckId; })[0];
   if (colT) items.push({ a: "pubtruck", t: "Publish " + (dFirst(colT.driver_name) || "Truck " + colT.number) + " only" });
   var m = document.createElement("div");
   m.id = "ctxmenu"; m.className = "ctxmenu";
-  m.innerHTML = items.map(function (it) { return '<button data-a="' + it.a + '">' + it.t + "</button>"; }).join("");
+  m.innerHTML = items.map(function (it) { return '<button data-a="' + it.a + '"' + (it.hl ? ' class="hl"' : "") + ">" + it.t + "</button>"; }).join("");
   document.body.appendChild(m);
   var r = m.getBoundingClientRect();
   m.style.left = Math.min(x, window.innerWidth - r.width - 8) + "px";
@@ -208,6 +215,10 @@ function openCtxMenu(x, y, key) {
     else if (a === "neworder") newOrderModal(key);
     else if (a === "pubtruck") publishTruckAsk(truckId);
     else if (a === "clear") clearCellKey(key);
+    else if (a === "dropopen") openOrder(dropOid);
+    else if (a === "dropcopy") { DROP_CLIP = dropOid || (cv && cv.oid); var co = order(DROP_CLIP); toast("Drop copied: " + (co ? dropLabel(co).replace(/^DROP: /, "") : "") + ". Right-click a cell > Paste drop."); }
+    else if (a === "dropdel") removeDrop(key);
+    else if (a === "droppaste") placeDrop(key, DROP_CLIP);
   });
 }
 /* The keys a color/action applies to: the multi-selection if the acted-on cell

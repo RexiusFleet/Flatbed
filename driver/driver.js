@@ -438,6 +438,14 @@
                     S.loadKeys[k] = true; S.loadOrder[k] = l.order_ids[0]; S.loadKind[k] = kinds[l.order_ids[0]] || "ext";
                     if (byLoad[l.id]) { S.stopsByKey[k] = byLoad[l.id]; S.stopsByOrder[l.order_ids[0]] = byLoad[l.id]; }
                 });
+                // Drop days (a load's drop put on another day or truck): the cell works like the load (numbers, Scan POD saved to it),
+                // and shows only the drop. The bag plant page keeps them as plain text.
+                S.dropKeys = {};
+                var drops = (!BAG_PLANT && S.payload && S.payload.drops) || {};
+                Object.keys(drops).forEach(function (k) {
+                    if (S.loadKeys[k] || !S.orders[drops[k]]) return;
+                    S.loadKeys[k] = true; S.loadOrder[k] = drops[k]; S.loadKind[k] = kinds[drops[k]] || "ext"; S.dropKeys[k] = true;
+                });
             }
             S.loading = false;
             reconcileWho();
@@ -556,6 +564,7 @@
     function lsHtml(lines) { return lines.filter(Boolean).map(function (l) { return '<div class="ls">' + l + "</div>"; }).join(""); }
     function tabChipHtml(key, r) {
         var o = orderForKey(key);
+        if (o && S.dropKeys && S.dropKeys[key]) return dropCardHtml(o, key, r);
         if (o && o.kind !== "internal" && !o.is_transfer) {
             // The PICK: and DROP: labels always print, even when empty, so the layout
             // reads the same on every load.
@@ -582,6 +591,16 @@
         // Bag orders: the same EARLY / ANYTIME and FORKLIFT boxes as Current Week.
         var fl = flagsHtml((o && o.kind === "internal" && !o.is_transfer ? bagFlags(o) : []).concat(loadFlags(o)));
         return loadTextHtml(r.chip) + (fl ? '<div style="margin-top:6px">' + fl + "</div>" : "");
+    }
+    // A Deliver: what dispatch typed in the cell (if anything), then only where the load goes (the delivery, its phone and
+    // appointment), and whose load it is.
+    function dropCardHtml(o, key, r) {
+        var bag = o.kind === "internal" && !o.is_transfer, day = key.split("|")[1];
+        var who = o.is_transfer ? (o.notes || "Internal Freight") : bag ? (o.customer_name || "") : (o.broker_name || "");
+        var drop = stopLine(o.delivery_name || (bag ? o.customer_name : ""), o.delivery_address, o.delivery_city || (bag ? o.cust_city : ""), o.delivery_state || (bag ? o.cust_state : ""));
+        return (r && r.drop_note ? '<div class="drop-note">' + esc(r.drop_note) + "</div>" : "") +
+            '<div class="drop-tag-row"><span class="drop-tag">DELIVER</span>' + esc(who) + "</div>" +
+            lsHtml(["<b>DROP:</b> " + esc(drop) + placePhone(o.delivery_location_id, o.delivery_phone) + apptTag(apptLabel(o, "drop", day))]) + flagsHtml(loadFlags(o));
     }
     function ordNo(o) { return o && o.rexius_order_no || ""; }
     function rexiusOrderNo(key) { return ordNo(orderForKey(key)); }
@@ -784,6 +803,15 @@
                     var go = open ? ' role="button" tabindex="0" data-go="' + esc(t.truck) + "|" + ds + '"' : "";
                     // Drivers: tapping a load opens its full card in a pop-up (loadpop.js), any driver's load.
                     if (!isBagPlant() && window.Dept12LoadPop) go = ' role="button" tabindex="0" data-popkey="' + esc(key) + '"';
+                    // A Deliver: one chip, dispatch's note (typed in the cell) on top, then where it goes; tapping it opens the card.
+                    if (ord && S.dropKeys && S.dropKeys[key]) {
+                        var dbag = ord.kind === "internal" && !ord.is_transfer;
+                        h += '<td><div class="cell"><div class="chip dropchip"' + go + ' style="--edge:' + esc(t.driver_color || r.color || "var(--ext)") + '">' +
+                            (r.drop_note ? '<div class="drop-note">' + esc(r.drop_note) + "</div>" : "") + '<div class="who"><span class="drop-tag">DELIVER</span>' +
+                            esc(ord.is_transfer ? (ord.notes || "Internal Freight") : dbag ? (ord.customer_name || "") : (ord.broker_name || "")) + '</div><div class="meta meta-2line meta-route"><span class="route-line">' +
+                            esc(cityState(ord.delivery_city || (dbag ? ord.cust_city : ""), ord.delivery_state || (dbag ? ord.cust_state : ""))) + "</span></div></div></div></td>";
+                        return;
+                    }
                     // Bag plant: the dashboard's chip (title, City → City, order numbers,
                     // flags), big for bag orders and Internal Freight (the bag people load it), quieter for everything else.
                     if (ord && (isBagPlant() || (ord.kind !== "internal" && !ord.is_transfer))) {

@@ -108,6 +108,9 @@ function cellInner(key, drv) {
   var v = CELLS[key];
   if (!v) return offLabelFor(key);
   if (v.oid) { var o = order(v.oid); if (o) return drv ? drvCwChipHtml(o, key) : chipHtml(o, true, 'data-from="' + key + '"', v.cat, v.fmt, pushColorFor(o, v), v.pushedAt || false); }
+  var dOid = dropOf(key), dro = dOid && order(dOid);
+  if (dro && drv) return dropChipHtml(dro, v.text);   // Current Week: one chip, the note inside, like the drivers' page
+  var dropH = dro ? '<div class="drop-half">' + dropChipHtml(dro) + "</div>" : "";   // a Deliver (16-drops.js), under the typed text
   if (v.fmt && v.fmt.off) return '<div class="off-label">' + esc((v.text || "").trim() || "OFF") + "</div>";
   var fill = effFill(v), fm = v.fmt || {};
   var st = "";
@@ -117,7 +120,7 @@ function cellInner(key, drv) {
   if (fm.italic) st += "font-style:italic;";
   if (fm.size) { var _fs = parseInt(fm.size, 10); if (_fs > 0) st += "font-size:" + _fs + "px;"; }
   if (cssFont(fm.font)) st += "font-family:" + cssFont(fm.font) + ";";
-  return '<div class="txt"' + (st ? ' style="' + st + '"' : "") + ">" + esc(v.text || "") + "</div>" + noteNumsHtml(fm, st);
+  return '<div class="txt"' + (st ? ' style="' + st + '"' : "") + ">" + esc(v.text || "") + "</div>" + noteNumsHtml(fm, st) + dropH;
 }
 // PO / PU # and Delivery # on a note (right-click > Add numbers): a small line under the text. The driver's tab shows them like a load's.
 function noteNumsHtml(fm, st) {
@@ -964,6 +967,16 @@ function dvNum(o, val) {
   return '<div class="dv-cell dv-num mono" data-oid="' + o.id + '" title="Open this load to edit">' + esc(val || "") + "</div>";
 }
 function dvSlotCellsHtml(key) {
+  var dro = dropOf(key) && order(dropOf(key));
+  if (dro) {   // a drop day: the drop card the driver gets, and the load's numbers (edited on the load)
+    var dp = dropPlace(dro), dsc = [dp.city, dp.state].filter(Boolean).join(", ");
+    return '<div class="dv-cell" data-key="' + key + '"><div class="load-txt unfilled">' + (String(CELLS[key].text || "").trim() ? '<div class="drop-note">' + esc(CELLS[key].text) + "</div>" : "") + '<b>DROP:</b> ' + esc([dp.name, dp.address, dsc].filter(Boolean).join(", ") || "(no drop on the load)") +
+      dvPhone(dro, dp.id) + (dro.drop_appt_text ? ' <span class="appt">APPT ' + esc(dro.drop_appt_text) + "</span>" : "") +
+      '<div class="chip-scan"><button class="btn sm dv-dead" tabindex="-1" title="Drivers use this on their own page">Scan POD</button>' + dvScanStatusHtml(dro.id) + "</div></div></div>" +
+      dvNum(dro, dro.rexius_order_no) + '<div class="dv-cell">' + esc(dro.driver_note || "") + "</div>" +
+      dvNum(dro, isExt(dro) ? dro.po_number : "") + dvNum(dro, isExt(dro) ? dro.delivery_number : "") + dvNum(dro, isExt(dro) ? dro.broker_load_no : "") +
+      '<div class="dv-cell">' + dvDriverNotesHtml(dro.id) + "</div>";
+  }
   var v = CELLS[key], o = v && v.oid ? order(v.oid) : null, truck = truckById(key.split("|")[0]);
   var ch = dvChip(o, v, truck, key.split("|")[1]);
   var chipBody = ch.html ? '<div class="load-txt' + (ch.color ? "" : " unfilled") + '"' +

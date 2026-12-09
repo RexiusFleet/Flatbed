@@ -628,6 +628,9 @@ table.data.sheet td[data-field]{vertical-align:top}
 .ctxmenu button:hover{background:var(--panel-2)}
 .ctxmenu button.bad{color:var(--bad)}
 .ctxmenu button.bad:hover{background:color-mix(in srgb,var(--bad) 12%,transparent)}
+/* Deliver actions (Copy / Paste / Remove deliver): accent-tinted so they stand out from Copy chip */
+.ctxmenu button.hl{background:color-mix(in srgb,var(--brand) 15%,transparent);font-weight:600}
+.ctxmenu button.hl:hover{background:color-mix(in srgb,var(--brand) 26%,transparent)}
 /* Truck off for the day (D65) — red stripes plus one bold "OFF" centered in
    the day (offLabelFor). One look on every screen: .off-hatch for the stripes,
    .off-label for the word. Built from --bad so it holds up in dark mode. */
@@ -2353,3 +2356,28 @@ body.shop-on main{display:none}
 @media(max-width:600px){.shop-toolbar h2{display:none}.shop-toolbar{flex-wrap:nowrap}}
 .shop-toolbar .rpt-seg button{white-space:nowrap}
 @media(max-width:600px){.shop-toolbar [data-shopreload]{display:none}}
+
+/* Drop days (16-drops.js): a load's drop on another day or truck. Same shape as a load chip, but a dashed outline in the
+   load's color and a small DROP tag, so it never reads as a second load. Dashboard, Current Week and the drivers' page. */
+.dropchip{position:relative;text-align:left;width:100%;background:var(--panel);border:1.5px dashed var(--edge,var(--ink-3));
+  border-radius:var(--r-sm);padding:3px 6px;cursor:default}
+.chip.dropchip{border:1.5px dashed var(--edge,var(--ink-3));background:var(--panel);color:var(--ink)}
+.dropchip .who{font-size:var(--fs-label);font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.3}
+.dropchip .meta{font-family:var(--mono);font-size:var(--fs-caption);color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drop-tag{display:inline-block;font-family:var(--font);font-size:9px;font-weight:800;letter-spacing:.06em;line-height:1.5;padding:0 4px;margin-right:5px;
+  border-radius:var(--r-sm);background:var(--ink);color:var(--panel);vertical-align:1px}
+.drop-tag-row{font-weight:650;margin-bottom:5px}
+.drop-days .drop-day-row{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:var(--fs-body-sm)}
+.drop-days .drop-day-row span{flex:1}
+.drop-days .drop-hint{font-size:var(--fs-label);color:var(--ink-3);margin:0 0 6px;line-height:1.4}
+.drop-days .drop-add{display:flex;gap:6px;align-items:center;margin-top:6px}
+.drop-days .drop-add input{width:110px}
+.drop-days .drop-add select{flex:1;min-width:0}
+/* A Deliver sits on the bottom half of its cell, under whatever is typed there (the typed text is the note for the driver). */
+.drop-half{margin-top:4px}
+.drop-note{white-space:pre-line;font-weight:600;margin-bottom:5px}
+td .cell > .txt.drop-note{margin-bottom:4px}
+/* A Deliver sits on the bottom half of its cell, under whatever is typed there (the typed text is the note for the driver). */
+.drop-half{margin-top:4px}
+.drop-note{white-space:pre-line;font-weight:600;margin-bottom:5px}
+.dropchip .drop-note{font-size:var(--fs-label);font-weight:600;margin-bottom:3px;line-height:1.3}

@@ -1266,6 +1266,7 @@ function clearCellOp(td) {
              undo: function () { return gridCellSet(table, id, field, prev).then(function (row) { showCellValue(td, prev); return row; }); } };
   }
   var k = td.dataset.key, cur = CELLS[k];
+  if (dropOf(k)) return dropClearOp(k);   // a drop day goes away whole (its link too)
   if (cur && cur.oid) { var oid = cur.oid;
     return { do: function () { return moveLoad(oid, k, "STAGE"); },
              undo: function () { return moveLoad(oid, "STAGE", k); } }; }

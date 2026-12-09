@@ -234,6 +234,7 @@ function openInternalOrder(o) {
   h += "</details>";
 
   // What the driver sent in (notes, POD/BOL scans), right above Documents.
+  h += dropDaysHtml(o.id);
   h += driverNotesHtml(o.id) + driverScansHtml(o.id);
   h += '<div><div class="sec-h">Documents — ' + ds.length + "</div>" +
     '<div class="doclist" id="dw-docs">';
@@ -603,6 +604,7 @@ function openTransferOrder(o) {
     "</div></div>";
 
   // No Documents section on transfers — driver notes/scans go last.
+  h += dropDaysHtml(o.id);
   h += driverNotesHtml(o.id) + driverScansHtml(o.id);
   h += "</div>";
   setDrawerHtml(h);
@@ -670,6 +672,7 @@ function openOrder(oid) {
   h += pnSectionHtml(o);
 
   // What the driver sent in (notes, POD/BOL scans), right above Documents.
+  h += dropDaysHtml(o.id);
   h += driverNotesHtml(o.id) + driverScansHtml(o.id);
   h += '<div><div class="sec-h">Documents — ' + ds.length + "</div>" +
     '<div class="doclist" id="dw-docs">';

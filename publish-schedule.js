@@ -49,6 +49,17 @@ function internalChipText(o, pallets = null) {
 function transferChipText(o, compact) {
   return [o.notes, compact || !o.notes ? o.driver_note : ""].filter(Boolean).join("\n") || "(no load info)";
 }
+// A drop day (right-click a load > Copy Drop, then Paste Drop on any truck and day): only where the load goes. The driver's own
+// tab gets the delivery address, phone and appointment; Current Week a short "DROP" line. The numbers and Dispatch Note ride
+// in the row's own columns, like a load's.
+function dropChipText(o, compact) {
+  const bag = o.kind === "internal" && !o.is_transfer;
+  const name = o.delivery_name || (bag ? o.customer_name : "") || "";
+  const city = o.delivery_city || (bag ? o.cust_city : ""), st = o.delivery_state || (bag ? o.cust_state : "");
+  const who = o.is_transfer ? (o.notes || "Internal Freight") : o.kind === "external" ? (o.broker_name || "") : (o.customer_name || "");
+  if (compact) return ["DROP \u00B7 " + (who || name || "load"), [s(name), [s(city), s(st)].filter(Boolean).join(", ")].filter(Boolean).join(" \u00B7 ")].filter(Boolean).join("\n");
+  return ["DROP: " + (fmtLocation(name, o.delivery_address, city, st, o.delivery_phone) || "(no drop on the load)"), who ? "Load: " + who : ""].filter(Boolean).join("\n\n");
+}
 function driverChipText(o, pallets, stops) {
   if (o.is_transfer) return transferChipText(o, false);
   if (o.kind === "external") {
@@ -120,6 +131,7 @@ function buildPayload(dates, data) {
   for (const n of data.notes) notesByKey.set(`${n.truck_id}|${n.scheduled_date}|${n.slot}`, n);
   const offByKey = new Set(data.off_days.map((o) => `${o.truck_id}|${o.off_date}`));
   const orders = new Map(data.orders.map((o) => [o.id, o]));
+  const drops = {};   // "truck|date|slot" -> order id, for the drivers' page (a drop day's card, Scan POD saved to the load)
   const stopsByLoad = /* @__PURE__ */ new Map();
   for (const st of data.stops) {
     if (!stopsByLoad.has(st.load_id)) stopsByLoad.set(st.load_id, []);
@@ -138,7 +150,7 @@ function buildPayload(dates, data) {
   const dayMax = /* @__PURE__ */ new Map();
   const bumpDay = (dt, slot) => { if (inRange.has(dt) && slot > (dayMax.get(dt) || 3) && slot <= 24) dayMax.set(dt, slot); };
   for (const l of data.loads) bumpDay(l.scheduled_date, l.slot);
-  for (const n of data.notes) if (n.body || (n.fmt && (n.fmt.off || n.fmt.fill)) || n.cat_color) bumpDay(n.scheduled_date, n.slot);
+  for (const n of data.notes) if (n.body || (n.fmt && (n.fmt.off || n.fmt.fill || n.fmt.drop)) || n.cat_color) bumpDay(n.scheduled_date, n.slot);
   const daySlots = dates.map((dt) => dayMax.get(dt) || 3);
   const perDay = Math.max(3, ...daySlots);
   const truckRows = (t, compact = false) => {
@@ -192,6 +204,18 @@ function buildPayload(dates, data) {
             row.chip = s(note.body) || "OFF";
             row.color = TRUCK_OFF_COLOR;
             row.off_cell = true;
+          } else if (note && nf.drop && orders.get(nf.drop)) {
+            // a Deliver: whatever is typed in the cell (a note for the driver: grab Wayne's trailer first) on top, then where it goes
+            const dro = orders.get(nf.drop);
+            row.chip = [s(note.body), dropChipText(dro, compact)].filter(Boolean).join("\n\n");
+            row.drop_note = s(note.body);
+            row.color = chipFill(dro, t.driver_color);
+            row.drop = dro.id;
+            if (t.truck_id) drops[`${t.truck_id}|${dt}|${slot}`] = dro.id;
+            if (!compact) {
+              if (dro.kind === "external") { row.po_number = dro.po_number || ""; row.delivery_number = dro.delivery_number || ""; }
+              row.notes = [dro.driver_note].filter(Boolean).join(" \xB7 ");
+            }
           } else if (note && (note.body || nf.fill || note.cat_color)) {
             // a typed cell, or a cell that is only colored: the color goes out with or without text
             row.chip = note.body || "";
@@ -234,7 +258,8 @@ function buildPayload(dates, data) {
     dates,
     drivers,
     current_week: currentWeek,
-    outside
+    outside,
+    drops
   };
 }
 /* Before anything is published, every color must be a real hex color and every link a plain https:// address. The driver and
@@ -254,6 +279,12 @@ async function push(d, rpc) {
   if (start !== null && !/^\d{4}-\d{2}-\d{2}$/.test(String(start))) throw new Error("start_date must be YYYY-MM-DD");
   var dates = await rpc("driver_week_dates", { p_start: start, p_count: parseInt(d.days == null ? 3 : d.days, 10) || 3 });
   var data = await rpc("driver_week_data", { p_from: dates[0], p_to: dates[dates.length - 1] });
+  // A drop day whose load isn't in these days: the dashboard adds the load's details (they go out with the published copy).
+  if (window.dept12DropOrders && data && data.notes && data.orders) {
+    var have = {}; data.orders.forEach(function (o) { have[o.id] = 1; });
+    var need = data.notes.filter(function (n) { return n.fmt && n.fmt.drop && !have[n.fmt.drop]; }).map(function (n) { return n.fmt.drop; });
+    if (need.length) data.orders = data.orders.concat(window.dept12DropOrders(need.filter(function (id, i) { return need.indexOf(id) === i; })));
+  }
   return cleanPayload(buildPayload(dates, data));
 }
 
