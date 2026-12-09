@@ -3114,7 +3114,14 @@ function trfLoad() {
     .then(function () { TRF.loaded = true; TRF.loading = false; if (SUB === "transfers" || SUB === "int" || SUB === "xfer") render(); });
 }
 function trfDay(ts) { return rptIso(new Date(ts)); }   // the local calendar day a timestamp falls on
-function trfDept(v) { v = String(v == null ? "" : v).trim(); return !v ? "(no department)" : /^\d+$/.test(v) ? "Dept " + v : v; }
+// A bare department code ("07", on bag orders and older internal freight) is the department whose name ends in that code
+// ("Bagger - 07"), so the two never show as separate departments; a code with no such department reads "Dept 07".
+function trfDept(v) {
+  v = String(v == null ? "" : v).trim(); if (!v) return "(no department)";
+  if (!/^\d+$/.test(v)) return v;
+  var hit = (DB.departments || []).filter(function (d) { var m = /(\d+)\s*$/.exec(d.name || ""); return m && +m[1] === +v; })[0];
+  return hit ? hit.name : "Dept " + v;
+}
 function trfMoney(n) { return fmtMoney(n); }
 /* What is due: delivered, not cancelled, bag or internal freight, not in a batch yet, delivered inside the From and Through dates (no From = everything not transferred yet).
    Also, for orders ALREADY transferred: if the cost has changed since (or the order was cancelled), the difference is flagged, and it goes out as an adjustment (plus or
@@ -3142,7 +3149,7 @@ function trfDue() {
   };
   (REP.data || []).forEach(function (r) {
     if (r.order_type !== "Bag Order" && r.order_type !== "Internal Freight") return;
-    var d = r.delivery_date ? String(r.delivery_date).slice(0, 10) : "", id = r.order_id, dep = trfDept(r.pivot_department), trk = r.truck_number || "(no truck)", mi = rptNum(r.miles) || 0;
+    var d = r.delivery_date ? String(r.delivery_date).slice(0, 10) : "", id = r.order_id, dep = trfDept(r.pivot_department || (r.order_type === "Bag Order" && (/^(\d{2})-/.exec(r.rexius_order_no || "") || [])[1]) || ""), trk = r.truck_number || "(no truck)", mi = rptNum(r.miles) || 0;
     var oo = id ? order(id) : null, no = r.rexius_order_no || r.broker_load_no || (oo && oo.transfer_no) || "";
     if (id && TRF.done[id]) {
       var rec = TRF.amt[id]; if (!rec) return;
