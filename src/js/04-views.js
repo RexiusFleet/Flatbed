@@ -975,9 +975,10 @@ function dvNum(o, val) {
 function dvSlotCellsHtml(key) {
   var dro = dropOf(key) && order(dropOf(key));
   if (dro) {   // a drop day: the drop card the driver gets, and the load's numbers (edited on the load)
-    var dp = dropPlace(dro), dsc = [dp.city, dp.state].filter(Boolean).join(", ");
-    return '<div class="dv-cell" data-key="' + key + '"><div class="load-txt unfilled">' + (String(CELLS[key].text || "").trim() ? '<div class="drop-note">' + esc(CELLS[key].text) + "</div>" : "") + '<b>DROP:</b> ' + esc([dp.name, dp.address, dsc].filter(Boolean).join(", ") || "(no drop on the load)") +
-      dvPhone(dro, dp.id) + (dro.drop_appt_text ? ' <span class="appt">APPT ' + esc(dro.drop_appt_text) + "</span>" : "") +
+    var dwh = legWhich(key), dp = legPlace(dro, dwh), dsc = [dp.city, dp.state].filter(Boolean).join(", "), dap = apptGet(dro.id, dwh);
+    return '<div class="dv-cell" data-key="' + key + '"><div class="load-txt unfilled">' + (String(CELLS[key].text || "").trim() ? '<div class="drop-note">' + esc(CELLS[key].text) + "</div>" : "") +
+      '<span class="drop-tag">' + legTag(legWhich(key)) + "</span>" + esc(dropWho(dro)) + "<br><b>" + (legWhich(key) === "pick" ? "PICK:" : "DROP:") + "</b> " + esc([dp.name, dp.address, dsc].filter(Boolean).join(", ") || "(not set on the load)") +
+      dvPhone(dro, dp.id) + (dap ? ' <span class="appt">APPT ' + esc(dap) + "</span>" : "") +
       '<div class="chip-scan"><button class="btn sm dv-dead" tabindex="-1" title="Drivers use this on their own page">Scan POD</button>' + dvScanStatusHtml(dro.id) + "</div></div></div>" +
       dvNum(dro, dro.rexius_order_no) + '<div class="dv-cell">' + esc(dro.driver_note || "") + "</div>" +
       dvNum(dro, isExt(dro) ? dro.po_number : "") + dvNum(dro, isExt(dro) ? dro.delivery_number : "") + dvNum(dro, isExt(dro) ? dro.broker_load_no : "") +

@@ -440,11 +440,13 @@
                 });
                 // Drop days (a load's drop put on another day or truck): the cell works like the load (numbers, Scan POD saved to it),
                 // and shows only the drop. The bag plant page keeps them as plain text.
-                S.dropKeys = {};
-                var drops = (!BAG_PLANT && S.payload && S.payload.drops) || {};
-                Object.keys(drops).forEach(function (k) {
-                    if (S.loadKeys[k] || !S.orders[drops[k]]) return;
-                    S.loadKeys[k] = true; S.loadOrder[k] = drops[k]; S.loadKind[k] = kinds[drops[k]] || "ext"; S.dropKeys[k] = true;
+                S.dropKeys = {};   // key -> "drop" (a Deliver) or "pick" (a Load)
+                [["drop", (!BAG_PLANT && S.payload && S.payload.drops) || {}], ["pick", (!BAG_PLANT && S.payload && S.payload.picks) || {}]].forEach(function (pr) {
+                    var m = pr[1];
+                    Object.keys(m).forEach(function (k) {
+                        if (S.loadKeys[k] || !S.orders[m[k]]) return;
+                        S.loadKeys[k] = true; S.loadOrder[k] = m[k]; S.loadKind[k] = kinds[m[k]] || "ext"; S.dropKeys[k] = pr[0];
+                    });
                 });
             }
             S.loading = false;
@@ -594,13 +596,29 @@
     }
     // A Deliver: what dispatch typed in the cell (if anything), then only where the load goes (the delivery, its phone and
     // appointment), and whose load it is.
+    // Where a Load half picks up ("pick") or a Deliver half drops ("drop"): name, address, city, state, phone, place id.
+    function legInfo(o, which) {
+        var bag = o.kind === "internal" && !o.is_transfer;
+        if (which === "pick") return { name: o.pickup_name || "", address: o.pickup_address, city: o.pickup_city, state: o.pickup_state, phone: o.pickup_phone, id: o.pickup_location_id };
+        return { name: o.delivery_name || (bag ? o.customer_name : "") || "", address: o.delivery_address, city: o.delivery_city || (bag ? o.cust_city : ""),
+            state: o.delivery_state || (bag ? o.cust_state : ""), phone: o.delivery_phone, id: o.delivery_location_id };
+    }
+    // The arrow on a half points at the full load: down when it is on a later day, up when earlier, sideways on the same day.
+    // None when the load itself isn't in what was published.
+    function legArrow(oid, key) {
+        var at = Object.keys(S.loadOrder).filter(function (k) { return S.loadOrder[k] === oid && !(S.dropKeys && S.dropKeys[k]); })[0];
+        if (!at) return "";
+        var d0 = at.split("|")[1], d1 = key.split("|")[1];
+        return d0 > d1 ? " \u2193" : d0 < d1 ? " \u2191" : " \u2192";
+    }
+    function legWho(o) { return o.is_transfer ? (o.notes || "Internal Freight") : o.kind === "internal" ? (o.customer_name || "") : (o.broker_name || ""); }
     function dropCardHtml(o, key, r) {
-        var bag = o.kind === "internal" && !o.is_transfer, day = key.split("|")[1];
-        var who = o.is_transfer ? (o.notes || "Internal Freight") : bag ? (o.customer_name || "") : (o.broker_name || "");
-        var drop = stopLine(o.delivery_name || (bag ? o.customer_name : ""), o.delivery_address, o.delivery_city || (bag ? o.cust_city : ""), o.delivery_state || (bag ? o.cust_state : ""));
-        return (r && r.drop_note ? '<div class="drop-note">' + esc(r.drop_note) + "</div>" : "") +
-            '<div class="drop-tag-row"><span class="drop-tag">DELIVER</span>' + esc(who) + "</div>" +
-            lsHtml(["<b>DROP:</b> " + esc(drop) + placePhone(o.delivery_location_id, o.delivery_phone) + apptTag(apptLabel(o, "drop", day))]) + flagsHtml(loadFlags(o));
+        var which = S.dropKeys[key] === "pick" ? "pick" : "drop", day = key.split("|")[1], p = legInfo(o, which);
+        return '<div class="leg-card">' + (r && r.drop_note ? '<div class="drop-note">' + esc(r.drop_note) + "</div>" : "") +
+            '<div class="drop-tag-row"><span class="drop-tag">' + (which === "pick" ? "LOAD" : "DELIVER") + legArrow(o.id, key) + "</span>" + esc(legWho(o)) + "</div>" +
+            // its own appointment (the pickup's on a Load, the drop's on a Deliver) and TARP / CURTAIN VAN, spaced so no box touches another
+            lsHtml(["<b>" + (which === "pick" ? "PICK:" : "DROP:") + "</b> " + esc(stopLine(p.name, p.address, p.city, p.state)) + placePhone(p.id, p.phone) + apptTag(apptLabel(o, which, day))]) +
+            flagsHtml(loadFlags(o)) + "</div>";
     }
     function ordNo(o) { return o && o.rexius_order_no || ""; }
     function rexiusOrderNo(key) { return ordNo(orderForKey(key)); }
@@ -803,16 +821,22 @@
                     var go = open ? ' role="button" tabindex="0" data-go="' + esc(t.truck) + "|" + ds + '"' : "";
                     // Drivers: tapping a load opens its full card in a pop-up (loadpop.js), any driver's load.
                     if (!isBagPlant() && window.Dept12LoadPop) go = ' role="button" tabindex="0" data-popkey="' + esc(key) + '"';
-                    // A Deliver: one chip, dispatch's note (typed in the cell) on top, then where it goes; tapping it opens the card.
+                    // A Load or Deliver half: one chip, dispatch's note (typed in the cell) on top, then where it picks up / goes;
+                    // tapping it opens the card.
                     if (ord && S.dropKeys && S.dropKeys[key]) {
                         var dbag = ord.kind === "internal" && !ord.is_transfer, dext = ord.kind !== "internal" && !ord.is_transfer;
                         // colored like the load: an external load in the driver's color (tinted), a bag order or Internal Freight in its fill
-                        var dst = dext ? "--edge:" + esc(t.driver_color || "var(--ext)") + (t.driver_color ? ";background:color-mix(in srgb," + esc(t.driver_color) + " 17%,var(--panel))" : "")
-                            : r.color ? "--edge:" + esc(r.color) + ";" + fillStyle(r.color) : "--edge:var(--rule-2)";
-                        h += '<td><div class="cell"><div class="chip dropchip' + (!dext && r.color ? " filled" : "") + '"' + go + ' style="' + dst + '">' +
-                            (r.drop_note ? '<div class="drop-note">' + esc(r.drop_note) + "</div>" : "") + '<div class="who"><span class="drop-tag">DELIVER</span>' +
-                            esc(ord.is_transfer ? (ord.notes || "Internal Freight") : dbag ? (ord.customer_name || "") : (ord.broker_name || "")) + '</div><div class="meta meta-2line meta-route"><span class="route-line">' +
-                            esc(cityState(ord.delivery_city || (dbag ? ord.cust_city : ""), ord.delivery_state || (dbag ? ord.cust_state : ""))) + "</span></div></div></div></td>";
+                        // softer than the load itself, with no outline and a striped strip (app.css), so it never reads as a second load
+                        var dst = dext ? "--edge:" + esc(t.driver_color || "var(--ext)") + (t.driver_color ? ";background:color-mix(in srgb," + esc(t.driver_color) + " 9%,var(--panel))" : "")
+                            : r.color ? "--edge:" + esc(r.color) + ";background:color-mix(in srgb," + esc(r.color) + " 30%,var(--panel))" : "--edge:var(--rule-2)";
+                        // short on purpose (it is not the full load): the tag and customer, then the load's numbers; the address is on the card
+                        var dwh = S.dropKeys[key] === "pick" ? "pick" : "drop";
+                        h += '<td><div class="cell"><div class="chip dropchip' + (dext ? " xchip" : "") + '"' + go + ' style="' + dst + '">' +
+                            (r.drop_note ? '<div class="drop-note">' + esc(r.drop_note) + "</div>" : "") + '<div class="who"><span class="drop-tag leg-tag">' + (dwh === "pick" ? "LOAD" : "DELIVER") + legArrow(ord.id, key) + "</span>" +
+                            esc(legWho(ord)) + "</div>" +
+                            '<div class="meta leg-nums">' + esc(ord.is_transfer ? "" : dext ? [ord.broker_load_no || "no load #", ordNo(ord) || "no order #"].join(" \u00b7 ") : ordNo(ord) || "no order #") + "</div>" +
+                            // APPT (this half's own appointment), TARP, CURTAIN VAN: one row of boxes under everything, never on top of the text
+                            flagsHtml((apptLabel(ord, dwh, ds) ? ["APPT"] : []).concat(loadFlags(ord))) + "</div></div></td>";
                         return;
                     }
                     // Bag plant: the dashboard's chip (title, City → City, order numbers,

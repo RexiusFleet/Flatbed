@@ -175,17 +175,20 @@ function openCtxMenu(x, y, key) {
   var many = selectedKeys(key).length > 1, cellOff = cellIsOff(key);
   var items = [], dropOid = dropOf(key), dropO = dropOid && order(dropOid);
   var realTruck = DB.trucks.some(function (t) { return t.id === truckId; }), fmN = (cv && cv.fmt) || {};
-  // Drops (16-drops.js). After Deliver Load, the next right-click is only for placing it (or cancelling): a deliberate step.
-  var clipO = DROP_CLIP && order(DROP_CLIP);
+  // Load / Deliver halves (16-drops.js). After Load or Deliver Load, the next right-click is only for placing it (or cancelling):
+  // a deliberate step.
+  var clipO = DROP_CLIP && order(DROP_CLIP.oid);
   if (clipO) {
-    if (!many && dropCellFree(key)) items.push({ a: "droppaste", pill: "Paste Drop", t: esc([dropPlace(clipO).city, dropPlace(clipO).state].filter(Boolean).join(", ") || dropWho(clipO)) });
-    else items.push({ a: "", t: "Pick an empty cell for the drop", dim: 1 });
+    var cp = legPlace(clipO, DROP_CLIP.which);
+    if (!many && dropCellFree(key)) items.push({ a: "droppaste", pill: DROP_CLIP.which === "pick" ? "Paste Load" : "Paste Drop", t: esc([cp.city, cp.state].filter(Boolean).join(", ") || dropWho(clipO)) });
+    else items.push({ a: "", t: "Pick an empty cell for it", dim: 1 });
     items.push({ sep: 1 }, { a: "dropcancel", t: "Cancel" });
   } else if (dropO) {
-    items.push({ a: "dropcopy", pill: "Deliver Load" }, { sep: 1 }, { a: "dropopen", t: "Open order" }, { a: "dropdel", t: "Remove drop" });
+    items.push({ a: "pickcopy", pill: "Pickup Load" }, { a: "dropcopy", pill: "Deliver Load" }, { sep: 1 }, { a: "dropopen", t: "Open order" },
+      { a: "dropdel", t: legWhich(key) === "pick" ? "Remove load" : "Remove drop" });
     items.push({ a: "off", t: isOff ? "Clear whole day off" : "Mark whole day off" });
   } else {
-  if (hasChip) items.push({ a: "dropcopy", pill: "Deliver Load" }, { sep: 1 });
+  if (hasChip) items.push({ a: "pickcopy", pill: "Pickup Load" }, { a: "dropcopy", pill: "Deliver Load" }, { sep: 1 });
   // An empty cell: make a new order that goes right in it.
   if (!hasChip && !cellOff && !isOff && !many && !(cv && cv.text && String(cv.text).trim())) items.push({ a: "neworder", t: "New order" });
   // two ways to give time off: just these cells (a partial day), or the truck's whole day
@@ -225,10 +228,14 @@ function openCtxMenu(x, y, key) {
     else if (a === "pubtruck") publishTruckAsk(truckId);
     else if (a === "clear") clearCellKey(key);
     else if (a === "dropopen") openOrder(dropOid);
-    else if (a === "dropcopy") { DROP_CLIP = dropOid || (cv && cv.oid); var co = order(DROP_CLIP); toast("Deliver " + (co ? dropLabel(co).replace(/^DROP: /, "") : "this load") + ": right-click the cell to put it in (Esc cancels)."); }
-    else if (a === "dropcancel") { DROP_CLIP = null; toast("Deliver cancelled"); }
+    else if (a === "dropcopy" || a === "pickcopy") {
+      var cw = a === "pickcopy" ? "pick" : "drop", coid = dropOid || (cv && cv.oid), co = order(coid);
+      DROP_CLIP = { oid: coid, which: cw };
+      toast((cw === "pick" ? "Load at " : "Deliver to ") + (co ? dropLabel(co, cw) : "this load") + ": right-click the cell to put it in (Esc cancels).");
+    }
+    else if (a === "dropcancel") { DROP_CLIP = null; toast("Cancelled"); }
     else if (a === "dropdel") removeDrop(key);
-    else if (a === "droppaste") { var dc = DROP_CLIP; DROP_CLIP = null; placeDrop(key, dc); }
+    else if (a === "droppaste") { var dc = DROP_CLIP; DROP_CLIP = null; placeDrop(key, dc.oid, dc.which); }
   });
 }
 /* The keys a color/action applies to: the multi-selection if the acted-on cell

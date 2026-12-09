@@ -4104,9 +4104,10 @@ function dvNum(o, val) {
 function dvSlotCellsHtml(key) {
   var dro = dropOf(key) && order(dropOf(key));
   if (dro) {   // a drop day: the drop card the driver gets, and the load's numbers (edited on the load)
-    var dp = dropPlace(dro), dsc = [dp.city, dp.state].filter(Boolean).join(", ");
-    return '<div class="dv-cell" data-key="' + key + '"><div class="load-txt unfilled">' + (String(CELLS[key].text || "").trim() ? '<div class="drop-note">' + esc(CELLS[key].text) + "</div>" : "") + '<b>DROP:</b> ' + esc([dp.name, dp.address, dsc].filter(Boolean).join(", ") || "(no drop on the load)") +
-      dvPhone(dro, dp.id) + (dro.drop_appt_text ? ' <span class="appt">APPT ' + esc(dro.drop_appt_text) + "</span>" : "") +
+    var dwh = legWhich(key), dp = legPlace(dro, dwh), dsc = [dp.city, dp.state].filter(Boolean).join(", "), dap = apptGet(dro.id, dwh);
+    return '<div class="dv-cell" data-key="' + key + '"><div class="load-txt unfilled">' + (String(CELLS[key].text || "").trim() ? '<div class="drop-note">' + esc(CELLS[key].text) + "</div>" : "") +
+      '<span class="drop-tag">' + legTag(legWhich(key)) + "</span>" + esc(dropWho(dro)) + "<br><b>" + (legWhich(key) === "pick" ? "PICK:" : "DROP:") + "</b> " + esc([dp.name, dp.address, dsc].filter(Boolean).join(", ") || "(not set on the load)") +
+      dvPhone(dro, dp.id) + (dap ? ' <span class="appt">APPT ' + esc(dap) + "</span>" : "") +
       '<div class="chip-scan"><button class="btn sm dv-dead" tabindex="-1" title="Drivers use this on their own page">Scan POD</button>' + dvScanStatusHtml(dro.id) + "</div></div></div>" +
       dvNum(dro, dro.rexius_order_no) + '<div class="dv-cell">' + esc(dro.driver_note || "") + "</div>" +
       dvNum(dro, isExt(dro) ? dro.po_number : "") + dvNum(dro, isExt(dro) ? dro.delivery_number : "") + dvNum(dro, isExt(dro) ? dro.broker_load_no : "") +
@@ -12563,17 +12564,20 @@ function openCtxMenu(x, y, key) {
   var many = selectedKeys(key).length > 1, cellOff = cellIsOff(key);
   var items = [], dropOid = dropOf(key), dropO = dropOid && order(dropOid);
   var realTruck = DB.trucks.some(function (t) { return t.id === truckId; }), fmN = (cv && cv.fmt) || {};
-  // Drops (16-drops.js). After Deliver Load, the next right-click is only for placing it (or cancelling): a deliberate step.
-  var clipO = DROP_CLIP && order(DROP_CLIP);
+  // Load / Deliver halves (16-drops.js). After Load or Deliver Load, the next right-click is only for placing it (or cancelling):
+  // a deliberate step.
+  var clipO = DROP_CLIP && order(DROP_CLIP.oid);
   if (clipO) {
-    if (!many && dropCellFree(key)) items.push({ a: "droppaste", pill: "Paste Drop", t: esc([dropPlace(clipO).city, dropPlace(clipO).state].filter(Boolean).join(", ") || dropWho(clipO)) });
-    else items.push({ a: "", t: "Pick an empty cell for the drop", dim: 1 });
+    var cp = legPlace(clipO, DROP_CLIP.which);
+    if (!many && dropCellFree(key)) items.push({ a: "droppaste", pill: DROP_CLIP.which === "pick" ? "Paste Load" : "Paste Drop", t: esc([cp.city, cp.state].filter(Boolean).join(", ") || dropWho(clipO)) });
+    else items.push({ a: "", t: "Pick an empty cell for it", dim: 1 });
     items.push({ sep: 1 }, { a: "dropcancel", t: "Cancel" });
   } else if (dropO) {
-    items.push({ a: "dropcopy", pill: "Deliver Load" }, { sep: 1 }, { a: "dropopen", t: "Open order" }, { a: "dropdel", t: "Remove drop" });
+    items.push({ a: "pickcopy", pill: "Pickup Load" }, { a: "dropcopy", pill: "Deliver Load" }, { sep: 1 }, { a: "dropopen", t: "Open order" },
+      { a: "dropdel", t: legWhich(key) === "pick" ? "Remove load" : "Remove drop" });
     items.push({ a: "off", t: isOff ? "Clear whole day off" : "Mark whole day off" });
   } else {
-  if (hasChip) items.push({ a: "dropcopy", pill: "Deliver Load" }, { sep: 1 });
+  if (hasChip) items.push({ a: "pickcopy", pill: "Pickup Load" }, { a: "dropcopy", pill: "Deliver Load" }, { sep: 1 });
   // An empty cell: make a new order that goes right in it.
   if (!hasChip && !cellOff && !isOff && !many && !(cv && cv.text && String(cv.text).trim())) items.push({ a: "neworder", t: "New order" });
   // two ways to give time off: just these cells (a partial day), or the truck's whole day
@@ -12613,10 +12617,14 @@ function openCtxMenu(x, y, key) {
     else if (a === "pubtruck") publishTruckAsk(truckId);
     else if (a === "clear") clearCellKey(key);
     else if (a === "dropopen") openOrder(dropOid);
-    else if (a === "dropcopy") { DROP_CLIP = dropOid || (cv && cv.oid); var co = order(DROP_CLIP); toast("Deliver " + (co ? dropLabel(co).replace(/^DROP: /, "") : "this load") + ": right-click the cell to put it in (Esc cancels)."); }
-    else if (a === "dropcancel") { DROP_CLIP = null; toast("Deliver cancelled"); }
+    else if (a === "dropcopy" || a === "pickcopy") {
+      var cw = a === "pickcopy" ? "pick" : "drop", coid = dropOid || (cv && cv.oid), co = order(coid);
+      DROP_CLIP = { oid: coid, which: cw };
+      toast((cw === "pick" ? "Load at " : "Deliver to ") + (co ? dropLabel(co, cw) : "this load") + ": right-click the cell to put it in (Esc cancels).");
+    }
+    else if (a === "dropcancel") { DROP_CLIP = null; toast("Cancelled"); }
     else if (a === "dropdel") removeDrop(key);
-    else if (a === "droppaste") { var dc = DROP_CLIP; DROP_CLIP = null; placeDrop(key, dc); }
+    else if (a === "droppaste") { var dc = DROP_CLIP; DROP_CLIP = null; placeDrop(key, dc.oid, dc.which); }
   });
 }
 /* The keys a color/action applies to: the multi-selection if the acted-on cell
@@ -16204,17 +16212,26 @@ document.addEventListener("contextmenu", function (e) {
   openMenu(e.clientX, e.clientY, items);
 }, true);
 
-/* ── Drop days (2026-12-09) ───────────────────────────────────────────────
-   A load that runs into another day (picked up 12/8, delivered 12/9), or a load another driver finishes (a trailer swap):
-   right-click the load > Copy Drop, then right-click an empty cell on any truck and day > Paste Drop. Or use Add Drop Day in
-   the load's side window. The cell shows a DROP chip linked to the load. Publish sends it as a drop card on that driver's
-   page: the delivery name, address and phone, the drop appointment, the load's numbers and its Dispatch Note, and Scan POD
-   (saved to the load). A drop is kept as a schedule note on the cell: its text ("DROP: ...") is what older pages show, and
-   fmt.drop links it to the order. It is not a second load: miles, billing and the trackers don't count it. */
-var DROP_CLIP = null;   // the order id Copy Drop took
+/* ── Load and Deliver halves (2026-12-09) ─────────────────────────────────
+   A load that runs into another day (picked up 12/8, delivered 12/9), a load another driver finishes (a trailer swap), or one
+   picked up ahead of time: right-click the load > Load (its pickup) or Deliver Load (its drop); the next right-click only
+   offers Paste Load / Paste Drop (or Cancel). Or use the load's side window. The cell shows a half chip under whatever is
+   typed in it (the typed text is the note for the driver), linked to the load: fmt.pick = order id for a Load, fmt.drop for a
+   Deliver. Publish sends it as a card on that driver's page: the pickup or delivery name, address, phone and appointment, the
+   load's numbers and Dispatch Note, and Scan POD (saved to the load). It is not a second load: miles, billing and the trackers
+   don't count it. (Named "drop" in the code because Deliver came first.) */
+var DROP_CLIP = null;   // { oid, which: "pick" | "drop" } after Load / Deliver Load, until it is pasted or cancelled
+// The load a half in this cell belongs to (either kind), and which kind it is.
 function dropOf(key) {
   var cv = CELLS[key];
-  return cv && !cv.oid && cv.fmt && cv.fmt.drop ? cv.fmt.drop : null;
+  return cv && !cv.oid && cv.fmt ? (cv.fmt.drop || cv.fmt.pick || null) : null;
+}
+function legWhich(key) { var cv = CELLS[key]; return cv && cv.fmt && cv.fmt.pick && !cv.fmt.drop ? "pick" : "drop"; }
+function legTag(which) { return which === "pick" ? "LOAD" : "DELIVER"; }
+function locOut(loc, fallbackName) {
+  loc = loc || {};
+  return { id: loc.id || null, name: loc.name || fallbackName || "", address: loc.address || "", city: loc.city || "", state: loc.state || "",
+           phone: loc.phone || "", map_url: loc.map_url || "" };
 }
 // Where the load is delivered: its Drop, the last drop of a multi-stop route, or a bag order's store.
 function dropPlace(o) {
@@ -16226,134 +16243,166 @@ function dropPlace(o) {
   }
   if (!loc && o.delivery_location_id) loc = locById(o.delivery_location_id);
   if (!loc && o.kind === "internal" && !o.is_transfer && o.customer_party_id) loc = locFor(o.customer_party_id);
-  loc = loc || {};
-  return { id: loc.id || null, name: loc.name || (o.kind === "internal" && !o.is_transfer ? o.customer_name || "" : ""),
-           address: loc.address || "", city: loc.city || "", state: loc.state || "", phone: loc.phone || "", map_url: loc.map_url || "" };
+  return locOut(loc, o.kind === "internal" && !o.is_transfer ? o.customer_name : "");
 }
+// Where the load is picked up: its Pickup, or the first pickup of a multi-stop route.
+function pickPlace(o) {
+  var loc = null;
+  if (!o) return {};
+  if (o.route_mode === "custom") {
+    var ps = orderStops(o.id).filter(function (s) { return s.stop_type === "pickup"; });
+    if (ps.length) loc = locById(ps[0].location_id);
+  }
+  if (!loc && o.pickup_location_id) loc = locById(o.pickup_location_id);
+  return locOut(loc, "");
+}
+function legPlace(o, which) { return which === "pick" ? pickPlace(o) : dropPlace(o); }
 function dropWho(o) { return o.is_transfer ? (o.notes || "Internal Freight") : isExt(o) ? (o.broker_name || "(no customer)") : (o.customer_name || "(no customer)"); }
-function dropLabel(o) {
-  var p = dropPlace(o);
-  return "DROP: " + ([p.name, [p.city, p.state].filter(Boolean).join(", ")].filter(Boolean).join(" · ") || dropWho(o));
+function legAddress(p) { return [p.name, p.address, [p.city, p.state].filter(Boolean).join(", ")].filter(Boolean).join(", "); }
+function dropLabel(o, which) {
+  var p = legPlace(o, which || "drop");
+  return [p.name, [p.city, p.state].filter(Boolean).join(", ")].filter(Boolean).join(" · ") || dropWho(o);
+}
+// The numbers line, like a load chip's: Load # and Rexius Order on an external load, the order # on a bag order, IF # on internal freight.
+// One short line: "Load # · Rexius Order" on an external load (labels are in the tooltip and on the driver's card).
+function legNumsText(o) {
+  if (o.is_transfer) return o.transfer_no || "";
+  if (isExt(o)) return [o.broker_load_no || "no load #", o.rexius_order_no || "no order #"].join(" \u00b7 ");
+  return o.rexius_order_no || "no order #";
+}
+// The arrow points at the full load: down when it is on a later day, up when it is on an earlier day, sideways on the same day.
+// None when the load isn't on the board (Staging). Worked out live, so moving the load flips it.
+function legArrow(oid, key) {
+  var at = placement()[oid]; if (!at || !key) return "";
+  var d0 = String(at).split("|")[1], d1 = String(key).split("|")[1];
+  return d0 > d1 ? "\u2193" : d0 < d1 ? "\u2191" : "\u2192";
 }
 // The bottom half of the cell (whatever is typed in the cell shows above it). With `note`: one chip, the note inside on top,
-// the way drivers see it (Current Week).
-// Colored like the load would be in that cell: an external load in the truck's driver color (the soft tint of a published load),
-// a bag order or Internal Freight in its own fill.
+// the way drivers see it (Current Week). Same outline and color strip as a load chip, colored like the load would be in that
+// cell: an external load in the truck's driver color (the tint of a published load), a bag order or Internal Freight in its fill.
 function dropChipHtml(o, note, key) {
-  var p = dropPlace(o), cs = [p.city, p.state].filter(Boolean).join(", "), st;
+  var which = key ? legWhich(key) : "drop", st, cls = "dropchip";   // kept short on purpose: it is not the full load (the address is on the driver's card)
   var t = key ? truckById(String(key).split("|")[0]) : null, dc = t && isHex(t.driver_color) ? t.driver_color : "";
-  if (isExt(o) && !o.is_transfer) st = "--edge:" + (dc || "var(--ext)") + (dc ? ";background:color-mix(in srgb," + dc + " 17%,var(--panel))" : "");
+  // lighter than the load itself: a half never reads as a second load (dashed outline, striped strip, softer fill)
+  if (isExt(o) && !o.is_transfer) st = "--edge:" + (dc || "var(--ext)") + (dc ? ";background:color-mix(in srgb," + dc + " 9%,var(--panel))" : "");
   else {
     var f = o.is_transfer ? transferChipColor(o) : designationColor(o);
-    st = isHex(f) ? "--edge:" + f + ";background:" + f + ";color:" + textOn(f) : "--edge:var(--rule-2)";
+    st = isHex(f) ? "--edge:" + f + ";background:color-mix(in srgb," + f + " 30%,var(--panel))" : "--edge:var(--rule-2)";
   }
-  return '<div class="dropchip" style="' + st + '" title="Drop for ' + esc(orderLabel(o)) + '. Click to open the load, right-click for more">' +
+  return '<div class="' + cls + '" style="' + st + '" title="' + (which === "pick" ? "Load (pickup) for " : "Deliver for ") + esc(orderLabel(o)) +
+    '. Click to open the load, right-click for more">' +
     (note && String(note).trim() ? '<div class="drop-note">' + esc(note) + "</div>" : "") +
-    '<div class="who"><span class="drop-tag">DELIVER</span>' + esc(dropWho(o)) + "</div>" +
-    '<div class="meta"><span>' + esc([p.name, cs].filter(Boolean).join(" · ") || "(no drop on the load)") + "</span></div>" +
-    (o.rexius_order_no || o.broker_load_no ? '<div class="meta"><span class="nowrap">' + esc(o.rexius_order_no || o.broker_load_no) + "</span></div>" : "") + "</div>";
+    '<div class="who"><span class="drop-tag leg-tag">' + legTag(which) + (legArrow(o.id, key) ? " " + legArrow(o.id, key) : "") + "</span>" + esc(dropWho(o)) + "</div>" +
+    '<div class="meta leg-nums">' + esc(legNumsText(o)) + "</div></div>";   // no APPT / TARP / CURTAIN VAN boxes here: drivers get those
 }
 function dropCellFree(key) {
   var p = key.split("|"), cv = CELLS[key];
   if (OFFDAYS[p[0] + "|" + p[1]]) return false;
-  return !(cv && (cv.oid || (cv.fmt && (cv.fmt.off || cv.fmt.drop))));   // a typed note is fine: it stays on top, the Deliver goes under it
+  return !(cv && (cv.oid || (cv.fmt && (cv.fmt.off || cv.fmt.drop || cv.fmt.pick))));   // a typed note is fine: it stays on top, the half goes under it
 }
 function dropTruckName(tid) { var t = truckById(tid); return t ? (dFirst(t.driver_name) || "Truck " + t.number) + (t.number ? " (" + t.number + ")" : "") : "Truck"; }
-// Put a drop for this order in an empty cell. One Undo takes it back off.
-function placeDrop(key, oid) {
-  var o = order(oid);
+function legPatch(which, oid) { var p = {}; p[which] = oid; return p; }
+// Put a Load or Deliver for this order in a cell. One Undo takes it back off.
+function placeDrop(key, oid, which) {
+  which = which || "drop";
+  var o = order(oid), word = which === "pick" ? "Load" : "Drop";
   if (!o) { toast("That load isn't on file any more.", true); return Promise.resolve(false); }
-  if (!dropCellFree(key)) { toast("Pick a cell with no load, drop or day off in it.", true); return Promise.resolve(false); }
+  if (!dropCellFree(key)) { toast("Pick a cell with no load, load / drop half or day off in it.", true); return Promise.resolve(false); }
   var t = { key: key };
-  function put() { return fmtApply(t, { drop: oid }, false).then(function () { dropRefresh(oid); }); }
-  function take() { return fmtApply(t, { drop: null }, false).then(function () { dropRefresh(oid); }); }
+  function put() { return fmtApply(t, legPatch(which, oid), false).then(function () { dropRefresh(oid); }); }
+  function take() { return fmtApply(t, legPatch(which, null), false).then(function () { dropRefresh(oid); }); }
   return put().then(function () {
-    histPush("add drop", take, put);
+    histPush("add " + word.toLowerCase(), take, put);
     var p = key.split("|");
-    toast("Drop added: " + dropTruckName(p[0]) + ", " + isoToMdy(p[1]).slice(0, 5) + ". Drivers see it after Publish.");
+    toast(word + " added: " + dropTruckName(p[0]) + ", " + isoToMdy(p[1]).slice(0, 5) + ". Drivers see it after Publish.");
     return true;
   }).catch(function (e) { toast(e.message, true); return false; });
 }
+// Delete on a cell with a half: the whole cell (the typed note and the half) is cleared.
 function dropClearOp(key) {
   var oid = dropOf(key); if (!oid) return null;
   var cv = CELLS[key], text = cv.text, fm = JSON.parse(JSON.stringify(cv.fmt || {})), rest = JSON.parse(JSON.stringify(fm)), t = { key: key };
-  delete rest.drop;
+  delete rest.drop; delete rest.pick;
   return { do: function () { return scheduleNote(key, "").then(function () { return fmtSetFull(t, rest); }).then(function () { dropRefresh(oid); }); },
            undo: function () { return scheduleNote(key, text).then(function () { return fmtSetFull(t, fm); }).then(function () { dropRefresh(oid); }); } };
 }
-// Remove deliver: the Deliver comes off; anything typed in the cell stays.
+// Remove load / Remove drop: the half comes off; anything typed in the cell stays.
 function removeDrop(key) {
   var oid = dropOf(key); if (!oid) return;
-  var t = { key: key };
-  function take() { return fmtApply(t, { drop: null }, false).then(function () { dropRefresh(oid); }); }
-  function put() { return fmtApply(t, { drop: oid }, false).then(function () { dropRefresh(oid); }); }
-  take().then(function () { histPush("remove drop", put, take); toast("Drop removed"); }).catch(function (e) { toast(e.message, true); });
+  var which = legWhich(key), t = { key: key }, word = which === "pick" ? "Load" : "Drop";
+  function take() { return fmtApply(t, legPatch(which, null), false).then(function () { dropRefresh(oid); }); }
+  function put() { return fmtApply(t, legPatch(which, oid), false).then(function () { dropRefresh(oid); }); }
+  take().then(function () { histPush("remove " + word.toLowerCase(), put, take); toast(word + " removed"); }).catch(function (e) { toast(e.message, true); });
 }
 function dropKeysFor(oid) { return Object.keys(CELLS).filter(function (k) { return dropOf(k) === oid; }).sort(function (a, b) { return a.split("|")[1] < b.split("|")[1] ? -1 : 1; }); }
-// The side window's Drop Days: where this load's drop is placed, and a quick way to add one.
+// The side window's Load / Drop Days: where this load's halves are placed, and a quick way to add one.
 function dropDaysHtml(oid) {
   var o = order(oid); if (!o) return "";
   var list = dropKeysFor(oid), at = placement()[oid], p = at ? at.split("|") : null;
   var day = p && p[1] ? iso(addDays(new Date(p[1] + "T00:00:00Z"), 1)) : iso(addDays(new Date(TODAY + "T00:00:00Z"), 1));
   var tid = p && DB.trucks.some(function (t) { return t.id === p[0]; }) ? p[0] : (DB.trucks[0] || {}).id;
-  return '<div class="drop-days"><div class="sec-h">Drop Days</div>' +
+  return '<div class="drop-days"><div class="sec-h">Load / Drop Days</div>' +
     (list.length ? list.map(function (k) {
       var q = k.split("|"), d = new Date(q[1] + "T00:00:00Z");
-      return '<div class="drop-day-row"><span><b>' + DOW[d.getUTCDay()].charAt(0) + DOW[d.getUTCDay()].slice(1).toLowerCase() + " " + isoToMdy(q[1]).slice(0, 5) + "</b> · " +
-        esc(dropTruckName(q[0])) + '</span><button class="btn sm del" data-dropdel="' + esc(k) + '">Remove</button></div>';
-    }).join("") : '<p class="drop-hint">For a load that runs into another day, or that another driver finishes: that driver gets a drop card with the delivery info, numbers and Scan POD.</p>') +
+      return '<div class="drop-day-row"><span class="drop-tag">' + legTag(legWhich(k)) + "</span><span><b>" + DOW[d.getUTCDay()].charAt(0) + DOW[d.getUTCDay()].slice(1).toLowerCase() + " " +
+        isoToMdy(q[1]).slice(0, 5) + "</b> · " + esc(dropTruckName(q[0])) + '</span><button class="btn sm del" data-dropdel="' + esc(k) + '">Remove</button></div>';
+    }).join("") : '<p class="drop-hint">For a load picked up or delivered on another day, or by another driver: that driver gets a card with the pickup or delivery info, numbers and Scan POD.</p>') +
     '<div class="drop-add"><input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate id="drop-day" data-last-iso="' + day + '" value="' + isoToMdy(day) + '">' +
     '<select id="drop-truck">' + DB.trucks.map(function (t) {
       return '<option value="' + t.id + '"' + (t.id === tid ? " selected" : "") + ">" + esc(dropTruckName(t.id)) + "</option>";
-    }).join("") + '</select><button class="btn sm" data-dropadd="' + oid + '">Add Drop Day</button></div></div>';
+    }).join("") + "</select></div>" +
+    '<div class="drop-add"><button class="btn sm" data-dropadd="' + oid + '" data-dropwhich="pick">Add Load Day</button>' +
+    '<button class="btn sm" data-dropadd="' + oid + '" data-dropwhich="drop">Add Drop Day</button></div></div>';
 }
 function dropRefresh(oid) {
   var el = document.querySelector("#drawer .drop-days");
   if (el && DRAWER_OID === oid) el.outerHTML = dropDaysHtml(oid);
 }
-// Add Drop Day: the first empty row of that truck's day.
-function dropAddFromDrawer(oid) {
+// Add Load Day / Add Drop Day: the first open row of that truck's day.
+function dropAddFromDrawer(oid, which) {
   var di = $("#drop-day"), ts = $("#drop-truck"), ds = di && di.dataset.lastIso, tid = ts && ts.value;
   if (!ds || !tid) { toast("Pick a day and a truck.", true); return; }
   if (OFFDAYS[tid + "|" + ds]) { toast("That truck is off that day.", true); return; }
   var n = Math.max(3, DAYSLOT[ds] || 0, DAYADD[ds] || 0), key = null;
   for (var s = 1; s <= n && !key; s++) if (dropCellFree(cellKey(tid, ds, s))) key = cellKey(tid, ds, s);
-  if (!key) { toast("That truck's day is full. Add a row on the Scheduler, or paste the drop into a cell.", true); return; }
-  placeDrop(key, oid);
+  if (!key) { toast("That truck's day is full. Add a row on the Scheduler, or paste it into a cell.", true); return; }
+  placeDrop(key, oid, which);
 }
-// Clicking a drop opens its load in the side window.
+// Clicking a half opens its load in the side window.
 document.addEventListener("click", function (e) {
   var c = e.target.closest && e.target.closest("#main .dropchip");
   var td = c && c.closest("td[data-key]"), oid = td && dropOf(td.dataset.key);
   if (oid && !(e.metaKey || e.ctrlKey || e.shiftKey)) openOrder(oid);
 });
-// Esc cancels a Deliver Load that hasn't been put anywhere yet.
+// Esc cancels a Load / Deliver Load that hasn't been put anywhere yet.
 document.addEventListener("keydown", function (e) {
-  if (e.key === "Escape" && DROP_CLIP && !$("#ctxmenu") && !$("#modal.on")) { DROP_CLIP = null; toast("Deliver cancelled"); }
+  if (e.key === "Escape" && DROP_CLIP && !$("#ctxmenu") && !$("#modal.on")) { DROP_CLIP = null; toast("Cancelled"); }
 });
 document.addEventListener("click", function (e) {
   var a = e.target.closest && e.target.closest("[data-dropadd],[data-dropdel]");
   if (!a) return;
-  if (a.dataset.dropadd) dropAddFromDrawer(a.dataset.dropadd);
+  if (a.dataset.dropadd) dropAddFromDrawer(a.dataset.dropadd, a.dataset.dropwhich);
   else removeDrop(a.dataset.dropdel);
 });
-// Publish: a drop whose load isn't in the published days still needs the load's details, in the same shape driver_week_data sends.
+// Publish: a half whose load isn't in the published days still needs the load's details, in the same shape driver_week_data sends.
 window.dept12DropOrders = function (ids) {
   return (ids || []).map(function (id) {
     var o = order(id); if (!o) return null;
-    var pl = locById(o.pickup_location_id) || {}, dp = dropPlace(o), il = o.customer_party_id ? locFor(o.customer_party_id) || {} : {};
+    var pl = pickPlace(o), dp = dropPlace(o), il = o.customer_party_id ? locFor(o.customer_party_id) || {} : {};
     var dpt = o.transfer_department_id ? departmentById(o.transfer_department_id) || {} : {};
     var t = function (v) { return v == null ? null : String(v).slice(0, 5); };
     return {
       id: o.id, kind: o.kind, is_transfer: !!o.is_transfer, route_mode: "standard", rexius_order_no: o.rexius_order_no || null,
       broker_load_no: o.broker_load_no || null, notes: o.notes || null, driver_note: o.driver_note || null, po_number: o.po_number || null,
-      delivery_number: o.delivery_number || null, pallet_count: o.pallet_count == null ? null : o.pallet_count,
+      delivery_number: o.delivery_number || null, pallet_count: o.pallet_count == null ? null : o.pallet_count, transfer_no: o.transfer_no || null,
+      pick_appt_date: o.pick_appt_date || null, pick_appt_from: t(o.pick_appt_from), pick_appt_to: t(o.pick_appt_to),
       drop_appt_date: o.drop_appt_date || null, drop_appt_from: t(o.drop_appt_from), drop_appt_to: t(o.drop_appt_to),
       pick_appt_text: o.pick_appt_text || null, drop_appt_text: o.drop_appt_text || null,
-      pickup_location_id: o.pickup_location_id || null, delivery_location_id: dp.id, customer_location_id: il.id || null,
+      pickup_location_id: pl.id, delivery_location_id: dp.id, customer_location_id: il.id || null,
       customer_name: o.customer_name || null, broker_name: o.broker_name || null,
       transfer_department_name: o.transfer_department_name || null, transfer_department_color: transferChipColor(o) || dpt.color || null,
-      pickup_name: pl.name || null, pickup_address: pl.address || null, pickup_city: pl.city || null, pickup_state: pl.state || null, pickup_phone: pl.phone || null,
+      pickup_name: pl.name || null, pickup_address: pl.address || null, pickup_city: pl.city || null, pickup_state: pl.state || null,
+      pickup_phone: pl.phone || null, pickup_map_url: pl.map_url || null,
       delivery_name: dp.name || null, delivery_address: dp.address || null, delivery_city: dp.city || null, delivery_state: dp.state || null,
       delivery_phone: dp.phone || null, delivery_map_url: dp.map_url || null,
       cust_city: il.city || null, cust_state: il.state || null, cust_forklift: il.forklift || null, cust_timing: il.timing_window || null, cust_umatilla: !!il.is_umatilla

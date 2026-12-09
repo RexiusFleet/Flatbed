@@ -2361,12 +2361,19 @@ body.shop-on main{display:none}
 
 /* Drop days (16-drops.js): a load's drop on another day or truck. Same shape as a load chip, but a dashed outline in the
    load's color and a small DROP tag, so it never reads as a second load. Dashboard, Current Week and the drivers' page. */
-.dropchip{position:relative;text-align:left;width:100%;background:var(--panel);border:1px solid var(--ink);border-left:6px solid var(--edge,var(--ink-3));
-  border-radius:0;padding:3px 6px;cursor:pointer}
+.dropchip{position:relative;text-align:left;width:100%;background:var(--panel);border:1px solid var(--ink);border-radius:0;padding:3px 5px 3px 13px;cursor:pointer}
+/* the same color strip inside the outline as a load chip; filled (bag order, internal freight) has none */
+.dropchip::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:var(--edge,var(--ink-3));border-right:1px solid var(--ink);pointer-events:none}
+.dropchip.dfilled{padding-left:7px}
+.dropchip.dfilled::before{display:none}
+.dropchip .meta-2line{display:flex;flex-direction:column;gap:1px;white-space:normal}
+.dropchip .meta .numln{display:flex;flex-wrap:nowrap;column-gap:3px;align-items:baseline;line-height:1.2}
+.dropchip .meta .numln i{font-family:var(--font);font-style:normal;font-size:8.5px;font-weight:600;white-space:nowrap}
+.dropchip .meta .numln b{font-weight:500;font-size:9px;letter-spacing:-.03em}
 .dropchip .who{font-size:var(--fs-label);font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.3}
 .dropchip .meta{font-family:var(--mono);font-size:var(--fs-caption);color:inherit;opacity:.8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .drop-tag{display:inline-block;font-family:var(--mono);font-size:var(--fs-caption);font-weight:700;line-height:1.35;padding:0 4px;margin-right:5px;
-  border:1.5px solid var(--ink);border-radius:0;background:var(--ink);color:var(--panel);white-space:nowrap;vertical-align:1px}
+  border:1.5px solid currentColor;border-radius:0;background:transparent;color:inherit;white-space:nowrap;vertical-align:1px}
 .drop-tag-row{font-weight:650;margin-bottom:5px}
 .drop-days .drop-day-row{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:var(--fs-body-sm)}
 .drop-days .drop-day-row span{flex:1}
@@ -2382,3 +2389,24 @@ td .cell > .txt.drop-note{margin-bottom:4px}
 .drop-half{margin-top:4px}
 .drop-note{white-space:pre-line;font-weight:600;margin-bottom:5px}
 .dropchip .drop-note{font-size:var(--fs-label);font-weight:600;margin-bottom:3px;line-height:1.3}
+.dropchip .meta.meta-addr{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.25}
+/* Boxes on a load / drop half (drivers' page only): their own row with room around them, so APPT, TARP and CURTAIN VAN never touch or cover anything */
+.dropchip .flags{display:flex;flex-wrap:wrap;gap:3px;margin-top:3px}
+.leg-card .appt{margin-top:2px;margin-bottom:2px}
+.leg-card .flags{margin-top:7px}
+/* LOAD and DELIVER boxes are one fixed width, so a Load half and a Deliver half are the same size; the half never grows past its cell
+   (the customer name is cut with … instead). */
+.dropchip{overflow:hidden;box-sizing:border-box;max-width:100%}
+.dropchip .drop-tag{width:calc(7ch + 10px);text-align:center;box-sizing:border-box;flex-shrink:0}
+.dropchip .who{min-width:0}
+/* Halves (2026-12-09): no outline, a striped color strip and a softer fill, so a half is never mistaken for a load.
+   LOAD / DELIVER (with the arrow toward the load) is a small outlined box like TARP, one fixed width, leaving room for the name. */
+.dropchip::before,.chip.dropchip::before{background:repeating-linear-gradient(135deg,var(--edge,var(--ink-3)) 0 3px,transparent 3px 6px)}
+.dropchip .drop-tag.leg-tag,.chip.dropchip .drop-tag.leg-tag{background:transparent;color:inherit;border:1px solid currentColor;font-size:8px;line-height:1.35;
+  padding:0 2px;margin-right:4px;width:calc(9ch + 6px);letter-spacing:0;vertical-align:1px}
+.dropchip .leg-nums{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--fs-caption)}
+/* the menu's Pickup Load / Deliver Load stay the solid black box (a deliberate action) */
+.ctxmenu .ctx-pill .drop-tag{background:var(--ink);color:var(--panel)}
+/* no outline on a half (the striped strip and softer fill mark it) */
+.dropchip,.chip.dropchip,body.driver-app .chip.dropchip{border:0;padding-left:11px}
+.dropchip::before,.chip.dropchip::before,body.driver-app .chip.dropchip::before{border-right:0}
