@@ -745,6 +745,7 @@ function render() {
   // The selected cell is found again after the redraw (a save, a reload, a live update from the other dispatcher),
   // so it doesn't drop out from under you.
   function cellQ(d) {
+    if (d.tc) return 'td[data-tc="' + CSS.escape(d.tc) + '"]';   // an order tracker cell (tagTrackerCells)
     if (d.sheet) return 'td[data-sheet="' + d.sheet + '"][data-r="' + d.r + '"][data-c="' + d.c + '"]';
     if (d.table && d.id && d.field) return 'td[data-table="' + d.table + '"][data-id="' + d.id + '"][data-field="' + CSS.escape(d.field) + '"]';
     if (d.key) return 'td[data-key="' + CSS.escape(d.key) + '"]';
@@ -827,6 +828,7 @@ function render() {
   }
   if (railEl && $("#rail")) $("#rail").scrollTop = railTop;
   if (navEl && $("#sidenav-body")) $("#sidenav-body").scrollTop = navTop;
+  if (typeof tagTrackerCells === "function") tagTrackerCells(main);
   if (selSetQ && selSetQ.length && !SELSET.every(function (td) { return td.isConnected; })) {
     var backs = selSetQ.map(function (q) { return main.querySelector(q); }).filter(Boolean);
     if (backs.length) setSel(backs); else SELSET = [];

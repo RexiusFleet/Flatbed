@@ -1279,6 +1279,7 @@ function clearCellOp(td) {
    scheduler/Current-Week note's text). A placed load has no value shape here;
    fillSourceTd() (10-select.js) already refuses to source a drag from one. */
 function fillValueOf(td) {
+  if (td.dataset.tc) return trackerCellValue(td);
   if (td.dataset.field) return cellRawValue(td);
   var cv = CELLS[td.dataset.key];
   return (cv && cv.text != null) ? cv.text : "";
@@ -1342,6 +1343,7 @@ function commitCellOps(ops, verb, pastVerb) {
    single selected cell. One undoable step; empties are skipped (D83). */
 function deleteSelection() {
   var els = (typeof SELSET !== "undefined" && SELSET.length) ? SELSET.slice() : (SEL ? [SEL] : []);
+  if (els.some(function (td) { return td.dataset && td.dataset.tc; })) { trackerPaste(gridShape(els), true); return; }   // order tracker cells
   var ops = els.map(clearCellOp).filter(Boolean);
   if (!ops.length) return;
   // Loads in the selection are unscheduled (back to Staging): say so, so it never happens silently.

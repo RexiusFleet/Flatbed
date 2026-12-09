@@ -7298,6 +7298,7 @@ function render() {
   // The selected cell is found again after the redraw (a save, a reload, a live update from the other dispatcher),
   // so it doesn't drop out from under you.
   function cellQ(d) {
+    if (d.tc) return 'td[data-tc="' + CSS.escape(d.tc) + '"]';   // an order tracker cell (tagTrackerCells)
     if (d.sheet) return 'td[data-sheet="' + d.sheet + '"][data-r="' + d.r + '"][data-c="' + d.c + '"]';
     if (d.table && d.id && d.field) return 'td[data-table="' + d.table + '"][data-id="' + d.id + '"][data-field="' + CSS.escape(d.field) + '"]';
     if (d.key) return 'td[data-key="' + CSS.escape(d.key) + '"]';
@@ -7380,6 +7381,7 @@ function render() {
   }
   if (railEl && $("#rail")) $("#rail").scrollTop = railTop;
   if (navEl && $("#sidenav-body")) $("#sidenav-body").scrollTop = navTop;
+  if (typeof tagTrackerCells === "function") tagTrackerCells(main);
   if (selSetQ && selSetQ.length && !SELSET.every(function (td) { return td.isConnected; })) {
     var backs = selSetQ.map(function (q) { return main.querySelector(q); }).filter(Boolean);
     if (backs.length) setSel(backs); else SELSET = [];
@@ -8881,6 +8883,7 @@ function clearCellOp(td) {
    scheduler/Current-Week note's text). A placed load has no value shape here;
    fillSourceTd() (10-select.js) already refuses to source a drag from one. */
 function fillValueOf(td) {
+  if (td.dataset.tc) return trackerCellValue(td);
   if (td.dataset.field) return cellRawValue(td);
   var cv = CELLS[td.dataset.key];
   return (cv && cv.text != null) ? cv.text : "";
@@ -8944,6 +8947,7 @@ function commitCellOps(ops, verb, pastVerb) {
    single selected cell. One undoable step; empties are skipped (D83). */
 function deleteSelection() {
   var els = (typeof SELSET !== "undefined" && SELSET.length) ? SELSET.slice() : (SEL ? [SEL] : []);
+  if (els.some(function (td) { return td.dataset && td.dataset.tc; })) { trackerPaste(gridShape(els), true); return; }   // order tracker cells
   var ops = els.map(clearCellOp).filter(Boolean);
   if (!ops.length) return;
   // Loads in the selection are unscheduled (back to Staging): say so, so it never happens silently.
@@ -12986,7 +12990,8 @@ function killMarquee() { [].forEach.call(document.querySelectorAll(".marquee"), 
 /* Selectable cells inside a grid: scheduler/Current-Week (td[data-key]) and the
    Database grids (td[data-field]) — so selection works app-wide (D68). */
 function gridSelCells(wrap) {
-  return wrap ? [].slice.call(wrap.querySelectorAll("td[data-key],td[data-field]")) : [];
+  if (wrap) tagTrackerCells(wrap);
+  return wrap ? [].slice.call(wrap.querySelectorAll("td[data-key],td[data-field],td[data-tc]")) : [];
 }
 function boxTds(wrap, x1, y1, x2, y2) {
   var lox = Math.min(x1, x2), hix = Math.max(x1, x2), loy = Math.min(y1, y2), hiy = Math.max(y1, y2);
@@ -13039,6 +13044,19 @@ function selStart(e) {
   // AND start a cell marquee under the header, which is what made column drag
   // look like "it selects the cell underneath it" (Nate).
   if (e.target.closest("th.trkcol")) return;
+  // An order tracker cell (its box stays a normal box): a click goes into the box as always, Shift+click picks a block from
+  // the last cell clicked, and a drag that leaves the cell picks a block (see trackerDragGo).
+  var ttd = e.target.closest("td[data-tc]"), twrap = ttd && e.target.closest(".grid-wrap");
+  if (ttd && twrap && !e.target.closest("button,a,[data-rowsel]")) {
+    if (e.shiftKey && SEL_ANCHOR && twrap.contains(SEL_ANCHOR) && SEL_ANCHOR !== ttd) {
+      e.preventDefault(); trackerBlur();
+      setSel(rectTds(twrap, SEL_ANCHOR, ttd)); MARQ = null; return;
+    }
+    clearMulti(); SEL_ANCHOR = ttd;
+    MARQ = { x0: e.clientX, y0: e.clientY, sx0: twrap.scrollLeft, sy0: twrap.scrollTop, wrap: twrap, moved: false, box: null, lastX: e.clientX, lastY: e.clientY,
+             fromBox: ttd, scrollTimer: setInterval(marqueeAutoScrollTick, 16) };
+    return;
+  }
   if (e.target.closest("input,textarea,select,button,a,.cell-input,[data-rowsel]")) { clearMulti(); return; }
   var wrap = e.target.closest(".grid-wrap");
   if (!wrap || !gridSelCells(wrap).length) { clearMulti(); return; }
@@ -13069,6 +13087,11 @@ function selMove(e) {
   if (!MARQ) return;
   MARQ.lastX = e.clientX; MARQ.lastY = e.clientY;
   if (!MARQ.moved && Math.abs(e.clientX - MARQ.x0) + Math.abs(e.clientY - MARQ.y0) < 4) return;
+  if (MARQ.fromBox && !MARQ.moved) {   // started in a tracker box: selecting text inside it stays text, leaving the cell picks cells
+    var over = document.elementFromPoint(e.clientX, e.clientY), otd = over && over.closest ? over.closest("td[data-tc]") : null;
+    if (!otd || otd === MARQ.fromBox) return;
+    trackerBlur();
+  }
   MARQ.moved = true; e.preventDefault();
   var an = marqAnchor();
   drawMarquee(e.clientX, e.clientY);
@@ -13565,7 +13588,7 @@ function pasteBlockFrom(td, h, w) {
 }
 /* Where a cell sits in its grid, counted in cells (rows that hold cells, then cells along the row) — the same for the
    Scheduler (td[data-key]) and every Database grid (td[data-field]); cellAtPos finds the cell dr rows / dc cells away. */
-var GRID_CELL_SEL = "td[data-key],td[data-field]";
+var GRID_CELL_SEL = "td[data-key],td[data-field],td[data-tc]";
 function cellPos(td) {
   var tr = td.closest("tr"), body = td.closest("tbody") || td.closest("table");
   var rows = [].slice.call(body.children).filter(function (x) { return x.querySelector(GRID_CELL_SEL); });
@@ -13597,6 +13620,7 @@ function pasteSelection() {
     }
   }
   var shape = one ? pasteBlockFrom(one, VALCLIP.h, VALCLIP.w) : selShape;
+  if (cells.some(function (td) { return td.dataset.tc; })) return trackerPaste(shape);
   var ops = [];
   for (var r = 0; r < shape.h; r++) {
     for (var c = 0; c < shape.w; c++) {
@@ -13696,6 +13720,122 @@ document.addEventListener("keydown", function (e) {
     el.value = isoToMdy(el.dataset.lastIso || ""); el.dataset.dateTyped = ""; el.blur();
   }
 });
+
+/* ── Order tracker cells (2026-12-09) ─────────────────────────────────────
+   Bag Orders, Internal Freight and External Orders: every box in a row (text, dropdown, date, checkbox, Pickup / Drop,
+   customer, Miles, Transfer $) can be picked as a cell, copied and pasted, like the Database grids. A click still goes into
+   the box; Shift+click or a drag that leaves the box picks a block. Cmd+C / Cmd+V copy and paste the block (Excel and Google
+   Sheets too), Delete clears it, and one Undo puts it all back. Pasting a block straight into one box fills from that box.
+   Pasting into a delivered, billed or cancelled order asks first. The row number, Open, Status and Truck cells are skipped. */
+function trackerCtl(td) {
+  return td && td.querySelector("[data-oedit],[data-loccombo]:not([data-locshow]),[data-partycombo],[data-frfield]");
+}
+function tagTrackerCells(root) {
+  [].forEach.call((root || document).querySelectorAll("table.order-tracker tbody td:not([data-tc])"), function (td) {
+    var c = trackerCtl(td); if (!c) return;
+    var oid = c.dataset.oedit || c.dataset.oid || c.dataset.frorder;
+    var f = c.dataset.frfield ? "fr:" + c.dataset.frfield : c.dataset.field || c.dataset.loccombo || c.dataset.partycombo;
+    if (oid && f) td.dataset.tc = oid + "|" + f;
+  });
+}
+document.addEventListener("pointerdown", function (e) {
+  var t = e.target.closest && e.target.closest("table.order-tracker"); if (t) tagTrackerCells(t);
+}, true);
+function trackerBlur() {
+  var a = document.activeElement;
+  if (a && a.closest && a.closest("td[data-tc]")) a.blur();
+  try { window.getSelection().removeAllRanges(); } catch (err) {}
+}
+function trackerCellValue(td) {
+  var c = trackerCtl(td); if (!c) return "";
+  if (c.type === "checkbox") return c.checked ? "TRUE" : "";
+  if (c.tagName === "SELECT") return c.value ? ((c.options[c.selectedIndex] || {}).text || "").trim() : "";
+  if (c.dataset.loccombo) { var l = c.dataset.locid ? locById(c.dataset.locid) : null; return l ? l.name || "" : ""; }
+  if (c.dataset.partycombo) { var p = c.dataset.partyid ? party(c.dataset.partyid) : null; return p ? p.name || "" : ""; }
+  return c.value || "";
+}
+// What a pasted bit of text saves as in this cell: { field, value, fr } or { err }; null = this cell can't take a paste.
+function trackerValueFor(td, text) {
+  var c = trackerCtl(td); if (!c || c.disabled) return null;
+  var t = String(text == null ? "" : text).trim(), low = t.toLowerCase();
+  var byName = function (list) { return list.filter(function (x) { return String(x.name || "").trim().toLowerCase() === low; })[0]; };
+  if (c.dataset.frfield) {
+    var num = t.replace(/[$,\s]/g, "");
+    if (num && !isFinite(+num)) return { err: true };
+    return { fr: true, field: c.dataset.frfield, value: num };
+  }
+  var field = c.dataset.field || c.dataset.loccombo || c.dataset.partycombo;
+  if (c.type === "checkbox") return { field: field, value: /^(true|yes|y|x|1|✓|✔)$/i.test(t) };
+  if (!t) return { field: field, value: c.tagName === "SELECT" || c.dataset.loccombo || c.dataset.partycombo || c.dataset.smartdate !== undefined ? null : "" };
+  if (c.tagName === "SELECT") {
+    var opt = [].filter.call(c.options, function (o) { return o.value && (o.text.trim().toLowerCase() === low || o.value === t); })[0];
+    return opt ? { field: field, value: opt.value } : { err: true };
+  }
+  if (c.dataset.smartdate !== undefined) { var d = parseDateText(t); return d && d.iso ? { field: field, value: d.iso } : { err: true }; }
+  if (c.dataset.loccombo) { var l = byName((DB.locations || []).filter(function (x) { return !x.archived_at; })); return l ? { field: field, value: l.id } : { err: true }; }
+  if (c.dataset.partycombo) { var p = byName(partySubsetFor(field)); return p ? { field: field, value: p.id } : { err: true }; }
+  return { field: field, value: t };
+}
+function trackerSave(oid, v) {
+  if (v.fr) return freightValueSet(oid, v.field, v.value);
+  var body = { id: oid }; body[v.field] = v.value;
+  return api("order/update", body).then(function (row) {
+    var o = order(oid); if (o && row) for (var k in row) o[k] = row[k];
+    applyOrderFkDenorm(o, v.field, v.value);
+    patchOrderLocal(oid, null);
+  });
+}
+function trackerPrev(oid, v) {
+  var o = order(oid) || {};
+  if (v.fr) return { fr: true, field: v.field, value: v.field === "freight_amount" ? (o.internal_freight_amount == null ? "" : o.internal_freight_amount) : (o.miles == null ? "" : o.miles) };
+  return { field: v.field, value: o[v.field] == null ? (typeof v.value === "boolean" ? false : null) : o[v.field] };
+}
+// Write a block (shape.grid of cells; VALCLIP's values tiled over it, or "" everywhere when clearing).
+function trackerPaste(shape, clearing) {
+  var jobs = [], bad = 0;
+  for (var r = 0; r < shape.h; r++) for (var c = 0; c < shape.w; c++) {
+    var td = shape.grid[r][c]; if (!td || !td.dataset.tc) continue;
+    var v = trackerValueFor(td, clearing ? "" : VALCLIP.grid[r % VALCLIP.h][c % VALCLIP.w]);
+    if (!v) continue;
+    if (v.err) { bad++; continue; }
+    var oid = td.dataset.tc.split("|")[0], prev = trackerPrev(oid, v);
+    if (String(prev.value == null ? "" : prev.value) === String(v.value == null ? "" : v.value)) continue;
+    jobs.push({ oid: oid, next: v, prev: prev });
+  }
+  if (!jobs.length) { toast(bad ? "Nothing pasted: " + bad + " cell" + (bad > 1 ? "s" : "") + " didn't match a choice in that column" : "Nothing changed", !!bad); return; }
+  var done = {}; jobs.forEach(function (j) { var o = order(j.oid); if (o && (o.delivery_date || o.billed_date || o.stage === "cancelled")) done[j.oid] = 1; });
+  var nDone = Object.keys(done).length, verb = clearing ? "Clear" : "Paste";
+  function run(list, pick) {
+    return Promise.allSettled(list.map(function (j) { return trackerSave(j.oid, j[pick]).then(function () { return j; }); }))
+      .then(function (res) { render(); refreshDrawerChipPreview(); return res; });
+  }
+  function go() {
+    run(jobs, "next").then(function (res) {
+      var ok = res.filter(function (x) { return x.status === "fulfilled"; }).map(function (x) { return x.value; }), failed = res.length - ok.length + bad;
+      if (ok.length) histPush(verb.toLowerCase() + " " + ok.length + " cell" + (ok.length > 1 ? "s" : ""),
+        function () { return run(ok, "prev"); }, function () { return run(ok, "next"); });
+      toast((clearing ? "Cleared " : "Pasted ") + ok.length + " cell" + (ok.length === 1 ? "" : "s") +
+        (failed ? ". " + failed + " didn't take it (no match in that column, or the database refused it)" : ""), !!failed);
+    });
+  }
+  if (nDone) confirmModal(nDone + " of these order" + (nDone > 1 ? "s are" : " is") + " already delivered, billed or cancelled. " +
+    verb + " over " + (nDone > 1 ? "them" : "it") + " anyway?", go, verb + " Anyway");
+  else go();
+}
+// A block pasted straight into one tracker box (Excel rows, or cells copied here) fills from that box.
+document.addEventListener("paste", function (e) {
+  var td = e.target.closest && e.target.closest("td[data-tc]");
+  if (!td || !e.clipboardData) return;
+  var text = e.clipboardData.getData("text/plain").replace(/\r?\n$/, "");
+  if (!/[\t\n]/.test(text)) return;   // one value: the box takes it as typed
+  e.preventDefault();
+  if (text !== GRIDCLIP.tsv || !VALCLIP) { var g = tsvToGrid(text); if (!g) return; VALCLIP = g; }
+  clearCopyHighlight(); trackerBlur();
+  var shape = pasteBlockFrom(td, VALCLIP.h, VALCLIP.w);
+  var landed = []; shape.grid.forEach(function (row) { row.forEach(function (x) { if (x) landed.push(x); }); });
+  setSel(landed);
+  trackerPaste(shape);
+}, true);
 /* ═══ 11-toolbar ═══ */
 /* ── Formatting toolbar (D67) — a Sheets-style bar under the header, global but
    its color/text controls act on the Scheduler / Current Week selection. ───── */
