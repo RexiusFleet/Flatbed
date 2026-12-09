@@ -643,7 +643,7 @@ function chipHtml(o, drag, extra, catColor, fmt, pushColor, pushed) {
         '<span class="numln"><i>Load #:</i> <b class="nowrap">' + esc(o.broker_load_no || "none") + "</b></span>" +
         '<span class="numln"><i>Rexius Order:</i> <b class="nowrap">' + esc(o.rexius_order_no || "none") + "</b></span></div>"
     : '<div class="meta"><span>' + esc(ch.line) + "</span></div>";
-  // Internal Freight: PO / Instructions (its side window), plain, right under the load info, like the drivers see it.
+  // Internal Freight: PO / Instructions (its side window), plain, right under the load info. Dashboard only: drivers get it in their PO / PU # column.
   if (o.is_transfer && o.po_number) metaHtml = '<div class="meta xfer-load"><span>' + esc(o.po_number) + "</span></div>" + metaHtml;
   var hasAppt = plainExt && apptHas(o.id);
   return '<div class="chip' + (filled ? " filled" : "") + (plainExt ? " xchip" : "") + (o.is_transfer ? " xfer" : "") + (tinted ? " tinted" : "") + (hasAppt ? " has-appt" : "") + '" style="--edge:' + edge + bg + '" draggable="' + (drag ? "true" : "false") +

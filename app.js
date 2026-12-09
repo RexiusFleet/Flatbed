@@ -1729,7 +1729,7 @@ function chipHtml(o, drag, extra, catColor, fmt, pushColor, pushed) {
         '<span class="numln"><i>Load #:</i> <b class="nowrap">' + esc(o.broker_load_no || "none") + "</b></span>" +
         '<span class="numln"><i>Rexius Order:</i> <b class="nowrap">' + esc(o.rexius_order_no || "none") + "</b></span></div>"
     : '<div class="meta"><span>' + esc(ch.line) + "</span></div>";
-  // Internal Freight: PO / Instructions (its side window), plain, right under the load info, like the drivers see it.
+  // Internal Freight: PO / Instructions (its side window), plain, right under the load info. Dashboard only: drivers get it in their PO / PU # column.
   if (o.is_transfer && o.po_number) metaHtml = '<div class="meta xfer-load"><span>' + esc(o.po_number) + "</span></div>" + metaHtml;
   var hasAppt = plainExt && apptHas(o.id);
   return '<div class="chip' + (filled ? " filled" : "") + (plainExt ? " xchip" : "") + (o.is_transfer ? " xfer" : "") + (tinted ? " tinted" : "") + (hasAppt ? " has-appt" : "") + '" style="--edge:' + edge + bg + '" draggable="' + (drag ? "true" : "false") +
@@ -3314,7 +3314,7 @@ function drvCwChipHtml(o, key) {
   // Bag orders and internal freight: the published chip's lines (customer / city and forklift / order and pallets, or the
   // Load Info text), the forklift boxes, in the designation or department color, like the drivers' page.
   var d = dvChip(o, null, truck, null), fill = isHex(d.color) ? d.color : "";
-  var lines = o.is_transfer ? ([o.notes, o.po_number, o.driver_note].filter(Boolean).join("\n") || "(no load info)").split("\n")
+  var lines = o.is_transfer ? ([o.notes, o.driver_note].filter(Boolean).join("\n") || "(no load info)").split("\n")
     : [o.customer_name || "(no customer)"].concat((function () {
         var loc = o.customer_party_id ? locFor(o.customer_party_id) : null, cst = loc ? [loc.city, loc.state].filter(Boolean).join(" ") : "";
         return [(cst + (loc && loc.forklift ? " - " + loc.forklift : "")).trim(), (o.rexius_order_no || "(no order #)") + (o.pallet_count ? " - " + o.pallet_count + " PAL" : "")];
@@ -3962,7 +3962,7 @@ function dvChip(o, v, truck, day) {
     // the Pickup and Drop (when either is set) print the same way as on an external load
     var pd = o.pickup_location_id || o.delivery_location_id ? "\n\n<b>PICK:</b> " + esc(dvPlace(locById(o.pickup_location_id))) + dvPhone(o, o.pickup_location_id) +
       "\n\n<b>DROP:</b> " + esc(dvPlace(locById(o.delivery_location_id))) + dvPhone(o, o.delivery_location_id) : "";
-    return { html: esc(o.notes || o.driver_note || "(no load info)") + (o.po_number ? "\n" + esc(o.po_number) : "") + pd,
+    return { html: esc(o.notes || o.driver_note || "(no load info)") + pd,
              color: transferChipColor(o) || null };
   }
   if (isExt(o)) {
@@ -4119,7 +4119,7 @@ function dvSlotCellsHtml(key) {
     // window, where they're edited (and reach drivers on the next push).
     dvNum(o, o.rexius_order_no) +
     '<div class="dv-cell">' + driverNoteInput + "</div>" +
-    dvNum(o, isExt(o) && !o.is_transfer ? o.po_number : "") +
+    dvNum(o, isExt(o) ? o.po_number : "") +
     dvNum(o, isExt(o) ? o.delivery_number : "") +
     dvNum(o, isExt(o) ? o.broker_load_no : "") +
     '<div class="dv-cell">' + dnotes + "</div>";
@@ -4708,7 +4708,7 @@ function xferOrderRowHtml(o, i, pm) {
     '<td><div class="cell n if-no" title="Set automatically, can\'t be changed">' + esc(o.transfer_no || "") + "</div></td>" +
     '<td><div class="cell"><input class="cell-i" data-oedit="' + o.id + '" data-field="notes" value="' +
       esc(o.notes || "") + '"></div></td>' +
-    // PO / Instructions (shown on the chip under the load info) and the Dispatch Note, typed straight in like Load Info.
+    // PO / Instructions (on the Scheduler chip under the load info; drivers get it in their PO / PU # column) and the Dispatch Note, typed straight in like Load Info.
     '<td><div class="cell"><input class="cell-i" data-oedit="' + o.id + '" data-field="po_number" value="' +
       esc(o.po_number || "") + '"></div></td>' +
     '<td><div class="cell"><input class="cell-i" data-oedit="' + o.id + '" data-field="driver_note" value="' +
