@@ -2348,3 +2348,5 @@ body.shop-on main{display:none}
 
 .shop-toolbar a.btn{display:inline-flex;align-items:center;text-decoration:none;height:var(--ctl-h)}
 @media(max-width:600px){.shop-toolbar h2{display:none}.shop-toolbar{flex-wrap:nowrap}}
+.shop-toolbar .rpt-seg button{white-space:nowrap}
+@media(max-width:600px){.shop-toolbar [data-shopreload]{display:none}}

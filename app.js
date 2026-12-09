@@ -6494,7 +6494,8 @@ document.addEventListener("change", function (e) {
 
 /* ── DVIR & Shop (2026-12-08) ─────────────────────────────────────────────────────────────────────────────
    rexius-tools (the DVIR and shop system, its own Supabase project) shown inside the app: its Defect Report
-   (Manager Portal) and the shop's Work Orders, each in a frame. They sit in #shop-host beside #main, not in it,
+   (Manager Portal), the shop's Work Orders, Inspections (Viewer), Vehicle History, Preventive Maintenance and
+   Notifications, each in a frame. They sit in #shop-host beside #main, not in it,
    because #main is redrawn on every save and live update and a frame that is redrawn loads again. Each frame is
    made the first time its tab is opened and then kept, so switching away and back finds it as you left it.
    The pages are on the same site as this app (rexiusfleet.github.io), so signing in there once keeps you signed in
@@ -6502,9 +6503,13 @@ document.addEventListener("change", function (e) {
 var SHOP_BASE = "https://rexiusfleet.github.io/rexius-tools/";
 var SHOP_TABS = [
   { k: "defects", t: "Defects", file: "rexius-fleet-manager.html", title: "Defect Report (rexius-tools Manager Portal)" },
-  { k: "wo", t: "Work Orders", file: "rexius-work-orders.html", title: "Shop Work Orders (rexius-tools)" }
+  { k: "wo", t: "Work Orders", file: "rexius-work-orders.html", title: "Shop Work Orders (rexius-tools)" },
+  { k: "insp", t: "Inspections", file: "rexius-viewer.html", title: "Inspections (rexius-tools Viewer)" },
+  { k: "hist", t: "Vehicle History", file: "rexius-vehicle-history.html", title: "Vehicle History (rexius-tools)" },
+  { k: "pm", t: "Maintenance", file: "rexius-pm.html", title: "Preventive Maintenance (rexius-tools)" },
+  { k: "notif", t: "Notifications", file: "rexius-notifications.html", title: "Notifications (rexius-tools)" }
 ];
-var SHOP_TAB = localStorage.getItem("shopTab") === "wo" ? "wo" : "defects";
+var SHOP_TAB = shopTab(localStorage.getItem("shopTab")).k;
 function shopTab(k) { return SHOP_TABS.filter(function (t) { return t.k === k; })[0] || SHOP_TABS[0]; }
 function shopShow(on) {
   var host = $("#shop-host"); if (!host) return;
