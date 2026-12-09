@@ -1599,7 +1599,6 @@ function xferOrderRowHtml(o, i, pm) {
     trackerSelTd("xfer", o.id, i + 1) +
     trackerOpenTd(o) +
     '<td class="order-actions-col"><div class="cell">' + stageControls(o, on, true) + "</div></td>" +
-    '<td><div class="cell n if-no" title="Set automatically, can\'t be changed">' + esc(o.transfer_no || "") + "</div></td>" +
     '<td><div class="cell"><input class="cell-i" data-oedit="' + o.id + '" data-field="notes" value="' +
       esc(o.notes || "") + '"></div></td>' +
     // PO / Instructions (on the Scheduler chip under the load info; drivers get it in their PO / PU # column) and the Dispatch Note, typed straight in like Load Info.
@@ -1617,7 +1616,9 @@ function xferOrderRowHtml(o, i, pm) {
     '<td><div class="cell">' + locCombo(o.id, "delivery_location_id", o.delivery_location_id, null) + "</div></td>" +
     dateOeditCell(o.id, "order_date", o.order_date && String(o.order_date).slice(0, 10)) +
     dateOeditCell(o.id, "delivery_date", o.delivery_date && String(o.delivery_date).slice(0, 10)) +
-    truckCell(o) + milesCell(o) + freightCell(o) + "</tr>";
+    truckCell(o) + milesCell(o) + freightCell(o) +
+    // IF # last: a background number (set automatically, never edited)
+    '<td><div class="cell n if-no" title="Set automatically, can\'t be changed">' + esc(o.transfer_no || "") + "</div></td></tr>";
 }
 var XFER_TRACKER_COLS = 15;  // keep in sync with vInternalFreight's <thead> — colspan for the Delivered toggle row
 function vInternalFreight() {
@@ -1646,12 +1647,12 @@ function vInternalFreight() {
     trackerSelTh("xfer") +
     trackerOpenTh() +
     '<th class="order-actions-col" style="width:220px">Status / Stage</th>' +
-    tsortTh("xfer", "ifno", "IF #", 96) + tsortTh("xfer", "notes", "Load Info", 300) +
+    tsortTh("xfer", "notes", "Load Info", 300) +
     tsortTh("xfer", "po", "PO / Instructions", 240) + tsortTh("xfer", "dnote", "Dispatch Note", 240) + tsortTh("xfer", "dept", "Department", 200) +
     tsortTh("xfer", "pickup", "Pickup", 180) + tsortTh("xfer", "drop", "Drop", 180) +
     tsortTh("xfer", "ordered", "Ordered", 112) + tsortTh("xfer", "delivered", "Delivered", 112) +
     tsortTh("xfer", "truck", "Truck", 80) + tsortTh("xfer", "miles", "Miles", 150) +
-    tsortTh("xfer", "freight", "Transfer $", 100) + '</tr></thead><tbody>';
+    tsortTh("xfer", "freight", "Transfer $", 100) + tsortTh("xfer", "ifno", "IF #", 96) + '</tr></thead><tbody>';
   var pm = placement();          // worked out once for the whole table, not once per row
   tsortRows("xfer-delivered", liveRows).forEach(function (o, i) { h += xferOrderRowHtml(o, i, pm); });
   if (deliveredRows.length) {

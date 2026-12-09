@@ -2410,3 +2410,5 @@ td .cell > .txt.drop-note{margin-bottom:4px}
 /* no outline on a half (the striped strip and softer fill mark it) */
 .dropchip,.chip.dropchip,body.driver-app .chip.dropchip{border:0;padding-left:11px}
 .dropchip::before,.chip.dropchip::before,body.driver-app .chip.dropchip::before{border-right:0}
+/* Internal Freight half: the whole Load Info text shows, wrapped (it is what tells the driver what the load is) */
+.dropchip.leg-xfer .who{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.25}

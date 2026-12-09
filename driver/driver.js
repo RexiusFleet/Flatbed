@@ -828,13 +828,13 @@
                         // colored like the load: an external load in the driver's color (tinted), a bag order or Internal Freight in its fill
                         // softer than the load itself, with no outline and a striped strip (app.css), so it never reads as a second load
                         var dst = dext ? "--edge:" + esc(t.driver_color || "var(--ext)") + (t.driver_color ? ";background:color-mix(in srgb," + esc(t.driver_color) + " 9%,var(--panel))" : "")
-                            : r.color ? "--edge:" + esc(r.color) + ";background:color-mix(in srgb," + esc(r.color) + " 30%,var(--panel))" : "--edge:var(--rule-2)";
+                            : r.color ? "--edge:color-mix(in srgb," + textOn(r.color) + " 45%,transparent);" + fillStyle(r.color) : "--edge:var(--rule-2)";   // bag order / Internal Freight: the load's own color
                         // short on purpose (it is not the full load): the tag and customer, then the load's numbers; the address is on the card
                         var dwh = S.dropKeys[key] === "pick" ? "pick" : "drop";
-                        h += '<td><div class="cell"><div class="chip dropchip' + (dext ? " xchip" : "") + '"' + go + ' style="' + dst + '">' +
+                        h += '<td><div class="cell"><div class="chip dropchip' + (dext ? " xchip" : "") + (ord.is_transfer ? " leg-xfer" : "") + '"' + go + ' style="' + dst + '">' +
                             (r.drop_note ? '<div class="drop-note">' + esc(r.drop_note) + "</div>" : "") + '<div class="who"><span class="drop-tag leg-tag">' + (dwh === "pick" ? "LOAD" : "DELIVER") + legArrow(ord.id, key) + "</span>" +
                             esc(legWho(ord)) + "</div>" +
-                            '<div class="meta leg-nums">' + esc(ord.is_transfer ? "" : dext ? [ord.broker_load_no || "no load #", ordNo(ord) || "no order #"].join(" \u00b7 ") : ordNo(ord) || "no order #") + "</div>" +
+                            (ord.is_transfer ? "" : '<div class="meta leg-nums">' + esc(dext ? [ord.broker_load_no || "no load #", ordNo(ord) || "no order #"].join(" \u00b7 ") : ordNo(ord) || "no order #") + "</div>") +
                             // APPT (this half's own appointment), TARP, CURTAIN VAN: one row of boxes under everything, never on top of the text
                             flagsHtml((apptLabel(ord, dwh, ds) ? ["APPT"] : []).concat(loadFlags(ord))) + "</div></div></td>";
                         return;

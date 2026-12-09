@@ -53,7 +53,7 @@ function dropLabel(o, which) {
 // The numbers line, like a load chip's: Load # and Rexius Order on an external load, the order # on a bag order, IF # on internal freight.
 // One short line: "Load # · Rexius Order" on an external load (labels are in the tooltip and on the driver's card).
 function legNumsText(o) {
-  if (o.is_transfer) return o.transfer_no || "";
+  if (o.is_transfer) return "";   // Internal Freight: no number line (the IF # isn't needed here)
   if (isExt(o)) return [o.broker_load_no || "no load #", o.rexius_order_no || "no order #"].join(" \u00b7 ");
   return o.rexius_order_no || "no order #";
 }
@@ -68,19 +68,22 @@ function legArrow(oid, key) {
 // the way drivers see it (Current Week). Same outline and color strip as a load chip, colored like the load would be in that
 // cell: an external load in the truck's driver color (the tint of a published load), a bag order or Internal Freight in its fill.
 function dropChipHtml(o, note, key) {
-  var which = key ? legWhich(key) : "drop", st, cls = "dropchip";   // kept short on purpose: it is not the full load (the address is on the driver's card)
+  var which = key ? legWhich(key) : "drop", st, cls = "dropchip" + (o.is_transfer ? " leg-xfer" : "");   // leg-xfer: the whole Load Info shows   // kept short on purpose: it is not the full load (the address is on the driver's card)
   var t = key ? truckById(String(key).split("|")[0]) : null, dc = t && isHex(t.driver_color) ? t.driver_color : "";
   // lighter than the load itself: a half never reads as a second load (dashed outline, striped strip, softer fill)
   if (isExt(o) && !o.is_transfer) st = "--edge:" + (dc || "var(--ext)") + (dc ? ";background:color-mix(in srgb," + dc + " 9%,var(--panel))" : "");
   else {
     var f = o.is_transfer ? transferChipColor(o) : designationColor(o);
-    st = isHex(f) ? "--edge:" + f + ";background:color-mix(in srgb," + f + " 30%,var(--panel))" : "--edge:var(--rule-2)";
+    // a bag order keeps its store's color and Internal Freight its load color, at full strength like the load itself;
+    // the striped strip is drawn in the text color so it still shows on the fill
+    var tc = isHex(f) ? textOn(f) : "";
+    st = isHex(f) ? "--edge:color-mix(in srgb," + tc + " 45%,transparent);background:" + f + ";color:" + tc : "--edge:var(--rule-2)";
   }
   return '<div class="' + cls + '" style="' + st + '" title="' + (which === "pick" ? "Load (pickup) for " : "Deliver for ") + esc(orderLabel(o)) +
     '. Click to open the load, right-click for more">' +
     (note && String(note).trim() ? '<div class="drop-note">' + esc(note) + "</div>" : "") +
     '<div class="who"><span class="drop-tag leg-tag">' + legTag(which) + (legArrow(o.id, key) ? " " + legArrow(o.id, key) : "") + "</span>" + esc(dropWho(o)) + "</div>" +
-    '<div class="meta leg-nums">' + esc(legNumsText(o)) + "</div></div>";   // no APPT / TARP / CURTAIN VAN boxes here: drivers get those
+    (legNumsText(o) ? '<div class="meta leg-nums">' + esc(legNumsText(o)) + "</div>" : "") + "</div>";   // no APPT / TARP / CURTAIN VAN boxes here: drivers get those
 }
 function dropCellFree(key) {
   var p = key.split("|"), cv = CELLS[key];
