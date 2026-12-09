@@ -628,9 +628,11 @@ table.data.sheet td[data-field]{vertical-align:top}
 .ctxmenu button:hover{background:var(--panel-2)}
 .ctxmenu button.bad{color:var(--bad)}
 .ctxmenu button.bad:hover{background:color-mix(in srgb,var(--bad) 12%,transparent)}
-/* Deliver actions (Copy / Paste / Remove deliver): accent-tinted so they stand out from Copy chip */
-.ctxmenu button.hl{background:color-mix(in srgb,var(--brand) 15%,transparent);font-weight:600}
-.ctxmenu button.hl:hover{background:color-mix(in srgb,var(--brand) 26%,transparent)}
+/* Deliver Load / Paste Drop: the black DELIVER-style box as the item, set off by a line (a deliberate step) */
+.ctxmenu .ctx-sep{height:1px;background:var(--rule-2);margin:4px 2px}
+.ctxmenu button.ctx-pill{display:flex;align-items:center;gap:6px}
+.ctxmenu button.ctx-pill .drop-tag{margin-right:0;font-size:var(--fs-label);padding:1px 6px}
+.ctxmenu .ctx-dim{padding:6px 10px;font-size:var(--fs-body-sm);color:var(--ink-3)}
 /* Truck off for the day (D65) — red stripes plus one bold "OFF" centered in
    the day (offLabelFor). One look on every screen: .off-hatch for the stripes,
    .off-label for the word. Built from --bad so it holds up in dark mode. */
@@ -2359,13 +2361,12 @@ body.shop-on main{display:none}
 
 /* Drop days (16-drops.js): a load's drop on another day or truck. Same shape as a load chip, but a dashed outline in the
    load's color and a small DROP tag, so it never reads as a second load. Dashboard, Current Week and the drivers' page. */
-.dropchip{position:relative;text-align:left;width:100%;background:var(--panel);border:1.5px dashed var(--edge,var(--ink-3));
-  border-radius:var(--r-sm);padding:3px 6px;cursor:default}
-.chip.dropchip{border:1.5px dashed var(--edge,var(--ink-3));background:var(--panel);color:var(--ink)}
+.dropchip{position:relative;text-align:left;width:100%;background:var(--panel);border:1px solid var(--ink);border-left:6px solid var(--edge,var(--ink-3));
+  border-radius:0;padding:3px 6px;cursor:pointer}
 .dropchip .who{font-size:var(--fs-label);font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.3}
-.dropchip .meta{font-family:var(--mono);font-size:var(--fs-caption);color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.drop-tag{display:inline-block;font-family:var(--font);font-size:9px;font-weight:800;letter-spacing:.06em;line-height:1.5;padding:0 4px;margin-right:5px;
-  border-radius:var(--r-sm);background:var(--ink);color:var(--panel);vertical-align:1px}
+.dropchip .meta{font-family:var(--mono);font-size:var(--fs-caption);color:inherit;opacity:.8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drop-tag{display:inline-block;font-family:var(--mono);font-size:var(--fs-caption);font-weight:700;line-height:1.35;padding:0 4px;margin-right:5px;
+  border:1.5px solid var(--ink);border-radius:0;background:var(--ink);color:var(--panel);white-space:nowrap;vertical-align:1px}
 .drop-tag-row{font-weight:650;margin-bottom:5px}
 .drop-days .drop-day-row{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:var(--fs-body-sm)}
 .drop-days .drop-day-row span{flex:1}

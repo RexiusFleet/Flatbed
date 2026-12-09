@@ -805,8 +805,11 @@
                     if (!isBagPlant() && window.Dept12LoadPop) go = ' role="button" tabindex="0" data-popkey="' + esc(key) + '"';
                     // A Deliver: one chip, dispatch's note (typed in the cell) on top, then where it goes; tapping it opens the card.
                     if (ord && S.dropKeys && S.dropKeys[key]) {
-                        var dbag = ord.kind === "internal" && !ord.is_transfer;
-                        h += '<td><div class="cell"><div class="chip dropchip"' + go + ' style="--edge:' + esc(t.driver_color || r.color || "var(--ext)") + '">' +
+                        var dbag = ord.kind === "internal" && !ord.is_transfer, dext = ord.kind !== "internal" && !ord.is_transfer;
+                        // colored like the load: an external load in the driver's color (tinted), a bag order or Internal Freight in its fill
+                        var dst = dext ? "--edge:" + esc(t.driver_color || "var(--ext)") + (t.driver_color ? ";background:color-mix(in srgb," + esc(t.driver_color) + " 17%,var(--panel))" : "")
+                            : r.color ? "--edge:" + esc(r.color) + ";" + fillStyle(r.color) : "--edge:var(--rule-2)";
+                        h += '<td><div class="cell"><div class="chip dropchip' + (!dext && r.color ? " filled" : "") + '"' + go + ' style="' + dst + '">' +
                             (r.drop_note ? '<div class="drop-note">' + esc(r.drop_note) + "</div>" : "") + '<div class="who"><span class="drop-tag">DELIVER</span>' +
                             esc(ord.is_transfer ? (ord.notes || "Internal Freight") : dbag ? (ord.customer_name || "") : (ord.broker_name || "")) + '</div><div class="meta meta-2line meta-route"><span class="route-line">' +
                             esc(cityState(ord.delivery_city || (dbag ? ord.cust_city : ""), ord.delivery_state || (dbag ? ord.cust_state : ""))) + "</span></div></div></div></td>";

@@ -1656,7 +1656,7 @@ function chipHtml(o, drag, extra, catColor, fmt, pushColor, pushed) {
   // Changed since its load was last published (a full publish or Publish one driver): back to the plain look until published again.
   // `pushed` is the load's published time; PUB.dirty holds when the order was last edited.
   var ed = PUB.dirty[o.id];
-  if (pushed && ed && (ed === true || typeof pushed !== "string" || ed > Date.parse(pushed))) pushed = false;
+  if (pushed && pushed !== "past" && ed && (ed === true || typeof pushed !== "string" || ed > Date.parse(pushed))) pushed = false;   // "past": a past day keeps it
   var ch = buildChip(o), w = WIN[ch.win] || WIN.anytime;
   fmt = fmt || {};
   // Driver tab note (D140) — the one note that's actually pushed to the
@@ -3236,10 +3236,16 @@ function cellIsOff(key) { var v = CELLS[key]; return !!(v && !v.oid && v.fmt && 
 function cellInner(key, drv) {
   var v = CELLS[key];
   if (!v) return offLabelFor(key);
-  if (v.oid) { var o = order(v.oid); if (o) return drv ? drvCwChipHtml(o, key) : chipHtml(o, true, 'data-from="' + key + '"', v.cat, v.fmt, pushColorFor(o, v), v.pushedAt || false); }
+  if (v.oid) {
+    var o = order(v.oid);
+    // An external load on a past day keeps the published look (driver color) even after it's moved or edited.
+    var pastExt = o && o.kind === "external" && String(key.split("|")[1]) < TODAY, pt = pastExt ? truckById(v.truckId || key.split("|")[0]) : null;
+    var pc = pushColorFor(o, v) || (pt && pt.driver_id && isHex(pt.driver_color) ? pt.driver_color : "");
+    if (o) return drv ? drvCwChipHtml(o, key) : chipHtml(o, true, 'data-from="' + key + '"', v.cat, v.fmt, pc, pastExt ? "past" : (v.pushedAt || false));
+  }
   var dOid = dropOf(key), dro = dOid && order(dOid);
-  if (dro && drv) return dropChipHtml(dro, v.text);   // Current Week: one chip, the note inside, like the drivers' page
-  var dropH = dro ? '<div class="drop-half">' + dropChipHtml(dro) + "</div>" : "";   // a Deliver (16-drops.js), under the typed text
+  if (dro && drv) return dropChipHtml(dro, v.text, key);   // Current Week: one chip, the note inside, like the drivers' page
+  var dropH = dro ? '<div class="drop-half">' + dropChipHtml(dro, "", key) + "</div>" : "";   // a Deliver (16-drops.js), under the typed text
   if (v.fmt && v.fmt.off) return '<div class="off-label">' + esc((v.text || "").trim() || "OFF") + "</div>";
   var fill = effFill(v), fm = v.fmt || {};
   var st = "";
@@ -12557,28 +12563,37 @@ function openCtxMenu(x, y, key) {
   var many = selectedKeys(key).length > 1, cellOff = cellIsOff(key);
   var items = [], dropOid = dropOf(key), dropO = dropOid && order(dropOid);
   var realTruck = DB.trucks.some(function (t) { return t.id === truckId; }), fmN = (cv && cv.fmt) || {};
-  if (dropO) {   // a drop day (16-drops.js)
-    items.push({ a: "dropopen", t: "Open order" }, { a: "dropcopy", t: "Copy drop", hl: 1 }, { a: "dropdel", t: "Remove drop", hl: 1 });
+  // Drops (16-drops.js). After Deliver Load, the next right-click is only for placing it (or cancelling): a deliberate step.
+  var clipO = DROP_CLIP && order(DROP_CLIP);
+  if (clipO) {
+    if (!many && dropCellFree(key)) items.push({ a: "droppaste", pill: "Paste Drop", t: esc([dropPlace(clipO).city, dropPlace(clipO).state].filter(Boolean).join(", ") || dropWho(clipO)) });
+    else items.push({ a: "", t: "Pick an empty cell for the drop", dim: 1 });
+    items.push({ sep: 1 }, { a: "dropcancel", t: "Cancel" });
+  } else if (dropO) {
+    items.push({ a: "dropcopy", pill: "Deliver Load" }, { sep: 1 }, { a: "dropopen", t: "Open order" }, { a: "dropdel", t: "Remove drop" });
     items.push({ a: "off", t: isOff ? "Clear whole day off" : "Mark whole day off" });
   } else {
+  if (hasChip) items.push({ a: "dropcopy", pill: "Deliver Load" }, { sep: 1 });
   // An empty cell: make a new order that goes right in it.
   if (!hasChip && !cellOff && !isOff && !many && !(cv && cv.text && String(cv.text).trim())) items.push({ a: "neworder", t: "New order" });
   // two ways to give time off: just these cells (a partial day), or the truck's whole day
   if (!hasChip) items.push({ a: "celloff", t: (cellOff ? "Clear " : "Mark ") + (many ? "selected cells" : "this cell") + " off" });
   items.push({ a: "off", t: isOff ? "Clear whole day off" : "Mark whole day off" });
-  if (hasChip) items.push({ a: "open", t: "Open order" }, { a: "copy", t: "Copy chip" }, { a: "dropcopy", t: "Copy drop", hl: 1 }, { a: "clear", t: "Clear cell" });
+  if (hasChip) items.push({ a: "open", t: "Open order" }, { a: "copy", t: "Copy chip" }, { a: "clear", t: "Clear cell" });
   else items.push({ a: "paste", t: "Paste chip" });
-  var clipO = DROP_CLIP && order(DROP_CLIP);
-  if (!hasChip && clipO && dropCellFree(key) && !many) items.push({ a: "droppaste", t: "Paste drop · " + esc(dropPlace(clipO).city || dropWho(clipO)), hl: 1 });
   if (!hasChip && cv && cv.text && String(cv.text).trim() && !cellOff) items.push({ a: "toload", t: "Turn into load" });
   // A note can carry a PO / PU # and Delivery # for the driver; they go out with Publish Schedule.
   if (!hasChip && !cellOff && !isOff && realTruck && !many) items.push({ a: "nums", t: fmN.pu || fmN.del ? "Edit numbers" : "Add numbers" });
   }
-  var colT = realTruck && DB.trucks.filter(function (t) { return t.id === truckId; })[0];
+  var colT = !clipO && realTruck && DB.trucks.filter(function (t) { return t.id === truckId; })[0];
   if (colT) items.push({ a: "pubtruck", t: "Publish " + (dFirst(colT.driver_name) || "Truck " + colT.number) + " only" });
   var m = document.createElement("div");
   m.id = "ctxmenu"; m.className = "ctxmenu";
-  m.innerHTML = items.map(function (it) { return '<button data-a="' + it.a + '"' + (it.hl ? ' class="hl"' : "") + ">" + it.t + "</button>"; }).join("");
+  m.innerHTML = items.map(function (it) {
+    if (it.sep) return '<div class="ctx-sep" role="separator"></div>';
+    if (it.dim) return '<div class="ctx-dim">' + it.t + "</div>";
+    return '<button data-a="' + it.a + '"' + (it.pill ? ' class="ctx-pill"' : "") + ">" + (it.pill ? '<span class="drop-tag">' + it.pill + "</span>" : "") + (it.t || "") + "</button>";
+  }).join("");
   document.body.appendChild(m);
   var r = m.getBoundingClientRect();
   m.style.left = Math.min(x, window.innerWidth - r.width - 8) + "px";
@@ -12598,9 +12613,10 @@ function openCtxMenu(x, y, key) {
     else if (a === "pubtruck") publishTruckAsk(truckId);
     else if (a === "clear") clearCellKey(key);
     else if (a === "dropopen") openOrder(dropOid);
-    else if (a === "dropcopy") { DROP_CLIP = dropOid || (cv && cv.oid); var co = order(DROP_CLIP); toast("Drop copied: " + (co ? dropLabel(co).replace(/^DROP: /, "") : "") + ". Right-click a cell > Paste drop."); }
+    else if (a === "dropcopy") { DROP_CLIP = dropOid || (cv && cv.oid); var co = order(DROP_CLIP); toast("Deliver " + (co ? dropLabel(co).replace(/^DROP: /, "") : "this load") + ": right-click the cell to put it in (Esc cancels)."); }
+    else if (a === "dropcancel") { DROP_CLIP = null; toast("Deliver cancelled"); }
     else if (a === "dropdel") removeDrop(key);
-    else if (a === "droppaste") placeDrop(key, DROP_CLIP);
+    else if (a === "droppaste") { var dc = DROP_CLIP; DROP_CLIP = null; placeDrop(key, dc); }
   });
 }
 /* The keys a color/action applies to: the multi-selection if the acted-on cell
@@ -16221,11 +16237,17 @@ function dropLabel(o) {
 }
 // The bottom half of the cell (whatever is typed in the cell shows above it). With `note`: one chip, the note inside on top,
 // the way drivers see it (Current Week).
-function dropChipHtml(o, note) {
-  var p = dropPlace(o), cs = [p.city, p.state].filter(Boolean).join(", ");
-  var edge = (o.is_transfer ? transferChipColor(o) : designationColor(o)) || "";
-  return '<div class="dropchip" style="--edge:' + (isHex(edge) ? edge : "var(--ext)") + '" title="Drop for ' + esc(orderLabel(o)) +
-    '. Double-click to open the load, right-click for more">' +
+// Colored like the load would be in that cell: an external load in the truck's driver color (the soft tint of a published load),
+// a bag order or Internal Freight in its own fill.
+function dropChipHtml(o, note, key) {
+  var p = dropPlace(o), cs = [p.city, p.state].filter(Boolean).join(", "), st;
+  var t = key ? truckById(String(key).split("|")[0]) : null, dc = t && isHex(t.driver_color) ? t.driver_color : "";
+  if (isExt(o) && !o.is_transfer) st = "--edge:" + (dc || "var(--ext)") + (dc ? ";background:color-mix(in srgb," + dc + " 17%,var(--panel))" : "");
+  else {
+    var f = o.is_transfer ? transferChipColor(o) : designationColor(o);
+    st = isHex(f) ? "--edge:" + f + ";background:" + f + ";color:" + textOn(f) : "--edge:var(--rule-2)";
+  }
+  return '<div class="dropchip" style="' + st + '" title="Drop for ' + esc(orderLabel(o)) + '. Click to open the load, right-click for more">' +
     (note && String(note).trim() ? '<div class="drop-note">' + esc(note) + "</div>" : "") +
     '<div class="who"><span class="drop-tag">DELIVER</span>' + esc(dropWho(o)) + "</div>" +
     '<div class="meta"><span>' + esc([p.name, cs].filter(Boolean).join(" · ") || "(no drop on the load)") + "</span></div>" +
@@ -16299,6 +16321,16 @@ function dropAddFromDrawer(oid) {
   if (!key) { toast("That truck's day is full. Add a row on the Scheduler, or paste the drop into a cell.", true); return; }
   placeDrop(key, oid);
 }
+// Clicking a drop opens its load in the side window.
+document.addEventListener("click", function (e) {
+  var c = e.target.closest && e.target.closest("#main .dropchip");
+  var td = c && c.closest("td[data-key]"), oid = td && dropOf(td.dataset.key);
+  if (oid && !(e.metaKey || e.ctrlKey || e.shiftKey)) openOrder(oid);
+});
+// Esc cancels a Deliver Load that hasn't been put anywhere yet.
+document.addEventListener("keydown", function (e) {
+  if (e.key === "Escape" && DROP_CLIP && !$("#ctxmenu") && !$("#modal.on")) { DROP_CLIP = null; toast("Deliver cancelled"); }
+});
 document.addEventListener("click", function (e) {
   var a = e.target.closest && e.target.closest("[data-dropadd],[data-dropdel]");
   if (!a) return;

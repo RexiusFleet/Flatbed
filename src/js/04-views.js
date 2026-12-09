@@ -107,10 +107,16 @@ function cellIsOff(key) { var v = CELLS[key]; return !!(v && !v.oid && v.fmt && 
 function cellInner(key, drv) {
   var v = CELLS[key];
   if (!v) return offLabelFor(key);
-  if (v.oid) { var o = order(v.oid); if (o) return drv ? drvCwChipHtml(o, key) : chipHtml(o, true, 'data-from="' + key + '"', v.cat, v.fmt, pushColorFor(o, v), v.pushedAt || false); }
+  if (v.oid) {
+    var o = order(v.oid);
+    // An external load on a past day keeps the published look (driver color) even after it's moved or edited.
+    var pastExt = o && o.kind === "external" && String(key.split("|")[1]) < TODAY, pt = pastExt ? truckById(v.truckId || key.split("|")[0]) : null;
+    var pc = pushColorFor(o, v) || (pt && pt.driver_id && isHex(pt.driver_color) ? pt.driver_color : "");
+    if (o) return drv ? drvCwChipHtml(o, key) : chipHtml(o, true, 'data-from="' + key + '"', v.cat, v.fmt, pc, pastExt ? "past" : (v.pushedAt || false));
+  }
   var dOid = dropOf(key), dro = dOid && order(dOid);
-  if (dro && drv) return dropChipHtml(dro, v.text);   // Current Week: one chip, the note inside, like the drivers' page
-  var dropH = dro ? '<div class="drop-half">' + dropChipHtml(dro) + "</div>" : "";   // a Deliver (16-drops.js), under the typed text
+  if (dro && drv) return dropChipHtml(dro, v.text, key);   // Current Week: one chip, the note inside, like the drivers' page
+  var dropH = dro ? '<div class="drop-half">' + dropChipHtml(dro, "", key) + "</div>" : "";   // a Deliver (16-drops.js), under the typed text
   if (v.fmt && v.fmt.off) return '<div class="off-label">' + esc((v.text || "").trim() || "OFF") + "</div>";
   var fill = effFill(v), fm = v.fmt || {};
   var st = "";

@@ -32,11 +32,17 @@ function dropLabel(o) {
 }
 // The bottom half of the cell (whatever is typed in the cell shows above it). With `note`: one chip, the note inside on top,
 // the way drivers see it (Current Week).
-function dropChipHtml(o, note) {
-  var p = dropPlace(o), cs = [p.city, p.state].filter(Boolean).join(", ");
-  var edge = (o.is_transfer ? transferChipColor(o) : designationColor(o)) || "";
-  return '<div class="dropchip" style="--edge:' + (isHex(edge) ? edge : "var(--ext)") + '" title="Drop for ' + esc(orderLabel(o)) +
-    '. Double-click to open the load, right-click for more">' +
+// Colored like the load would be in that cell: an external load in the truck's driver color (the soft tint of a published load),
+// a bag order or Internal Freight in its own fill.
+function dropChipHtml(o, note, key) {
+  var p = dropPlace(o), cs = [p.city, p.state].filter(Boolean).join(", "), st;
+  var t = key ? truckById(String(key).split("|")[0]) : null, dc = t && isHex(t.driver_color) ? t.driver_color : "";
+  if (isExt(o) && !o.is_transfer) st = "--edge:" + (dc || "var(--ext)") + (dc ? ";background:color-mix(in srgb," + dc + " 17%,var(--panel))" : "");
+  else {
+    var f = o.is_transfer ? transferChipColor(o) : designationColor(o);
+    st = isHex(f) ? "--edge:" + f + ";background:" + f + ";color:" + textOn(f) : "--edge:var(--rule-2)";
+  }
+  return '<div class="dropchip" style="' + st + '" title="Drop for ' + esc(orderLabel(o)) + '. Click to open the load, right-click for more">' +
     (note && String(note).trim() ? '<div class="drop-note">' + esc(note) + "</div>" : "") +
     '<div class="who"><span class="drop-tag">DELIVER</span>' + esc(dropWho(o)) + "</div>" +
     '<div class="meta"><span>' + esc([p.name, cs].filter(Boolean).join(" · ") || "(no drop on the load)") + "</span></div>" +
@@ -110,6 +116,16 @@ function dropAddFromDrawer(oid) {
   if (!key) { toast("That truck's day is full. Add a row on the Scheduler, or paste the drop into a cell.", true); return; }
   placeDrop(key, oid);
 }
+// Clicking a drop opens its load in the side window.
+document.addEventListener("click", function (e) {
+  var c = e.target.closest && e.target.closest("#main .dropchip");
+  var td = c && c.closest("td[data-key]"), oid = td && dropOf(td.dataset.key);
+  if (oid && !(e.metaKey || e.ctrlKey || e.shiftKey)) openOrder(oid);
+});
+// Esc cancels a Deliver Load that hasn't been put anywhere yet.
+document.addEventListener("keydown", function (e) {
+  if (e.key === "Escape" && DROP_CLIP && !$("#ctxmenu") && !$("#modal.on")) { DROP_CLIP = null; toast("Deliver cancelled"); }
+});
 document.addEventListener("click", function (e) {
   var a = e.target.closest && e.target.closest("[data-dropadd],[data-dropdel]");
   if (!a) return;

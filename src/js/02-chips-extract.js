@@ -570,7 +570,7 @@ function chipHtml(o, drag, extra, catColor, fmt, pushColor, pushed) {
   // Changed since its load was last published (a full publish or Publish one driver): back to the plain look until published again.
   // `pushed` is the load's published time; PUB.dirty holds when the order was last edited.
   var ed = PUB.dirty[o.id];
-  if (pushed && ed && (ed === true || typeof pushed !== "string" || ed > Date.parse(pushed))) pushed = false;
+  if (pushed && pushed !== "past" && ed && (ed === true || typeof pushed !== "string" || ed > Date.parse(pushed))) pushed = false;   // "past": a past day keeps it
   var ch = buildChip(o), w = WIN[ch.win] || WIN.anytime;
   fmt = fmt || {};
   // Driver tab note (D140) — the one note that's actually pushed to the
