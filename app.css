@@ -2373,7 +2373,7 @@ body.shop-on main{display:none}
 .dropchip .who{font-size:var(--fs-label);font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.3}
 .dropchip .meta{font-family:var(--mono);font-size:var(--fs-caption);color:inherit;opacity:.8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .drop-tag{display:inline-block;font-family:var(--mono);font-size:var(--fs-caption);font-weight:700;line-height:1.35;padding:0 4px;margin-right:5px;
-  border:1.5px solid currentColor;border-radius:0;background:transparent;color:inherit;white-space:nowrap;vertical-align:1px}
+  border:1.5px solid var(--ink);border-radius:0;background:var(--ink);color:var(--panel);white-space:nowrap;vertical-align:1px}
 .drop-tag-row{font-weight:650;margin-bottom:5px}
 .drop-days .drop-day-row{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:var(--fs-body-sm)}
 .drop-days .drop-day-row span{flex:1}
@@ -2400,9 +2400,9 @@ td .cell > .txt.drop-note{margin-bottom:4px}
 .dropchip .drop-tag{width:calc(7ch + 10px);text-align:center;box-sizing:border-box;flex-shrink:0}
 .dropchip .who{min-width:0}
 /* Halves (2026-12-09): no outline, a striped color strip and a softer fill, so a half is never mistaken for a load.
-   LOAD / DELIVER (with the arrow toward the load) is a small outlined box like TARP, one fixed width, leaving room for the name. */
+   LOAD / DELIVER (with the arrow toward the load) is a small solid black box like the right-click menu's, one fixed width, leaving room for the name. */
 .dropchip::before,.chip.dropchip::before{background:repeating-linear-gradient(135deg,var(--edge,var(--ink-3)) 0 3px,transparent 3px 6px)}
-.dropchip .drop-tag.leg-tag,.chip.dropchip .drop-tag.leg-tag{background:transparent;color:inherit;border:1px solid currentColor;font-size:8px;line-height:1.35;
+.dropchip .drop-tag.leg-tag,.chip.dropchip .drop-tag.leg-tag{background:var(--ink);color:var(--panel);border:1px solid var(--ink);font-size:8px;line-height:1.35;
   padding:0 2px;margin-right:4px;width:calc(9ch + 6px);letter-spacing:0;vertical-align:1px}
 .dropchip .leg-nums{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--fs-caption)}
 /* the menu's Pickup Load / Deliver Load stay the solid black box (a deliberate action) */

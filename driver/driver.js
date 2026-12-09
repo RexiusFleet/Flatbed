@@ -564,9 +564,17 @@
     function orderForKey(key) { return S.orders && S.orders[S.loadOrder[key]] || null; }
     // Each part of a load (broker, pick, drop) is its own block with a small gap, instead of blank lines that eat the space.
     function lsHtml(lines) { return lines.filter(Boolean).map(function (l) { return '<div class="ls">' + l + "</div>"; }).join(""); }
+    // A split load: which sides (pick / drop) have their own Load or Deliver half in what was published. The full load's card
+    // then leaves that side off, so a driver never sees the same pick or drop twice.
+    function splitOf(oid) {
+        var out = { pick: false, drop: false };
+        Object.keys(S.dropKeys || {}).forEach(function (k) { if (S.loadOrder[k] === oid) out[S.dropKeys[k]] = true; });
+        return out;
+    }
     function tabChipHtml(key, r) {
         var o = orderForKey(key);
         if (o && S.dropKeys && S.dropKeys[key]) return dropCardHtml(o, key, r);
+        var split = o ? splitOf(o.id) : { pick: false, drop: false };
         if (o && o.kind !== "internal" && !o.is_transfer) {
             // The PICK: and DROP: labels always print, even when empty, so the layout
             // reads the same on every load.
@@ -576,19 +584,20 @@
                 var nP = stops.filter(function (x) { return x.stop_type === "pickup"; }).length, nD = stops.length - nP, cp = 0, cd = 0;
                 stops.forEach(function (x) {
                     var isP = x.stop_type === "pickup", n = isP ? ++cp : ++cd, tot = isP ? nP : nD;
+                    if (isP ? split.pick : split.drop) return;   // that side is on its own Load / Deliver card
                     lines.push("", "<b>" + (isP ? "PICK" : "DROP") + (tot > 1 ? " " + n : "") + ":</b> " + esc(stopLine(x.name, x.address, x.city, x.state)) + placePhone(x.location_id, x.phone) + apptTag(x.notes));
                 });
                 return lsHtml(lines) + flagsHtml(loadFlags(o));
             }
             var pick = stopLine(o.pickup_name, o.pickup_address, o.pickup_city, o.pickup_state);
             var drop = stopLine(o.delivery_name, o.delivery_address, o.delivery_city, o.delivery_state);
-            return lsHtml(lines.concat(["<b>PICK:</b> " + esc(pick) + placePhone(o.pickup_location_id, o.pickup_phone) + apptTag(apptLabel(o, "pick", day)),
-            "<b>DROP:</b> " + esc(drop) + placePhone(o.delivery_location_id, o.delivery_phone) + apptTag(apptLabel(o, "drop", day))])) + flagsHtml(loadFlags(o));
+            return lsHtml(lines.concat([split.pick ? "" : "<b>PICK:</b> " + esc(pick) + placePhone(o.pickup_location_id, o.pickup_phone) + apptTag(apptLabel(o, "pick", day)),
+            split.drop ? "" : "<b>DROP:</b> " + esc(drop) + placePhone(o.delivery_location_id, o.delivery_phone) + apptTag(apptLabel(o, "drop", day))])) + flagsHtml(loadFlags(o));
         }
         // Internal freight: its Pickup and Drop (when either is set) under the load info, printed like an external load's.
         if (o && o.is_transfer && (o.pickup_name || o.delivery_name)) {
-            return loadTextHtml(r.chip) + '<div style="margin-top:6px">' + lsHtml(["<b>PICK:</b> " + esc(stopLine(o.pickup_name, o.pickup_address, o.pickup_city, o.pickup_state)) + placePhone(o.pickup_location_id, o.pickup_phone),
-                "<b>DROP:</b> " + esc(stopLine(o.delivery_name, o.delivery_address, o.delivery_city, o.delivery_state)) + placePhone(o.delivery_location_id, o.delivery_phone)]) + "</div>" + flagsHtml(loadFlags(o));
+            return loadTextHtml(r.chip) + '<div style="margin-top:6px">' + lsHtml([split.pick ? "" : "<b>PICK:</b> " + esc(stopLine(o.pickup_name, o.pickup_address, o.pickup_city, o.pickup_state)) + placePhone(o.pickup_location_id, o.pickup_phone),
+                split.drop ? "" : "<b>DROP:</b> " + esc(stopLine(o.delivery_name, o.delivery_address, o.delivery_city, o.delivery_state)) + placePhone(o.delivery_location_id, o.delivery_phone)]) + "</div>" + flagsHtml(loadFlags(o));
         }
         // Bag orders: the same EARLY / ANYTIME and FORKLIFT boxes as Current Week.
         var fl = flagsHtml((o && o.kind === "internal" && !o.is_transfer ? bagFlags(o) : []).concat(loadFlags(o)));

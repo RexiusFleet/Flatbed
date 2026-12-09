@@ -184,8 +184,8 @@ function openCtxMenu(x, y, key) {
     else items.push({ a: "", t: "Pick an empty cell for it", dim: 1 });
     items.push({ sep: 1 }, { a: "dropcancel", t: "Cancel" });
   } else if (dropO) {
-    items.push({ a: "pickcopy", pill: "Pickup Load" }, { a: "dropcopy", pill: "Deliver Load" }, { sep: 1 }, { a: "dropopen", t: "Open order" },
-      { a: "dropdel", t: legWhich(key) === "pick" ? "Remove load" : "Remove drop" });
+    // a half: no Pickup Load / Deliver Load here (only a full load starts one)
+    items.push({ a: "dropopen", t: "Open order" }, { a: "dropdel", t: legWhich(key) === "pick" ? "Remove load" : "Remove drop" });
     items.push({ a: "off", t: isOff ? "Clear whole day off" : "Mark whole day off" });
   } else {
   if (hasChip) items.push({ a: "pickcopy", pill: "Pickup Load" }, { a: "dropcopy", pill: "Deliver Load" }, { sep: 1 });
