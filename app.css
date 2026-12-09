@@ -2359,7 +2359,7 @@ body.shop-on main{display:none}
 .shop-toolbar .rpt-seg button{white-space:nowrap}
 @media(max-width:600px){.shop-toolbar [data-shopreload]{display:none}}
 
-/* Load and Deliver halves (16-drops.js): a load's pickup or drop on another day or truck. No outline, a striped color strip and a
+/* Load and Deliver halves (16-drops.js): a load's pickup or drop on another day or truck. A thin outline in its own darker color, a striped color strip and a
    small black LOAD / DELIVER box, so it never reads as a second load (the rules below build up to that). Dashboard, Current Week and
    the drivers' page. Design rules: DESIGN.md "Load and Deliver halves". */
 .dropchip{position:relative;text-align:left;width:100%;background:var(--panel);border:1px solid var(--ink);border-radius:0;padding:3px 5px 3px 13px;cursor:pointer}
@@ -2402,8 +2402,10 @@ td .cell > .txt.drop-note{margin-bottom:4px}
 .dropchip .leg-nums{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--fs-caption)}
 /* the menu's Pickup Load / Deliver Load stay the solid black box (a deliberate action) */
 .ctxmenu .ctx-pill .drop-tag{background:var(--ink);color:var(--panel)}
-/* no outline on a half (the striped strip and softer fill mark it) */
+/* (replaced below by the half's own colored outline) */
 .dropchip,.chip.dropchip,body.driver-app .chip.dropchip{border:0;padding-left:11px}
 .dropchip::before,.chip.dropchip::before,body.driver-app .chip.dropchip::before{border-right:0}
 /* Internal Freight half: the whole Load Info text shows, wrapped (it is what tells the driver what the load is) */
 .dropchip.leg-xfer .who{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.25}
+/* A half's outline: a thin solid line in a darker shade of its own color (--hb), never the black outline of a full load */
+.dropchip,.chip.dropchip,body.driver-app .chip.dropchip{border:1px solid var(--hb,var(--rule-2));padding-left:11px}

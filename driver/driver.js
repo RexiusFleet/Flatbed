@@ -612,19 +612,11 @@
         return { name: o.delivery_name || (bag ? o.customer_name : "") || "", address: o.delivery_address, city: o.delivery_city || (bag ? o.cust_city : ""),
             state: o.delivery_state || (bag ? o.cust_state : ""), phone: o.delivery_phone, id: o.delivery_location_id };
     }
-    // The arrow on a half points at the full load: down when it is on a later day, up when earlier, sideways on the same day.
-    // None when the load itself isn't in what was published.
-    function legArrow(oid, key) {
-        var at = Object.keys(S.loadOrder).filter(function (k) { return S.loadOrder[k] === oid && !(S.dropKeys && S.dropKeys[k]); })[0];
-        if (!at) return "";
-        var d0 = at.split("|")[1], d1 = key.split("|")[1];
-        return d0 > d1 ? " \u2193" : d0 < d1 ? " \u2191" : " \u2192";
-    }
     function legWho(o) { return o.is_transfer ? (o.notes || "Internal Freight") : o.kind === "internal" ? (o.customer_name || "") : (o.broker_name || ""); }
     function dropCardHtml(o, key, r) {
         var which = S.dropKeys[key] === "pick" ? "pick" : "drop", day = key.split("|")[1], p = legInfo(o, which);
         return '<div class="leg-card">' + (r && r.drop_note ? '<div class="drop-note">' + esc(r.drop_note) + "</div>" : "") +
-            '<div class="drop-tag-row"><span class="drop-tag">' + (which === "pick" ? "LOAD" : "DELIVER") + legArrow(o.id, key) + "</span>" + esc(legWho(o)) + "</div>" +
+            '<div class="drop-tag-row"><span class="drop-tag">' + (which === "pick" ? "LOAD" : "DELIVER") + "</span>" + esc(legWho(o)) + "</div>" +
             // its own appointment (the pickup's on a Load, the drop's on a Deliver) and TARP / CURTAIN VAN, spaced so no box touches another
             lsHtml(["<b>" + (which === "pick" ? "PICK:" : "DROP:") + "</b> " + esc(stopLine(p.name, p.address, p.city, p.state)) + placePhone(p.id, p.phone) + apptTag(apptLabel(o, which, day))]) +
             flagsHtml(loadFlags(o)) + "</div>";
@@ -836,12 +828,13 @@
                         var dbag = ord.kind === "internal" && !ord.is_transfer, dext = ord.kind !== "internal" && !ord.is_transfer;
                         // colored like the load: an external load in the driver's color (tinted), a bag order or Internal Freight in its fill
                         // softer than the load itself, with no outline and a striped strip (app.css), so it never reads as a second load
-                        var dst = dext ? "--edge:" + esc(t.driver_color || "var(--ext)") + (t.driver_color ? ";background:color-mix(in srgb," + esc(t.driver_color) + " 9%,var(--panel))" : "")
-                            : r.color ? "--edge:color-mix(in srgb," + textOn(r.color) + " 45%,transparent);" + fillStyle(r.color) : "--edge:var(--rule-2)";   // bag order / Internal Freight: the load's own color
+                        var dcol = esc(t.driver_color || "var(--ext)");
+                        var dst = dext ? "--edge:" + dcol + ";--hb:color-mix(in srgb," + dcol + " 55%,var(--ink))" + (t.driver_color ? ";background:color-mix(in srgb," + esc(t.driver_color) + " 9%,var(--panel))" : "")
+                            : r.color ? "--edge:color-mix(in srgb," + textOn(r.color) + " 45%,transparent);--hb:color-mix(in srgb," + esc(r.color) + " 55%,var(--ink));" + fillStyle(r.color) : "--edge:var(--rule-2)";   // bag order / Internal Freight: the load's own color
                         // short on purpose (it is not the full load): the tag and customer, then the load's numbers; the address is on the card
                         var dwh = S.dropKeys[key] === "pick" ? "pick" : "drop";
                         h += '<td><div class="cell"><div class="chip dropchip' + (dext ? " xchip" : "") + (ord.is_transfer ? " leg-xfer" : "") + '"' + go + ' style="' + dst + '">' +
-                            (r.drop_note ? '<div class="drop-note">' + esc(r.drop_note) + "</div>" : "") + '<div class="who"><span class="drop-tag leg-tag">' + (dwh === "pick" ? "LOAD" : "DELIVER") + legArrow(ord.id, key) + "</span>" +
+                            (r.drop_note ? '<div class="drop-note">' + esc(r.drop_note) + "</div>" : "") + '<div class="who"><span class="drop-tag leg-tag">' + (dwh === "pick" ? "LOAD" : "DELIVER") + "</span>" +
                             esc(legWho(ord)) + "</div>" +
                             (ord.is_transfer ? "" : '<div class="meta leg-nums">' + esc(dext ? [ord.broker_load_no || "no load #", ordNo(ord) || "no order #"].join(" \u00b7 ") : ordNo(ord) || "no order #") + "</div>") +
                             // APPT (this half's own appointment), TARP, CURTAIN VAN: one row of boxes under everything, never on top of the text

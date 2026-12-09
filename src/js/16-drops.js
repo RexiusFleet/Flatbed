@@ -71,13 +71,14 @@ function dropChipHtml(o, note, key) {
   var which = key ? legWhich(key) : "drop", st, cls = "dropchip" + (o.is_transfer ? " leg-xfer" : "");   // leg-xfer: the whole Load Info shows   // kept short on purpose: it is not the full load (the address is on the driver's card)
   var t = key ? truckById(String(key).split("|")[0]) : null, dc = t && isHex(t.driver_color) ? t.driver_color : "";
   // lighter than the load itself: a half never reads as a second load (dashed outline, striped strip, softer fill)
-  if (isExt(o) && !o.is_transfer) st = "--edge:" + (dc || "var(--ext)") + (dc ? ";background:color-mix(in srgb," + dc + " 9%,var(--panel))" : "");
+  // --hb: the half's own outline, a darker shade of its color (never the black of a load's outline)
+  if (isExt(o) && !o.is_transfer) st = "--edge:" + (dc || "var(--ext)") + ";--hb:color-mix(in srgb," + (dc || "var(--ext)") + " 55%,var(--ink))" + (dc ? ";background:color-mix(in srgb," + dc + " 9%,var(--panel))" : "");
   else {
     var f = o.is_transfer ? transferChipColor(o) : designationColor(o);
     // a bag order keeps its store's color and Internal Freight its load color, at full strength like the load itself;
     // the striped strip is drawn in the text color so it still shows on the fill
     var tc = isHex(f) ? textOn(f) : "";
-    st = isHex(f) ? "--edge:color-mix(in srgb," + tc + " 45%,transparent);background:" + f + ";color:" + tc : "--edge:var(--rule-2)";
+    st = isHex(f) ? "--edge:color-mix(in srgb," + tc + " 45%,transparent);--hb:color-mix(in srgb," + f + " 55%,var(--ink));background:" + f + ";color:" + tc : "--edge:var(--rule-2)";
   }
   return '<div class="' + cls + '" style="' + st + '" title="' + (which === "pick" ? "Load (pickup) for " : "Deliver for ") + esc(orderLabel(o)) +
     '. Click to open the load, right-click for more">' +
