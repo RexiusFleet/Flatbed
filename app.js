@@ -7705,7 +7705,7 @@ function routeSectionHtml(o, sug, locked) {
       '<td class="rt-phone" data-rtcol="2">' + (l ? '<input class="cell-i" type="text" maxlength="40" data-stopphone="' + i + '" data-locid="' + esc(st.location_id) +
         '" placeholder="Phone" value="' + esc(stopPhone(o, st.location_id)) + '" title="Saves to ' + esc(l.name) + ' on the Pick/Drop List">'
         : locCombo(oid, field, null, null, "phone")) + "</td>" +
-      '<td class="rt-appt" data-rtcol="3"><input class="cell-i" type="text" maxlength="120" data-stopappt="' + i + '" placeholder="e.g. 10/8 7-9 AM" value="' + esc(st.appt || "") + '">' +
+      '<td class="rt-appt" data-rtcol="3"><input class="cell-i" type="text" maxlength="120" data-stopappt="' + i + '" value="' + esc(st.appt || "") + '">' +
         "</td></tr>";
   });
   h += "</tbody></table></div>";
@@ -7831,6 +7831,8 @@ document.addEventListener("mousedown", function (e) {
     return;
   }
   RT_CELL = p; RT_RANGE = null; rtPaintRange();
+  // a click on the cell's padding (not its box) still goes into that cell's box, never the neighbour's
+  if (e.target === td) { var cin = td.querySelector("input:not([disabled])"); if (cin) { e.preventDefault(); cin.focus(); } }
 }, true);
 document.addEventListener("keydown", function (e) {
   if (!(e.metaKey || e.ctrlKey) || String(e.key).toLowerCase() !== "c" || !DRAWER_OID) return;
@@ -10190,6 +10192,9 @@ function runPasteLoad() {
   var p = parseRateCon(text, "");
   var found = p.load_no || p.po || p.rate != null || p.pickup || p.delivery;
   if (!found && !noteKey) { toast("Could not find any load info in that text.", true); return; }
+  // Pasted text guessed the wrong Pickup / Drop too often (2026-12-09): it fills only the numbers, rate and appointment times,
+  // and Pickup and Drop are left empty to pick by hand (in the review, or the side window). Uploaded rate cons still match them.
+  ["pickup", "delivery"].forEach(function (k) { var st = p[k]; p[k] = st && st.appt ? { appt: st.appt } : null; });
   if (!found) p._blank = true;   // a short note with nothing to read: the same review window, empty, to fill in
   closeModal();
   afReview(p, found ? "text" : "blank").then(function (p2) {
