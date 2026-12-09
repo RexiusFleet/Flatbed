@@ -6529,8 +6529,11 @@ document.addEventListener("change", function (e) {
    rexius-tools (the DVIR and shop system, its own Supabase project) shown inside the app: its Defect Report
    (Manager Portal), the shop's Work Orders, Inspections (Viewer), Vehicle History and Preventive Maintenance,
    each in a frame. They sit in #shop-host beside #main, not in it,
-   because #main is redrawn on every save and live update and a frame that is redrawn loads again. Each frame is
-   made the first time its tab is opened and then kept, so switching away and back finds it as you left it.
+   because #main is redrawn on every save and live update and a frame that is redrawn loads again.
+   Their server is only contacted while you are looking at one of their pages: only the tab on screen has a frame,
+   and it is removed (the page stops, timers and all) when you switch tabs, leave DVIR & Shop, or the dashboard is
+   hidden (another browser tab, the phone locked or another app). Coming back loads it fresh. Their Work Orders
+   page reloads its data every 30 seconds and every page renews its sign-in, so a kept page would keep calling.
    The pages are on the same site as this app (rexiusfleet.github.io), so signing in there once keeps you signed in
    here and in their own tab. Nothing here reads or changes their data; it is their pages, as they are. */
 var SHOP_BASE = "https://rexiusfleet.github.io/rexius-tools/";
@@ -6547,7 +6550,7 @@ function shopShow(on) {
   var host = $("#shop-host"); if (!host) return;
   document.body.classList.toggle("shop-on", !!on);
   host.hidden = !on;
-  if (!on) return;
+  if (!on || document.hidden) { shopUnload(); return; }
   var tab = shopTab(SHOP_TAB);
   if (!host.firstChild) host.innerHTML = '<div class="shop-bar"></div><div class="shop-frames"></div>';
   var seg = '<span class="rpt-seg" role="group" aria-label="Show">' + SHOP_TABS.map(function (t) {
@@ -6566,8 +6569,16 @@ function shopShow(on) {
     fr.src = SHOP_BASE + tab.file;
     frames.appendChild(fr);
   }
-  [].forEach.call(frames.children, function (f) { f.hidden = f !== fr; });
+  [].slice.call(frames.children).forEach(function (f) { if (f !== fr) shopDrop(f); });   // only the page on screen runs
 }
+// Stop a page for good: blank it first (so its timers and requests end at once), then take it out of the page.
+function shopDrop(f) { try { f.src = "about:blank"; } catch (e) {} if (f.parentNode) f.parentNode.removeChild(f); }
+function shopUnload() { [].slice.call(document.querySelectorAll("#shop-host iframe")).forEach(shopDrop); }
+document.addEventListener("visibilitychange", function () {
+  if (document.hidden) shopUnload();
+  else if (document.body.classList.contains("shop-on")) shopShow(true);
+});
+window.addEventListener("pagehide", shopUnload);
 document.addEventListener("click", function (e) {
   var b = e.target.closest && e.target.closest("[data-shoptab],[data-shopreload]"); if (!b) return;
   if (b.hasAttribute("data-shopreload")) {
