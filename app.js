@@ -2323,7 +2323,6 @@ function openInternalOrder(o) {
   h += "</details>";
 
   // What the driver sent in (notes, POD/BOL scans), right above Documents.
-  h += dropDaysHtml(o.id);
   h += driverNotesHtml(o.id) + driverScansHtml(o.id);
   h += '<div><div class="sec-h">Documents — ' + ds.length + "</div>" +
     '<div class="doclist" id="dw-docs">';
@@ -2693,7 +2692,6 @@ function openTransferOrder(o) {
     "</div></div>";
 
   // No Documents section on transfers — driver notes/scans go last.
-  h += dropDaysHtml(o.id);
   h += driverNotesHtml(o.id) + driverScansHtml(o.id);
   h += "</div>";
   setDrawerHtml(h);
@@ -2761,7 +2759,6 @@ function openOrder(oid) {
   h += pnSectionHtml(o);
 
   // What the driver sent in (notes, POD/BOL scans), right above Documents.
-  h += dropDaysHtml(o.id);
   h += driverNotesHtml(o.id) + driverScansHtml(o.id);
   h += '<div><div class="sec-h">Documents — ' + ds.length + "</div>" +
     '<div class="doclist" id="dw-docs">';
@@ -16216,7 +16213,7 @@ document.addEventListener("contextmenu", function (e) {
 /* ── Load and Deliver halves (2026-12-09) ─────────────────────────────────
    A load that runs into another day (picked up 12/8, delivered 12/9), a load another driver finishes (a trailer swap), or one
    picked up ahead of time: right-click the load > Load (its pickup) or Deliver Load (its drop); the next right-click only
-   offers Paste Load / Paste Drop (or Cancel). Or use the load's side window. The cell shows a half chip under whatever is
+   offers Paste Load / Paste Drop (or Cancel). Right-click only (no side-window section). The cell shows a half chip under whatever is
    typed in it (the typed text is the note for the driver), linked to the load: fmt.pick = order id for a Load, fmt.drop for a
    Deliver. Publish sends it as a card on that driver's page: the pickup or delivery name, address, phone and appointment, the
    load's numbers and Dispatch Note, and Scan POD (saved to the load). It is not a second load: miles, billing and the trackers
@@ -16313,8 +16310,8 @@ function placeDrop(key, oid, which) {
   if (!o) { toast("That load isn't on file any more.", true); return Promise.resolve(false); }
   if (!dropCellFree(key)) { toast("Pick a cell with no load, load / drop half or day off in it.", true); return Promise.resolve(false); }
   var t = { key: key };
-  function put() { return fmtApply(t, legPatch(which, oid), false).then(function () { dropRefresh(oid); }); }
-  function take() { return fmtApply(t, legPatch(which, null), false).then(function () { dropRefresh(oid); }); }
+  function put() { return fmtApply(t, legPatch(which, oid), false); }
+  function take() { return fmtApply(t, legPatch(which, null), false); }
   return put().then(function () {
     histPush("add " + word.toLowerCase(), take, put);
     var p = key.split("|");
@@ -16327,50 +16324,16 @@ function dropClearOp(key) {
   var oid = dropOf(key); if (!oid) return null;
   var cv = CELLS[key], text = cv.text, fm = JSON.parse(JSON.stringify(cv.fmt || {})), rest = JSON.parse(JSON.stringify(fm)), t = { key: key };
   delete rest.drop; delete rest.pick;
-  return { do: function () { return scheduleNote(key, "").then(function () { return fmtSetFull(t, rest); }).then(function () { dropRefresh(oid); }); },
-           undo: function () { return scheduleNote(key, text).then(function () { return fmtSetFull(t, fm); }).then(function () { dropRefresh(oid); }); } };
+  return { do: function () { return scheduleNote(key, "").then(function () { return fmtSetFull(t, rest); }); },
+           undo: function () { return scheduleNote(key, text).then(function () { return fmtSetFull(t, fm); }); } };
 }
 // Remove load / Remove drop: the half comes off; anything typed in the cell stays.
 function removeDrop(key) {
   var oid = dropOf(key); if (!oid) return;
   var which = legWhich(key), t = { key: key }, word = which === "pick" ? "Load" : "Drop";
-  function take() { return fmtApply(t, legPatch(which, null), false).then(function () { dropRefresh(oid); }); }
-  function put() { return fmtApply(t, legPatch(which, oid), false).then(function () { dropRefresh(oid); }); }
+  function take() { return fmtApply(t, legPatch(which, null), false); }
+  function put() { return fmtApply(t, legPatch(which, oid), false); }
   take().then(function () { histPush("remove " + word.toLowerCase(), put, take); toast(word + " removed"); }).catch(function (e) { toast(e.message, true); });
-}
-function dropKeysFor(oid) { return Object.keys(CELLS).filter(function (k) { return dropOf(k) === oid; }).sort(function (a, b) { return a.split("|")[1] < b.split("|")[1] ? -1 : 1; }); }
-// The side window's Load / Drop Days: where this load's halves are placed, and a quick way to add one.
-function dropDaysHtml(oid) {
-  var o = order(oid); if (!o) return "";
-  var list = dropKeysFor(oid), at = placement()[oid], p = at ? at.split("|") : null;
-  var day = p && p[1] ? iso(addDays(new Date(p[1] + "T00:00:00Z"), 1)) : iso(addDays(new Date(TODAY + "T00:00:00Z"), 1));
-  var tid = p && DB.trucks.some(function (t) { return t.id === p[0]; }) ? p[0] : (DB.trucks[0] || {}).id;
-  return '<div class="drop-days"><div class="sec-h">Load / Drop Days</div>' +
-    (list.length ? list.map(function (k) {
-      var q = k.split("|"), d = new Date(q[1] + "T00:00:00Z");
-      return '<div class="drop-day-row"><span class="drop-tag">' + legTag(legWhich(k)) + "</span><span><b>" + DOW[d.getUTCDay()].charAt(0) + DOW[d.getUTCDay()].slice(1).toLowerCase() + " " +
-        isoToMdy(q[1]).slice(0, 5) + "</b> · " + esc(dropTruckName(q[0])) + '</span><button class="btn sm del" data-dropdel="' + esc(k) + '">Remove</button></div>';
-    }).join("") : '<p class="drop-hint">For a load picked up or delivered on another day, or by another driver: that driver gets a card with the pickup or delivery info, numbers and Scan POD.</p>') +
-    '<div class="drop-add"><input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate id="drop-day" data-last-iso="' + day + '" value="' + isoToMdy(day) + '">' +
-    '<select id="drop-truck">' + DB.trucks.map(function (t) {
-      return '<option value="' + t.id + '"' + (t.id === tid ? " selected" : "") + ">" + esc(dropTruckName(t.id)) + "</option>";
-    }).join("") + "</select></div>" +
-    '<div class="drop-add"><button class="btn sm" data-dropadd="' + oid + '" data-dropwhich="pick">Add Load Day</button>' +
-    '<button class="btn sm" data-dropadd="' + oid + '" data-dropwhich="drop">Add Drop Day</button></div></div>';
-}
-function dropRefresh(oid) {
-  var el = document.querySelector("#drawer .drop-days");
-  if (el && DRAWER_OID === oid) el.outerHTML = dropDaysHtml(oid);
-}
-// Add Load Day / Add Drop Day: the first open row of that truck's day.
-function dropAddFromDrawer(oid, which) {
-  var di = $("#drop-day"), ts = $("#drop-truck"), ds = di && di.dataset.lastIso, tid = ts && ts.value;
-  if (!ds || !tid) { toast("Pick a day and a truck.", true); return; }
-  if (OFFDAYS[tid + "|" + ds]) { toast("That truck is off that day.", true); return; }
-  var n = Math.max(3, DAYSLOT[ds] || 0, DAYADD[ds] || 0), key = null;
-  for (var s = 1; s <= n && !key; s++) if (dropCellFree(cellKey(tid, ds, s))) key = cellKey(tid, ds, s);
-  if (!key) { toast("That truck's day is full. Add a row on the Scheduler, or paste it into a cell.", true); return; }
-  placeDrop(key, oid, which);
 }
 // Clicking a half opens its load in the side window.
 document.addEventListener("click", function (e) {
@@ -16381,12 +16344,6 @@ document.addEventListener("click", function (e) {
 // Esc cancels a Load / Deliver Load that hasn't been put anywhere yet.
 document.addEventListener("keydown", function (e) {
   if (e.key === "Escape" && DROP_CLIP && !$("#ctxmenu") && !$("#modal.on")) { DROP_CLIP = null; toast("Cancelled"); }
-});
-document.addEventListener("click", function (e) {
-  var a = e.target.closest && e.target.closest("[data-dropadd],[data-dropdel]");
-  if (!a) return;
-  if (a.dataset.dropadd) dropAddFromDrawer(a.dataset.dropadd, a.dataset.dropwhich);
-  else removeDrop(a.dataset.dropdel);
 });
 // Publish: a half whose load isn't in the published days still needs the load's details, in the same shape driver_week_data sends.
 window.dept12DropOrders = function (ids) {

@@ -2359,8 +2359,9 @@ body.shop-on main{display:none}
 .shop-toolbar .rpt-seg button{white-space:nowrap}
 @media(max-width:600px){.shop-toolbar [data-shopreload]{display:none}}
 
-/* Drop days (16-drops.js): a load's drop on another day or truck. Same shape as a load chip, but a dashed outline in the
-   load's color and a small DROP tag, so it never reads as a second load. Dashboard, Current Week and the drivers' page. */
+/* Load and Deliver halves (16-drops.js): a load's pickup or drop on another day or truck. No outline, a striped color strip and a
+   small black LOAD / DELIVER box, so it never reads as a second load (the rules below build up to that). Dashboard, Current Week and
+   the drivers' page. Design rules: DESIGN.md "Load and Deliver halves". */
 .dropchip{position:relative;text-align:left;width:100%;background:var(--panel);border:1px solid var(--ink);border-radius:0;padding:3px 5px 3px 13px;cursor:pointer}
 /* the same color strip inside the outline as a load chip; filled (bag order, internal freight) has none */
 .dropchip::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:var(--edge,var(--ink-3));border-right:1px solid var(--ink);pointer-events:none}
@@ -2375,12 +2376,6 @@ body.shop-on main{display:none}
 .drop-tag{display:inline-block;font-family:var(--mono);font-size:var(--fs-caption);font-weight:700;line-height:1.35;padding:0 4px;margin-right:5px;
   border:1.5px solid var(--ink);border-radius:0;background:var(--ink);color:var(--panel);white-space:nowrap;vertical-align:1px}
 .drop-tag-row{font-weight:650;margin-bottom:5px}
-.drop-days .drop-day-row{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:var(--fs-body-sm)}
-.drop-days .drop-day-row span{flex:1}
-.drop-days .drop-hint{font-size:var(--fs-label);color:var(--ink-3);margin:0 0 6px;line-height:1.4}
-.drop-days .drop-add{display:flex;gap:6px;align-items:center;margin-top:6px}
-.drop-days .drop-add input{width:110px}
-.drop-days .drop-add select{flex:1;min-width:0}
 /* A Deliver sits on the bottom half of its cell, under whatever is typed there (the typed text is the note for the driver). */
 .drop-half{margin-top:4px}
 .drop-note{white-space:pre-line;font-weight:600;margin-bottom:5px}
