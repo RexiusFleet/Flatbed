@@ -610,7 +610,7 @@ function chipHtml(o, drag, extra, catColor, fmt, pushColor, pushed) {
   if (fmt.size) { var _fs = parseInt(fmt.size, 10); if (_fs > 0) ws += "font-size:" + _fs + "px;"; }
   var bg = filled ? ";background:" + fill + (textc ? ";color:" + textc : "")
          : tinted ? ";background:color-mix(in srgb," + fill + " 17%,var(--panel))" : "";
-  var chipTitle = [ch.title, ch.line].concat(ch.flags || []).concat(ch.pnote ? [ch.pnote] : []).concat(ch.note ? [ch.note] : [])
+  var chipTitle = [ch.title, o.is_transfer && o.po_number ? "Loading: " + o.po_number : "", ch.line].concat(ch.flags || []).concat(ch.pnote ? [ch.pnote] : []).concat(ch.note ? [ch.note] : [])
     .concat(dispatchNote ? [dispatchNote] : []).filter(Boolean).join(" · ");
   /* Timing (EARLY/ANYTIME) uses the same high-contrast callout as EAST,
      forklift, and tarp. A timing-colored badge disappeared into a filled
@@ -643,6 +643,8 @@ function chipHtml(o, drag, extra, catColor, fmt, pushColor, pushed) {
         '<span class="numln"><i>Load #:</i> <b class="nowrap">' + esc(o.broker_load_no || "none") + "</b></span>" +
         '<span class="numln"><i>Rexius Order:</i> <b class="nowrap">' + esc(o.rexius_order_no || "none") + "</b></span></div>"
     : '<div class="meta"><span>' + esc(ch.line) + "</span></div>";
+  // Internal Freight: what's being loaded (Loading / PO in its side window), right under the load info, like the drivers see it.
+  if (o.is_transfer && o.po_number) metaHtml = '<div class="meta xfer-load"><span><b>Loading:</b> ' + esc(o.po_number) + "</span></div>" + metaHtml;
   var hasAppt = plainExt && apptHas(o.id);
   return '<div class="chip' + (filled ? " filled" : "") + (plainExt ? " xchip" : "") + (o.is_transfer ? " xfer" : "") + (tinted ? " tinted" : "") + (hasAppt ? " has-appt" : "") + '" style="--edge:' + edge + bg + '" draggable="' + (drag ? "true" : "false") +
     '" data-oid="' + o.id + '" title="' + esc(chipTitle) + '" ' + (extra || "") + ">" +

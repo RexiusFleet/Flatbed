@@ -581,7 +581,10 @@ function openTransferOrder(o) {
       return '<button class="colorchip xfer-swatch" type="button" data-xfercolor="' + o.id + '" title="Pick a color for this load" style="' +
         (c ? "background:" + c + ";color:" + textOn(c) : "") + '">' + (own ? "This Load’s Color" : c ? "Department Color" : "No Color") + "</button>";
     })() + "</div>" +
-    fld("notes", "Load info", o.notes, "e.g. Bag Plant to Umatilla Yard # 23") +
+    fld("notes", "Load info", o.notes, "") +
+    // What's going on the truck (POs, product): shows on the load's chip, here and on the drivers' page, under the load info.
+    fld("po_number", "Loading / PO", o.po_number, "") +
+    fld("driver_note", "Dispatch Note", o.driver_note, "") +
     fld("order_date", "Date", o.order_date && String(o.order_date).slice(0, 10), "", "date") +
     fld("delivery_date", "Delivered", o.delivery_date && String(o.delivery_date).slice(0, 10), "", "date") +
     "</div></div>";
@@ -592,13 +595,6 @@ function openTransferOrder(o) {
     "<label>Pickup</label>" + locCombo(o.id, "pickup_location_id", o.pickup_location_id, null) +
     "<label>Drop</label>" + locCombo(o.id, "delivery_location_id", o.delivery_location_id, null) +
     (maps ? '<label>Maps</label><div class="xfer-maps">' + maps + "</div>" : "") +
-    "</div></div>";
-
-  /* Load info stays dispatcher-facing only (drives the chip title, never
-     pushed). driver_note is the separate field that actually reaches the
-     driver's Sheets tab — D130. */
-  h += '<div><div class="fields">' +
-    fld("driver_note", "Dispatch Note", o.driver_note, "Note to driver") +
     "</div></div>";
 
   h += '<div><div class="sec-h">Mileage / transfer cost</div><div class="fields">' +

@@ -188,7 +188,7 @@ function drvCwChipHtml(o, key) {
   // Bag orders and internal freight: the published chip's lines (customer / city and forklift / order and pallets, or the
   // Load Info text), the forklift boxes, in the designation or department color, like the drivers' page.
   var d = dvChip(o, null, truck, null), fill = isHex(d.color) ? d.color : "";
-  var lines = o.is_transfer ? ([o.notes, o.driver_note].filter(Boolean).join("\n") || "(no load info)").split("\n")
+  var lines = o.is_transfer ? ([o.notes, o.po_number ? "Loading: " + o.po_number : "", o.driver_note].filter(Boolean).join("\n") || "(no load info)").split("\n")
     : [o.customer_name || "(no customer)"].concat((function () {
         var loc = o.customer_party_id ? locFor(o.customer_party_id) : null, cst = loc ? [loc.city, loc.state].filter(Boolean).join(" ") : "";
         return [(cst + (loc && loc.forklift ? " - " + loc.forklift : "")).trim(), (o.rexius_order_no || "(no order #)") + (o.pallet_count ? " - " + o.pallet_count + " PAL" : "")];
@@ -836,7 +836,7 @@ function dvChip(o, v, truck, day) {
     // the Pickup and Drop (when either is set) print the same way as on an external load
     var pd = o.pickup_location_id || o.delivery_location_id ? "\n\n<b>PICK:</b> " + esc(dvPlace(locById(o.pickup_location_id))) + dvPhone(o, o.pickup_location_id) +
       "\n\n<b>DROP:</b> " + esc(dvPlace(locById(o.delivery_location_id))) + dvPhone(o, o.delivery_location_id) : "";
-    return { html: esc([o.notes, o.driver_note].filter(Boolean).join("\n") || "(no load info)") + pd,
+    return { html: esc(o.notes || o.driver_note || "(no load info)") + (o.po_number ? "\n<b>Loading:</b> " + esc(o.po_number) : "") + pd,
              color: transferChipColor(o) || null };
   }
   if (isExt(o)) {
@@ -993,7 +993,7 @@ function dvSlotCellsHtml(key) {
     // window, where they're edited (and reach drivers on the next push).
     dvNum(o, o.rexius_order_no) +
     '<div class="dv-cell">' + driverNoteInput + "</div>" +
-    dvNum(o, isExt(o) ? o.po_number : "") +
+    dvNum(o, isExt(o) && !o.is_transfer ? o.po_number : "") +
     dvNum(o, isExt(o) ? o.delivery_number : "") +
     dvNum(o, isExt(o) ? o.broker_load_no : "") +
     '<div class="dv-cell">' + dnotes + "</div>";
@@ -1204,6 +1204,7 @@ function tsortValue(o, key) {
     case "delnum": return o.delivery_number || "";
     case "rate": return o.external_rate == null || o.external_rate === "" ? null : Number(o.external_rate);
     case "notes": return o.notes || "";
+    case "dnote": return o.driver_note || "";
     // checkbox columns: the first click puts the ticked ones on top
     case "tarp": return o.tarp ? 0 : 1;
     case "curtain": return o.curtain_van ? 0 : 1;
@@ -1581,6 +1582,11 @@ function xferOrderRowHtml(o, i, pm) {
     '<td><div class="cell n if-no" title="Set automatically, can\'t be changed">' + esc(o.transfer_no || "") + "</div></td>" +
     '<td><div class="cell"><input class="cell-i" data-oedit="' + o.id + '" data-field="notes" value="' +
       esc(o.notes || "") + '"></div></td>' +
+    // Loading / PO (what's going on the truck, shown on the chip) and the Dispatch Note, typed straight in like Load Info.
+    '<td><div class="cell"><input class="cell-i" data-oedit="' + o.id + '" data-field="po_number" value="' +
+      esc(o.po_number || "") + '"></div></td>' +
+    '<td><div class="cell"><input class="cell-i" data-oedit="' + o.id + '" data-field="driver_note" value="' +
+      esc(o.driver_note || "") + '"></div></td>' +
     '<td><div class="cell"><select class="cell-i" data-oedit="' + o.id + '" data-field="transfer_department_id">' +
       '<option value="">— pick department —</option>' +
       departmentsForPicker(o.transfer_department_id).map(function (dpt) {
@@ -1593,7 +1599,7 @@ function xferOrderRowHtml(o, i, pm) {
     dateOeditCell(o.id, "delivery_date", o.delivery_date && String(o.delivery_date).slice(0, 10)) +
     truckCell(o) + milesCell(o) + freightCell(o) + "</tr>";
 }
-var XFER_TRACKER_COLS = 13;  // keep in sync with vInternalFreight's <thead> — colspan for the Delivered toggle row
+var XFER_TRACKER_COLS = 15;  // keep in sync with vInternalFreight's <thead> — colspan for the Delivered toggle row
 function vInternalFreight() {
   /* Transfers are never treated as "2025 historical" (D221 continued,
      2026-09-12) — that read-only-history concept is for the old bag/external
@@ -1616,11 +1622,12 @@ function vInternalFreight() {
     secondary: syncDatesBtnHtml() + '<button class="btn sm" id="xfer-add" title="Add one internal freight load">Add One Order</button>' + trackerBulkButtonsHtml("xfer"),
     primary: '<button class="btn pri sm orders-primary-btn" id="xfer-bulk">Add Orders</button>'
   });
-  h += '<div class="grid-wrap tracker-scroll"><table class="data order-tracker" style="width:1916px"><thead><tr>' +
+  h += '<div class="grid-wrap tracker-scroll"><table class="data order-tracker" style="width:2396px"><thead><tr>' +
     trackerSelTh("xfer") +
     trackerOpenTh() +
     '<th class="order-actions-col" style="width:220px">Status / Stage</th>' +
-    tsortTh("xfer", "ifno", "IF #", 96) + tsortTh("xfer", "notes", "Load Info", 300) + tsortTh("xfer", "dept", "Department", 200) +
+    tsortTh("xfer", "ifno", "IF #", 96) + tsortTh("xfer", "notes", "Load Info", 300) +
+    tsortTh("xfer", "po", "Loading / PO", 240) + tsortTh("xfer", "dnote", "Dispatch Note", 240) + tsortTh("xfer", "dept", "Department", 200) +
     tsortTh("xfer", "pickup", "Pickup", 180) + tsortTh("xfer", "drop", "Drop", 180) +
     tsortTh("xfer", "ordered", "Ordered", 112) + tsortTh("xfer", "delivered", "Delivered", 112) +
     tsortTh("xfer", "truck", "Truck", 80) + tsortTh("xfer", "miles", "Miles", 150) +

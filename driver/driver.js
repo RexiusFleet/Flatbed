@@ -574,14 +574,15 @@
             return lsHtml(lines.concat(["<b>PICK:</b> " + esc(pick) + placePhone(o.pickup_location_id, o.pickup_phone) + apptTag(apptLabel(o, "pick", day)),
             "<b>DROP:</b> " + esc(drop) + placePhone(o.delivery_location_id, o.delivery_phone) + apptTag(apptLabel(o, "drop", day))])) + flagsHtml(loadFlags(o));
         }
-        // Internal freight: its Pickup and Drop (when either is set) under the load info, printed like an external load's.
+        // Internal freight: what's being loaded, then its Pickup and Drop (when either is set) under the load info, printed like an external load's.
+        var xl = o && o.is_transfer && o.po_number ? '<div class="ls xfer-load"><b>Loading:</b> ' + esc(o.po_number) + "</div>" : "";
         if (o && o.is_transfer && (o.pickup_name || o.delivery_name)) {
-            return loadTextHtml(r.chip) + '<div style="margin-top:6px">' + lsHtml(["<b>PICK:</b> " + esc(stopLine(o.pickup_name, o.pickup_address, o.pickup_city, o.pickup_state)) + placePhone(o.pickup_location_id, o.pickup_phone),
+            return loadTextHtml(r.chip) + xl + '<div style="margin-top:6px">' + lsHtml(["<b>PICK:</b> " + esc(stopLine(o.pickup_name, o.pickup_address, o.pickup_city, o.pickup_state)) + placePhone(o.pickup_location_id, o.pickup_phone),
                 "<b>DROP:</b> " + esc(stopLine(o.delivery_name, o.delivery_address, o.delivery_city, o.delivery_state)) + placePhone(o.delivery_location_id, o.delivery_phone)]) + "</div>" + flagsHtml(loadFlags(o));
         }
         // Bag orders: the same EARLY / ANYTIME and FORKLIFT boxes as Current Week.
         var fl = flagsHtml((o && o.kind === "internal" && !o.is_transfer ? bagFlags(o) : []).concat(loadFlags(o)));
-        return loadTextHtml(r.chip) + (fl ? '<div style="margin-top:6px">' + fl + "</div>" : "");
+        return loadTextHtml(r.chip) + xl + (fl ? '<div style="margin-top:6px">' + fl + "</div>" : "");
     }
     function ordNo(o) { return o && o.rexius_order_no || ""; }
     function rexiusOrderNo(key) { return ordNo(orderForKey(key)); }
@@ -831,7 +832,7 @@
         var ext = o.kind !== "internal" && !o.is_transfer, flags = [], title, meta;
         if (o.is_transfer) {
             title = o.notes || o.driver_note || "(no load info)";   // the whole Load Info box, not the department
-            meta = "";
+            meta = o.po_number ? '<div class="meta xfer-load"><span><b>Loading:</b> ' + esc(o.po_number) + "</span></div>" : "";   // what's being loaded
         } else if (ext) {
             // Broker and City → City only: the order and load numbers are on the
             // driver's own tab, and too much here is confusing.

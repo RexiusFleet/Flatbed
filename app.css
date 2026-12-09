@@ -1849,6 +1849,9 @@ details[open]::details-content{block-size:auto}
 /* Dashboard Current Week: the same, the whole Load Info text and no department line (the Scheduler keeps its one-line chip) */
 #main .grid-wrap:not(#sched-wrap) .chip.xfer .who{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.25}
 #main .grid-wrap:not(#sched-wrap) .chip.xfer .meta{display:none}
+/* Internal Freight's Loading line (what's on the truck / POs) always shows, wrapped, under the load info. */
+.driver-app .chip.xfer .meta.xfer-load,#main .grid-wrap:not(#sched-wrap) .chip.xfer .meta.xfer-load{display:block;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.25}
+.driver-app .chip.xfer .meta.xfer-load span,#main .grid-wrap:not(#sched-wrap) .chip.xfer .meta.xfer-load span{white-space:normal}
 
 /* Column headers (Scheduler, Current Week, driver and bag plant pages): the driver's name at 16px, the header tinted with the driver's color,
    and a thick line of that color along the bottom */
