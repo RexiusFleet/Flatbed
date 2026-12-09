@@ -14370,7 +14370,10 @@ function startTouchDrag(x, y) {
   TOUCHDRAG.offX = Math.min(r.width / 2, x - r.left); TOUCHDRAG.offY = y - r.top;
   clone.style.left = (x - TOUCHDRAG.offX) + "px"; clone.style.top = (y - TOUCHDRAG.offY) + "px";
   document.body.appendChild(clone); TOUCHDRAG.clone = clone;
-  if (MOBILE_RAIL_OPEN) setMobileRail(false);  // phone: out of Staging onto the board, which is under the panel
+  if (MOBILE_RAIL_OPEN) {   // phone: out of Staging onto the board, which is under the panel
+    setMobileRail(false);
+    if (HOLD) { clearTimeout(HOLD.timer); HOLD = null; }   // a load lifted out of Staging is a drag, never a held-still right-click
+  }
   if (navigator.vibrate) try { navigator.vibrate(12); } catch (err) {}
 }
 document.addEventListener("touchmove", function (e) {

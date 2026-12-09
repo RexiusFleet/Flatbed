@@ -2321,3 +2321,17 @@ body{padding:0 env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) en
   #rail-fab.over{border-color:var(--focus);box-shadow:0 0 0 3px var(--focus-soft),var(--e2)}
   body.mobile-rail-open #rail-fab,body.mobile-nav-open #rail-fab,body.pre-auth #rail-fab{display:none!important}
 }
+
+/* iPhone home-screen app (html.ios-app, set by the script at the top of
+   index.html from the device, not the screen size). Fixed solid bands: the
+   top one covers the status bar, clock and Dynamic Island plus a margin, so
+   the header's buttons sit clear of the area iOS blurs; the bottom one sits
+   under the home bar. The page is pinned to the whole screen so iOS can't
+   leave an empty strip at the bottom. */
+html.ios-app{--sat:calc(max(env(safe-area-inset-top,0px),47px) + 8px);--sab:max(env(safe-area-inset-bottom,0px),20px)}
+html.ios-app body{position:fixed;inset:0;height:auto;padding-bottom:var(--sab)}
+html.ios-app body::after{content:"";position:fixed;left:0;right:0;bottom:0;height:var(--sab);z-index:260;
+  background:var(--panel);border-top:1px solid var(--rule-2);pointer-events:none}
+@media(max-width:980px){
+  html.ios-app .body:not(.norail)~#rail-fab{bottom:calc(var(--sab) + 12px)}
+}

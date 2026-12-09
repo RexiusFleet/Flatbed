@@ -522,5 +522,8 @@ th.carriercol{background:var(--panel-2)}
 .stop-tel{color:inherit;text-decoration:underline;text-underline-offset:2px}
 /* Two-finger zoom (pinch.js): the schedule's size. Drivers' page only; the bag plant TV keeps its own zoom. */
 body.driver-app:not(.drv-bagplant) .grid-wrap > table.grid,body.driver-app:not(.drv-bagplant) .drv-scroll > .drv-pad{zoom:var(--pinch,1)}
+/* The load window (tap a load on Current Week) pinches too, with its own size (pinch.js --lpop-pinch; 1 = fits, up to 2.5x) */
+.lpop-body > *{zoom:var(--lpop-pinch,1)}
+.lpop-body{touch-action:pan-x pan-y}
 body.driver-app .grid-wrap,body.driver-app .drv-scroll{touch-action:pan-x pan-y}
 
