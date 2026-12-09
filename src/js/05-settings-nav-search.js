@@ -550,6 +550,25 @@ function motBuckets(truck, day) {
   return { total: T, bag: bag, intf: intf, ext: rest == null ? null : Math.max(0, rest), over: over, extOrders: ext };
 }
 function motFmtTime(iso) { if (!iso) return "—"; var d = new Date(iso); return isNaN(d) ? "—" : d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }); }   // 24-hour, e.g. 06:45 and 17:30
+/* The ELD day for whoever ran this truck on the schedule (2026-12-09). A driver sometimes takes another truck (his own in the
+   shop) without the schedule changing; Motive logs those miles on the truck he really drove, under his name. So: the rows that
+   day whose driver is this truck's scheduled driver (matched by first name: the dashboard keeps first names, Motive full ones),
+   added up; when none match, or two trucks' drivers share that first name, the truck's own row as before.
+   -> { row: { miles, hours, drivers }, trucks: [truck numbers used], byDriver } or null. */
+function motFirst(s) { return String(s || "").trim().toLowerCase().split(/\s+/)[0] || ""; }
+function motDriverDay(truck, day) {
+  var own = motRow(truck, day), ownOut = own ? { row: own, trucks: [String(truck)], byDriver: false } : null;
+  var t = (DB.trucks || []).filter(function (x) { return String(x.number) === String(truck); })[0], name = motFirst(t && t.driver_name);
+  if (!name) return ownOut;
+  var clash = (DB.trucks || []).some(function (x) { return x.active !== false && String(x.number) !== String(truck) && motFirst(x.driver_name) === name; });
+  if (clash) return ownOut;
+  var rows = Object.keys(MOT.rows).filter(function (k) { return k.split("|")[1] === day; }).map(function (k) { return MOT.rows[k]; })
+    .filter(function (r) { return motNum(r.miles) && String(r.drivers || "").split(/\s*,\s*/).map(motFirst).indexOf(name) >= 0; });
+  if (!rows.length) return ownOut;
+  var sum = function (f) { return rows.reduce(function (a, r) { return a + (motNum(r[f]) || 0); }, 0); };
+  var trucks = rows.map(function (r) { return String(r.truck_number); });
+  return { row: { miles: sum("miles"), hours: sum("hours"), drivers: rows[0].drivers }, trucks: trucks, byDriver: !(trucks.length === 1 && trucks[0] === String(truck)) };
+}
 function motTruckDriver(truck) { var t = (DB.trucks || []).filter(function (x) { return String(x.number) === String(truck); })[0]; return t && t.driver_name || ""; }
 function motFreightCost(miles) {
   var cfg = DB.internal_freight_rate || {}, r = Number(cfg.rate_per_mile) || 0, mn = Number(cfg.minimum_charge) || 0;
@@ -587,7 +606,7 @@ function mrvBuild() {
 }
 // What each row shows: typed miles, or a suggestion worked out from Motive's total. Pure function of the group.
 function mrvCalc(g) {
-  var row = g.truck ? motRow(g.truck, g.day) : null, T = row ? motNum(row.miles) : null;
+  var dd = g.truck ? motDriverDay(g.truck, g.day) : null, row = dd && dd.row, T = row ? motNum(row.miles) : null;   // by driver (motDriverDay)
   var ints = g.rows.filter(function (r) { return !r.ext; }), exts = g.rows.filter(function (r) { return r.ext; });
   var typed = 0; ints.forEach(function (r) { if (r.m != null) typed += r.m; });
   var info = { total: T, typed: typed, over: 0, extMiles: null, sug: {}, extRpm: null };
@@ -607,9 +626,11 @@ function mrvLabel(o) { var l = syncOrderLabel(o); return l[0] + (l[1] ? " · " +
 function mrvCardsHtml() {
   if (!MRV.groups.length) return '<div class="sync-none">Nothing needs mileage right now.</div>';
   return MRV.groups.map(function (g, gi) {
-    var c = mrvCalc(g), row = g.truck ? motRow(g.truck, g.day) : null, drv = (row && row.drivers) || motTruckDriver(g.truck);
-    var h = '<div class="mrv-card"><div class="mrv-hd"><b>' + esc(g.truck || "No truck") + "</b>" + (drv ? " · " + esc(drv) : "") + " · " + esc(fmtLongDay(g.day)) +
-      '<span class="mrv-tot">' + (c.total != null ? "ELD says <b>" + c.total + "</b> mi" : (g.truck ? "No ELD data for this day" : "No truck on these orders")) + "</span></div>" +
+    var c = mrvCalc(g), dd = g.truck ? motDriverDay(g.truck, g.day) : null, row = dd && dd.row, drv = (row && row.drivers) || motTruckDriver(g.truck);
+    // driven in another truck: say which, so the number isn't a surprise
+    var onOther = dd && dd.byDriver ? ' <span class="mrv-other">drove truck ' + esc(dd.trucks.join(" + ")) + "</span>" : "";
+    var h = '<div class="mrv-card"><div class="mrv-hd"><b>' + esc(g.truck || "No truck") + "</b>" + (drv ? " · " + esc(drv) : "") + " · " + esc(fmtLongDay(g.day)) + onOther +
+      '<span class="mrv-tot">' + (c.total != null ? "ELD says <b>" + Math.round(c.total * 10) / 10 + "</b> mi" : (g.truck ? "No ELD data for this day" : "No truck on these orders")) + "</span></div>" +
       '<div class="mrv-cols"><span>Type</span><span>Order</span><span>Miles</span><span>Cost</span><span>RPM</span></div>';
     g.rows.forEach(function (r, ri) {
       var o = r.o, type = r.ext ? "External" : o.is_transfer ? "Internal freight" : "Bag order", cls = r.ext ? "x" : o.is_transfer ? "i" : "b";

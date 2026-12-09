@@ -1898,7 +1898,9 @@ table.grid thead th .trk{font-size:var(--fs-body-sm);margin-top:1px;display:bloc
   .toolbar h2,.orders-toolbar h2,.cw-toolbar h2,.toolbar.home-base-bar h2{min-width:0}
   .sched-bar #jump{width:100px}
 }
-@media(max-width:480px){#sync-all .sync-lbl{display:none}}
+/* Phones: the button says "Sync DD" (not just the icon) */
+#sync-all .sync-short{display:none}
+@media(max-width:480px){#sync-all .sync-lbl{display:none}#sync-all .sync-short{display:inline}#sync-all .ico{display:none}#sync-all{padding-left:8px;padding-right:8px}.sched-bar #jump{width:86px;padding-left:5px;padding-right:5px}.toolbar.sched-bar{gap:5px}}
 .fmt-pub{margin-right:4px}
 .fmt-pub #cw-start{background:var(--paper);color:var(--ink);border:1px solid var(--rule-2);border-radius:var(--r-sm);padding:3px 7px;font-size:var(--fs-body-sm);box-sizing:border-box;height:var(--ctl-h)}
 .fmt-pub #cw-start:focus{outline:none;border-color:var(--focus)}
@@ -2411,3 +2413,17 @@ td .cell > .txt.drop-note{margin-bottom:4px}
 .dropchip.leg-xfer .who{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.25}
 /* A half's outline: a thin solid line in a darker shade of its own color (--hb), never the black outline of a full load */
 .dropchip,.chip.dropchip,body.driver-app .chip.dropchip{border:1px solid var(--hb,var(--rule-2));padding-left:11px}
+/* Sync Delivery Dates window on a phone: each order is its own block (type and order on one line, then Miles / Cost / RPM under
+   their headings) instead of one wide row that ran off the screen. */
+.mrv-other{font-size:var(--fs-label);color:var(--warn);font-weight:600}
+@media(max-width:640px){
+  .mrv-body{max-height:none}
+  .mrv-hd{padding:8px 10px;row-gap:2px}
+  .mrv-tot{margin-left:0;flex-basis:100%}
+  .mrv-cols,.mrv-r{grid-template-columns:repeat(3,minmax(0,1fr));column-gap:8px;row-gap:4px;padding:7px 10px}
+  .mrv-cols span:nth-child(1),.mrv-cols span:nth-child(2){display:none}
+  .mrv-r>:nth-child(1){grid-column:1/-1}
+  .mrv-r>:nth-child(2){grid-column:1/-1;overflow-wrap:anywhere}
+  .mrv-r>:nth-child(5):empty{display:none}
+  .mrv-in{font-size:16px;padding:6px 8px}
+}

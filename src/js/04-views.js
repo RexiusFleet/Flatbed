@@ -719,7 +719,7 @@ var IFR_OPEN = (function () { try { return localStorage.getItem("ifrOpen") !== "
    (Scheduler, Current Week, Driver Tabs and the three order pages). */
 function syncDatesBtnHtml() {
   return '<button class="btn sm" id="sync-all" type="button" aria-label="Sync Delivery Dates" title="Pull delivery dates from the schedule (yesterday and older), then add miles and cost to the delivered orders">' +
-    icon("sync") + '<span class="sync-lbl">Sync <span class="lbl-long">Delivery </span>Dates</span></button>';
+    icon("sync") + '<span class="sync-lbl">Sync <span class="lbl-long">Delivery </span>Dates</span><span class="sync-short">Sync DD</span></button>';
 }
 function vScheduler() {
   return toolbarHtml("Scheduler", {
