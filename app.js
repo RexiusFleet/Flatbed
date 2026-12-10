@@ -16505,7 +16505,8 @@ function dropChipHtml(o, note, key) {
   return '<div class="' + cls + '" style="' + st + '" title="' + (which === "pick" ? "Load (pickup) for " : "Deliver for ") + esc(orderLabel(o)) +
     '. Click to open the load, right-click for more">' +
     (note && String(note).trim() ? '<div class="drop-note">' + esc(note) + "</div>" : "") +
-    '<div class="who"><span class="drop-tag leg-tag">' + legTag(which) + (legArrow(o.id, key) ? " " + legArrow(o.id, key) : "") + "</span>" + esc(dropWho(o)) + "</div>" +
+    // the arrow sits just after the black tag, big enough to read at a glance (2026-12-10)
+    '<div class="who"><span class="drop-tag leg-tag">' + legTag(which) + "</span>" + (legArrow(o.id, key) ? '<span class="leg-arrow" aria-hidden="true">' + legArrow(o.id, key) + "</span>" : "") + esc(dropWho(o)) + "</div>" +
     (legNumsText(o) ? '<div class="meta leg-nums">' + esc(legNumsText(o)) + "</div>" : "") + "</div>";   // no APPT / TARP / CURTAIN VAN boxes here: drivers get those
 }
 function dropCellFree(key) {

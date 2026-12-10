@@ -2443,3 +2443,5 @@ body:not(.driver-app) .dropchip .leg-nums{font-family:var(--mono);font-size:var(
 #modal .modal-hd :is(button,a,input,select,textarea,label){cursor:auto}
 #modal .modal-hd button{cursor:pointer}
 #modal .modal-card.dragging{transition:none;box-shadow:0 18px 48px rgba(0,0,0,.28)}
+/* A half's arrow toward its full load, after the LOAD / DELIVER tag: large and bold so it reads at a glance */
+.dropchip .leg-arrow{display:inline-block;font-size:15px;font-weight:800;line-height:1;margin:0 5px 0 -1px;vertical-align:-2px;color:inherit}
