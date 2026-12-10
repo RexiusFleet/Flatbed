@@ -527,3 +527,20 @@ body.driver-app:not(.drv-bagplant) .grid-wrap > table.grid,body.driver-app:not(.
 .lpop-body{touch-action:pan-x pan-y}
 body.driver-app .grid-wrap,body.driver-app .drv-scroll{touch-action:pan-x pan-y}
 
+/* pinch.js found the browser zooms the boxes but not the text (iPhones): scale the font sizes by the zoom here instead */
+body.pinch-text.driver-app:not(.drv-bagplant) .grid-wrap > table.grid,body.pinch-text.driver-app:not(.drv-bagplant) .drv-scroll > .drv-pad{
+  --fs-caption:calc(10px * var(--pinch,1));--fs-label:calc(11px * var(--pinch,1));--fs-body-sm:calc(12.5px * var(--pinch,1));--fs-body:calc(13px * var(--pinch,1));
+  --fs-body-lg:calc(15px * var(--pinch,1));--fs-h3:calc(16px * var(--pinch,1));--fs-h2:calc(19px * var(--pinch,1));--fs-h1:calc(23px * var(--pinch,1))}
+body.pinch-text .lpop-body > *{
+  --fs-caption:calc(10px * var(--lpop-pinch,1));--fs-label:calc(11px * var(--lpop-pinch,1));--fs-body-sm:calc(12.5px * var(--lpop-pinch,1));--fs-body:calc(13px * var(--lpop-pinch,1));
+  --fs-body-lg:calc(15px * var(--lpop-pinch,1));--fs-h3:calc(16px * var(--lpop-pinch,1));--fs-h2:calc(19px * var(--lpop-pinch,1));--fs-h1:calc(23px * var(--lpop-pinch,1))}
+/* Bigger buttons for drivers (2026-12-10): easier to see and hit on a phone, gloves on. Scan POD, Sign / Done / Send on paperwork,
+   Take Photo / Retake / Adjust Edges, Messages, Close... about 44px tall (Apple's tap size); inside the schedule grid a little smaller
+   so the cells don't balloon. The bag plant TV keeps its own. */
+body.driver-app:not(.drv-bagplant) .btn{min-height:44px;padding:8px 16px;font-size:var(--fs-body-lg);font-weight:700;
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:var(--r-md)}
+body.driver-app:not(.drv-bagplant) .btn.sm{min-height:40px;padding:6px 14px;font-size:var(--fs-body)}
+body.driver-app:not(.drv-bagplant) .drv-hbtn{min-height:44px;min-width:96px}
+body.driver-app:not(.drv-bagplant) table.grid .btn,body.driver-app:not(.drv-bagplant) table.grid .btn.sm{min-height:32px;padding:4px 12px;font-size:var(--fs-body-sm)}
+body.driver-app:not(.drv-bagplant) .pdfchip{min-height:36px;padding:6px 10px;font-size:var(--fs-body-sm)}
+body.driver-app:not(.drv-bagplant) .scan-big{min-height:56px;font-size:var(--fs-h3)}

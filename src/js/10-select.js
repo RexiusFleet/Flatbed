@@ -730,9 +730,37 @@ function commitDateBox(el) {
   }
   el.value = isoToMdy(r.iso); el.dataset.lastIso = r.iso;
 }
+/* Clicking into a date box selects the whole date, so typing replaces it (a second click, already in the box, puts the cursor
+   where you click). The mouseup that ends the first click would drop the selection, so it is kept once. (2026-12-10) */
+var DATE_SELECT_ON_UP = null;
+// a real click into a box is never a "put back after a redraw" (that mark is cleared)
+// only a click INTO the box (from outside it) selects the date; a redraw putting you back, or the window regaining focus, never does
+var DATE_CLICKED = null;
+document.addEventListener("mousedown", function (e) { var d = e.target.closest && e.target.closest("[data-smartdate]"); DATE_CLICKED = d && d !== document.activeElement ? d : null; }, true);
+document.addEventListener("mouseup", function (e) { if (DATE_SELECT_ON_UP && e.target === DATE_SELECT_ON_UP) e.preventDefault(); DATE_SELECT_ON_UP = null; }, true);
+/* A date box you are in (Scheduler's jump, Drivers See From...) lives in a toolbar that is redrawn on cell clicks, saves and live
+   updates; the redraw used to swap the box out from under you (no cursor, what you typed gone, click again). dateBoxKeep() before a
+   redraw and dateBoxRestore() after it put you back in the new box with the same text and cursor. */
+function dateBoxKeep() {
+  var a = document.activeElement;
+  if (!a || !a.id || !a.matches || !a.matches("[data-smartdate]")) return null;
+  var k = { id: a.id, value: a.value, typed: a.dataset.dateTyped || "", s: null, e: null };
+  try { k.s = a.selectionStart; k.e = a.selectionEnd; } catch (x) { /* not a text box */ }
+  return k;
+}
+function dateBoxRestore(k) {
+  if (!k) return;
+  var el = document.getElementById(k.id); if (!el || el === document.activeElement) return;
+  if (k.typed) { el.value = k.value; el.dataset.dateTyped = k.typed; }
+  el.focus({ preventScroll: true });
+  try { if (k.s != null) el.setSelectionRange(k.s, k.e); } catch (x) { /* not a text box */ }
+}
 window.addEventListener("focus", function (e) {
   var el = e.target.closest && e.target.closest("[data-smartdate]");
   if (!el) return;
+  var clicked = el === DATE_CLICKED; DATE_CLICKED = null;
+  if (clicked && el.value) { DATE_SELECT_ON_UP = el; setTimeout(function () { try { if (document.activeElement === el) el.select(); } catch (x) {} }, 0); }
+  if (el.dataset.dateTyped === "1" && !clicked) return;   // put back after a redraw: keep what was typed
   // A box rendered with only a date value (no data-last-iso yet) learns it here.
   if (!el.dataset.lastIso) { var r = parseDateText(el.value); if (r && r.iso) el.dataset.lastIso = r.iso; }
   el.dataset.dateTyped = "";

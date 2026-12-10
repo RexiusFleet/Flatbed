@@ -678,7 +678,9 @@ function mrvOpen(note) {
     (MRV.note ? '<div class="note-bar">' + MRV.note + "</div>" : "") +
     '<p class="mrv-lead">Delivered orders from the last 31 days with no miles or no cost yet. Dashed boxes are suggestions: type over one and the leftover miles re-spread. Save confirms the miles and cost, and the order leaves this list. Orders that already have both are shown greyed so the day still adds up.</p>' +
     '<div id="mrv-cards">' + mrvCardsHtml() + "</div></div>" +
-    '<div class="modal-ft"><button class="btn" id="modal-cancel">Close</button><button class="btn pri" id="mrv-save">Save</button></div>');
+    '<div class="modal-ft"><button class="btn" id="modal-cancel">Close</button><span style="flex:1"></span>' +
+    '<button class="btn" id="mrv-fill" title="Put every suggested mile and cost (the gray numbers) into its box, to check or change before you save">Fill In Suggestions</button>' +
+    '<button class="btn pri" id="mrv-save">Save</button></div>');
   $("#modal").classList.add("wide-modal", "sync-modal");
 }
 document.addEventListener("input", function (e) {
@@ -687,7 +689,8 @@ document.addEventListener("input", function (e) {
   var v = el.value.replace(/[^0-9.]/g, ""), dot = v.indexOf("."), pos = el.selectionStart;
   if (dot >= 0) v = v.slice(0, dot + 1) + v.slice(dot + 1).replace(/\./g, "");      // one decimal point only
   var n = v === "" || v === "." ? null : Number(v);
-  if (p[2] === "m") r.m = n; else r.cost = n;
+  if (p[2] === "m") { r.m = n; if (r.costAuto) r.cost = n != null ? motFreightCost(n) : null; }   // a filled-in cost stays miles x the rate
+  else { r.cost = n; r.costAuto = false; }
   $("#mrv-cards").innerHTML = mrvCardsHtml();
   // The cards are redrawn from the numbers; put back exactly what was typed ("12." or "45.50") so a decimal can be entered.
   var back = document.querySelector('[data-mrv="' + el.dataset.mrv + '"]'); if (back) { back.value = v; back.focus(); try { back.setSelectionRange(pos, pos); } catch (x) { /* not a text box */ } }
@@ -715,7 +718,7 @@ function mrvSave() {
       }).catch(function (err) { if (btn) btn.disabled = false; toast(err.message || "Could not reload", true); });
     }
     var j = jobs[i++], body = { order_id: j.r.id, miles: String(j.m) };
-    if (j.r.cost != null) body.freight_amount = String(j.r.cost);        // a typed cost wins; otherwise the server works it out from the miles
+    if (j.r.cost != null && !j.r.costAuto) body.freight_amount = String(j.r.cost);   // a filled-in cost is miles x the rate: the server works it out the same way        // a typed cost wins; otherwise the server works it out from the miles
     api("freight", body).then(function () { return api("order/update", { id: j.r.id, miles_confirmed_at: new Date().toISOString() }); })
       .catch(function (err) { failed++; console.error(err); toast(err.message, true); }).then(next);
   })();
@@ -745,7 +748,25 @@ function syncOrderLabel(o) {
   return [o.rexius_order_no || o.broker_load_no || "External order", who];
 }
 document.addEventListener("click", function (e) { if (e.target.closest && e.target.closest("#mrv-save")) mrvSave(); });
-function render() {
+/* Fill In Suggestions: every empty box takes its suggestion (the gray ghost number): the miles first, then the cost at the Internal
+   Rate for those miles. Boxes you typed in keep what you typed. Nothing is saved until Save. (2026-12-10) */
+function mrvFill() {
+  var n = 0;
+  MRV.groups.forEach(function (g) {
+    var c = mrvCalc(g);
+    g.rows.forEach(function (r) {
+      if (r.ext || r.done) return;
+      if (r.m == null && c.sug[r.id] != null) { r.m = c.sug[r.id]; n++; }
+      if (r.cost == null && r.m != null) { var a = motFreightCost(r.m); if (a != null) { r.cost = a; r.costAuto = true; n++; } }   // follows the miles if you change them
+    });
+  });
+  $("#mrv-cards").innerHTML = mrvCardsHtml();
+  toast(n ? "Filled in " + n + " box" + (n === 1 ? "" : "es") + ". Check them, then Save." : "No suggestions to fill in.", !n);
+}
+document.addEventListener("click", function (e) { if (e.target.closest && e.target.closest("#mrv-fill")) mrvFill(); });
+// Every redraw puts you back in the date box you were in (dateBoxKeep / dateBoxRestore, 10-select.js).
+function render() { var dk = dateBoxKeep(); renderPage(); dateBoxRestore(dk); }
+function renderPage() {
   // A drawn-again page would wipe an Employee # or Phone box that is being typed in: wait until you leave it (its blur handler redraws then).
   if (typeof empBusy === "function" && empBusy()) { EMP.pending = true; return; }
   if ((SUB === "cw" || SUB === "driver") && needsHistory(CW_START) && !HISTORY_FETCH)

@@ -413,6 +413,10 @@ function fmtCanFormat() {
    the Orders-only Internal Rate control now owns its far-right edge. */
 function renderFmtBar() {
   var bar = $("#fmtbar"); if (!bar) return;
+  // The bar is redrawn on every cell click, save and live update. Publish Schedule is kept as the SAME button through it: a press
+  // that redraws the bar (leaving a cell you were typing in) used to swap the button out mid-click, so the click never landed and
+  // nothing happened, no toast (2026-12-10). Its disabled state (a publish running) carries over with it.
+  var oldPub = bar.querySelector("#push-driver-tabs"), dkeep = typeof dateBoxKeep === "function" ? dateBoxKeep() : null;
   bar.classList.remove("collapsed");
   var can = fmtCanFormat(), dis = can ? "" : " disabled";
   var fs = firstFmt();
@@ -463,6 +467,8 @@ function renderFmtBar() {
     // Internal Rate and Publish Schedule stay together at the right, so the pinned Publish button never sits on top of the rate boxes.
     '<div class="fmt-pubgo"><div class="fmt-ifr">' + internalFreightRateHtml() + '</div><span class="fb-sep"></span>' +
       '<button class="btn sm pri" id="push-driver-tabs" type="button" title="Save what drivers and the bag plant see">' + icon("sync") + "Publish Schedule</button></div>";
+  var newPub = bar.querySelector("#push-driver-tabs"); if (oldPub && newPub) newPub.replaceWith(oldPub);
+  if (dkeep) dateBoxRestore(dkeep);
 }
 /* Font picker (D78) — a custom popover, not a native <select>, because browsers
    ignore font-family on <option> (macOS especially). Each row previews in its own

@@ -2432,3 +2432,9 @@ table.grid td.rowhd .holiday-txt{margin-top:4px;font:650 var(--fs-caption)/1.25 
   border:1px solid color-mix(in srgb,var(--warn) 55%,transparent);border-radius:var(--r-sm);padding:2px 4px;white-space:normal;overflow-wrap:anywhere}
 .day-bar .holiday-tag{font:650 var(--fs-caption) var(--font);color:var(--warn);border:1px solid color-mix(in srgb,var(--warn) 55%,transparent);
   border-radius:var(--r-sm);padding:1px 5px;margin-left:6px}
+/* Load numbers on the dashboard's chips (not the drivers' page), easier to read (2026-12-10): Rexius Order # and Load # both 11px in full-strength ink,
+   labels 9.5px; a half chip's numbers use exactly the same font, size and spacing as a full load's. */
+body:not(.driver-app) .chip .meta .numln i{font-size:9.5px}
+body:not(.driver-app) .chip .meta .numln b{font-size:var(--fs-label);font-weight:500;letter-spacing:-.02em;color:var(--ink)}
+body:not(.driver-app) .chip.filled .meta .numln b{color:inherit}
+body:not(.driver-app) .dropchip .leg-nums{font-family:var(--mono);font-size:var(--fs-label);font-weight:500;letter-spacing:-.02em;color:var(--ink)}

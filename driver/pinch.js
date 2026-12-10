@@ -17,7 +17,29 @@
     try { zn.z = Math.min(MAX, Math.max(zn.min, Number(localStorage.getItem(zn.key)) || 1)); } catch (e) {}
     apply(zn, zn.z);
   });
-  function apply(zn, z) { zn.z = z; document.body.style.setProperty(zn.prop, String(Math.round(z * 1000) / 1000)); }
+  function apply(zn, z) { zn.z = z; document.body.style.setProperty(zn.prop, String(Math.round(z * 1000) / 1000)); textCheck(zn); }
+
+  /* On iPhones (Safari's engine, and the company app built on it) CSS zoom grew the boxes but not the text: the page's font
+     sizes come from shared size settings (--fs-label...), and that engine doesn't zoom those. So the first time the page is
+     zoomed, a hidden sample of text is measured inside the zoomed area and outside it. If the text didn't grow, <body> gets
+     .pinch-text and driver.css scales the font sizes by the zoom itself. Browsers that already zoom text are left alone.
+     (2026-12-10) */
+  var TEXT_OK = null;   // null: not known yet; true: the browser zooms text; false: we scale it
+  function textCheck(zn) {
+    if (TEXT_OK !== null || Math.abs(zn.z - 1) < 0.15) return;
+    var host = zn === ZONES.pop ? document.querySelector(".lpop-body > *") : document.querySelector("#main .grid-wrap > table.grid td, #main .drv-scroll > .drv-pad");
+    if (!host) return;
+    var mk = function () { var p = document.createElement("span"); p.style.cssText = "position:absolute;left:-9999px;top:0;visibility:hidden;white-space:nowrap;line-height:1;font-size:var(--fs-label)"; p.textContent = "MMMMMMMMMM"; return p; };
+    var a = mk(), b = mk(); host.appendChild(a); document.body.appendChild(b);
+    var inW = a.getBoundingClientRect().width, outW = b.getBoundingClientRect().width;
+    a.remove(); b.remove();
+    if (!inW || !outW) return;
+    TEXT_OK = inW / outW > 1 + (zn.z - 1) * 0.5 || (zn.z < 1 && inW / outW < 1 - (1 - zn.z) * 0.5);
+    if (!TEXT_OK) document.body.classList.add("pinch-text");
+  }
+
+  // a size remembered from before: check once the schedule is drawn, so the text is right from the start
+  [800, 2500].forEach(function (ms) { setTimeout(function () { textCheck(ZONES.page); }, ms); });
 
   var P = null;   // the pinch in progress
   function dist(t) { var dx = t[0].clientX - t[1].clientX, dy = t[0].clientY - t[1].clientY; return Math.sqrt(dx * dx + dy * dy) || 1; }

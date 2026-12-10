@@ -319,13 +319,21 @@ function clampInt(v, lo, hi, dflt) {
   var n = parseInt(v, 10);
   return isNaN(n) ? dflt : Math.max(lo, Math.min(hi, n));
 }
+/* Load chip size defaults went up to 120 high and 200 wide (2026-12-10). A computer that only ever had the old defaults saved (96 / 150,
+   e.g. after Reset) moves to the new ones once; a size someone picked themselves stays. */
+function sizePref(key, oldDefault) {
+  var v = localStorage.getItem(key);
+  if (v === oldDefault && !localStorage.getItem("pref_sizeDefaults2")) { localStorage.removeItem(key); v = null; }
+  return v;
+}
+try { if (!localStorage.getItem("pref_sizeDefaults2")) setTimeout(function () { localStorage.setItem("pref_sizeDefaults2", "1"); }, 0); } catch (e) { /* not saved on this device */ }
 var PREFS = {
   theme: localStorage.getItem("pref_theme") || "light",
   accent: localStorage.getItem("pref_accent") || DEFAULT_ACCENT,
   font: localStorage.getItem("pref_font") || "",
   monoFont: localStorage.getItem("pref_monoFont") || "",
-  rowHeight: clampInt(localStorage.getItem("pref_rowHeight"), 56, 160, 96),
-  colWidth: clampInt(localStorage.getItem("pref_colWidth"), 100, 320, 150)
+  rowHeight: clampInt(sizePref("pref_rowHeight", "96"), 56, 160, 120),
+  colWidth: clampInt(sizePref("pref_colWidth", "150"), 100, 320, 200)
 };
 /* Density used to tighten fixed scheduler cells. Scheduler dimensions are now
    directly adjustable, so comfortable is the only layout and the stale device

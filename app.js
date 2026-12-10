@@ -325,13 +325,21 @@ function clampInt(v, lo, hi, dflt) {
   var n = parseInt(v, 10);
   return isNaN(n) ? dflt : Math.max(lo, Math.min(hi, n));
 }
+/* Load chip size defaults went up to 120 high and 200 wide (2026-12-10). A computer that only ever had the old defaults saved (96 / 150,
+   e.g. after Reset) moves to the new ones once; a size someone picked themselves stays. */
+function sizePref(key, oldDefault) {
+  var v = localStorage.getItem(key);
+  if (v === oldDefault && !localStorage.getItem("pref_sizeDefaults2")) { localStorage.removeItem(key); v = null; }
+  return v;
+}
+try { if (!localStorage.getItem("pref_sizeDefaults2")) setTimeout(function () { localStorage.setItem("pref_sizeDefaults2", "1"); }, 0); } catch (e) { /* not saved on this device */ }
 var PREFS = {
   theme: localStorage.getItem("pref_theme") || "light",
   accent: localStorage.getItem("pref_accent") || DEFAULT_ACCENT,
   font: localStorage.getItem("pref_font") || "",
   monoFont: localStorage.getItem("pref_monoFont") || "",
-  rowHeight: clampInt(localStorage.getItem("pref_rowHeight"), 56, 160, 96),
-  colWidth: clampInt(localStorage.getItem("pref_colWidth"), 100, 320, 150)
+  rowHeight: clampInt(sizePref("pref_rowHeight", "96"), 56, 160, 120),
+  colWidth: clampInt(sizePref("pref_colWidth", "150"), 100, 320, 200)
 };
 /* Density used to tighten fixed scheduler cells. Scheduler dimensions are now
    directly adjustable, so comfortable is the only layout and the stale device
@@ -1749,8 +1757,9 @@ function chipHtml(o, drag, extra, catColor, fmt, pushColor, pushed) {
         '<span class="nowrap">' + esc(o.rexius_order_no || "no order #") + "</span></div>"
     : (isExt(o) && !o.is_transfer)
     ? '<div class="meta meta-2line meta-route"><span class="route-line">' + esc(ch.route) + "</span>" +
-        '<span class="numln"><i>Load #:</i> <b class="nowrap">' + esc(o.broker_load_no || "none") + "</b></span>" +
-        '<span class="numln"><i>Rexius Order:</i> <b class="nowrap">' + esc(o.rexius_order_no || "none") + "</b></span></div>"
+        // Rexius Order # first: it matters most (2026-12-10)
+        '<span class="numln"><i>Rexius Order:</i> <b class="nowrap">' + esc(o.rexius_order_no || "none") + "</b></span>" +
+        '<span class="numln"><i>Load #:</i> <b class="nowrap">' + esc(o.broker_load_no || "none") + "</b></span></div>"
     : '<div class="meta"><span>' + esc(ch.line) + "</span></div>";
   // Internal Freight: PO / Instructions (its side window), plain, right under the load info. Dashboard only: drivers get it in their PO / PU # column.
   if (o.is_transfer && o.po_number) metaHtml = '<div class="meta xfer-load"><span>' + esc(o.po_number) + "</span></div>" + metaHtml;
@@ -7293,7 +7302,9 @@ function mrvOpen(note) {
     (MRV.note ? '<div class="note-bar">' + MRV.note + "</div>" : "") +
     '<p class="mrv-lead">Delivered orders from the last 31 days with no miles or no cost yet. Dashed boxes are suggestions: type over one and the leftover miles re-spread. Save confirms the miles and cost, and the order leaves this list. Orders that already have both are shown greyed so the day still adds up.</p>' +
     '<div id="mrv-cards">' + mrvCardsHtml() + "</div></div>" +
-    '<div class="modal-ft"><button class="btn" id="modal-cancel">Close</button><button class="btn pri" id="mrv-save">Save</button></div>');
+    '<div class="modal-ft"><button class="btn" id="modal-cancel">Close</button><span style="flex:1"></span>' +
+    '<button class="btn" id="mrv-fill" title="Put every suggested mile and cost (the gray numbers) into its box, to check or change before you save">Fill In Suggestions</button>' +
+    '<button class="btn pri" id="mrv-save">Save</button></div>');
   $("#modal").classList.add("wide-modal", "sync-modal");
 }
 document.addEventListener("input", function (e) {
@@ -7302,7 +7313,8 @@ document.addEventListener("input", function (e) {
   var v = el.value.replace(/[^0-9.]/g, ""), dot = v.indexOf("."), pos = el.selectionStart;
   if (dot >= 0) v = v.slice(0, dot + 1) + v.slice(dot + 1).replace(/\./g, "");      // one decimal point only
   var n = v === "" || v === "." ? null : Number(v);
-  if (p[2] === "m") r.m = n; else r.cost = n;
+  if (p[2] === "m") { r.m = n; if (r.costAuto) r.cost = n != null ? motFreightCost(n) : null; }   // a filled-in cost stays miles x the rate
+  else { r.cost = n; r.costAuto = false; }
   $("#mrv-cards").innerHTML = mrvCardsHtml();
   // The cards are redrawn from the numbers; put back exactly what was typed ("12." or "45.50") so a decimal can be entered.
   var back = document.querySelector('[data-mrv="' + el.dataset.mrv + '"]'); if (back) { back.value = v; back.focus(); try { back.setSelectionRange(pos, pos); } catch (x) { /* not a text box */ } }
@@ -7330,7 +7342,7 @@ function mrvSave() {
       }).catch(function (err) { if (btn) btn.disabled = false; toast(err.message || "Could not reload", true); });
     }
     var j = jobs[i++], body = { order_id: j.r.id, miles: String(j.m) };
-    if (j.r.cost != null) body.freight_amount = String(j.r.cost);        // a typed cost wins; otherwise the server works it out from the miles
+    if (j.r.cost != null && !j.r.costAuto) body.freight_amount = String(j.r.cost);   // a filled-in cost is miles x the rate: the server works it out the same way        // a typed cost wins; otherwise the server works it out from the miles
     api("freight", body).then(function () { return api("order/update", { id: j.r.id, miles_confirmed_at: new Date().toISOString() }); })
       .catch(function (err) { failed++; console.error(err); toast(err.message, true); }).then(next);
   })();
@@ -7360,7 +7372,25 @@ function syncOrderLabel(o) {
   return [o.rexius_order_no || o.broker_load_no || "External order", who];
 }
 document.addEventListener("click", function (e) { if (e.target.closest && e.target.closest("#mrv-save")) mrvSave(); });
-function render() {
+/* Fill In Suggestions: every empty box takes its suggestion (the gray ghost number): the miles first, then the cost at the Internal
+   Rate for those miles. Boxes you typed in keep what you typed. Nothing is saved until Save. (2026-12-10) */
+function mrvFill() {
+  var n = 0;
+  MRV.groups.forEach(function (g) {
+    var c = mrvCalc(g);
+    g.rows.forEach(function (r) {
+      if (r.ext || r.done) return;
+      if (r.m == null && c.sug[r.id] != null) { r.m = c.sug[r.id]; n++; }
+      if (r.cost == null && r.m != null) { var a = motFreightCost(r.m); if (a != null) { r.cost = a; r.costAuto = true; n++; } }   // follows the miles if you change them
+    });
+  });
+  $("#mrv-cards").innerHTML = mrvCardsHtml();
+  toast(n ? "Filled in " + n + " box" + (n === 1 ? "" : "es") + ". Check them, then Save." : "No suggestions to fill in.", !n);
+}
+document.addEventListener("click", function (e) { if (e.target.closest && e.target.closest("#mrv-fill")) mrvFill(); });
+// Every redraw puts you back in the date box you were in (dateBoxKeep / dateBoxRestore, 10-select.js).
+function render() { var dk = dateBoxKeep(); renderPage(); dateBoxRestore(dk); }
+function renderPage() {
   // A drawn-again page would wipe an Employee # or Phone box that is being typed in: wait until you leave it (its blur handler redraws then).
   if (typeof empBusy === "function" && empBusy()) { EMP.pending = true; return; }
   if ((SUB === "cw" || SUB === "driver") && needsHistory(CW_START) && !HISTORY_FETCH)
@@ -11333,7 +11363,7 @@ document.addEventListener("click", function (e) {
     forgetAccent(t.dataset.accentForget); render(); toast("Saved color removed"); return;
   }
   if (t.dataset.schedsizeReset) {
-    setPref("rowHeight", 96); setPref("colWidth", 150); render(); toast("Scheduler size reset"); return;
+    setPref("rowHeight", 120); setPref("colWidth", 200); render(); toast("Scheduler size reset"); return;
   }
   if (t.dataset.numberingSave) {
     var numberingBody = {
@@ -13824,9 +13854,37 @@ function commitDateBox(el) {
   }
   el.value = isoToMdy(r.iso); el.dataset.lastIso = r.iso;
 }
+/* Clicking into a date box selects the whole date, so typing replaces it (a second click, already in the box, puts the cursor
+   where you click). The mouseup that ends the first click would drop the selection, so it is kept once. (2026-12-10) */
+var DATE_SELECT_ON_UP = null;
+// a real click into a box is never a "put back after a redraw" (that mark is cleared)
+// only a click INTO the box (from outside it) selects the date; a redraw putting you back, or the window regaining focus, never does
+var DATE_CLICKED = null;
+document.addEventListener("mousedown", function (e) { var d = e.target.closest && e.target.closest("[data-smartdate]"); DATE_CLICKED = d && d !== document.activeElement ? d : null; }, true);
+document.addEventListener("mouseup", function (e) { if (DATE_SELECT_ON_UP && e.target === DATE_SELECT_ON_UP) e.preventDefault(); DATE_SELECT_ON_UP = null; }, true);
+/* A date box you are in (Scheduler's jump, Drivers See From...) lives in a toolbar that is redrawn on cell clicks, saves and live
+   updates; the redraw used to swap the box out from under you (no cursor, what you typed gone, click again). dateBoxKeep() before a
+   redraw and dateBoxRestore() after it put you back in the new box with the same text and cursor. */
+function dateBoxKeep() {
+  var a = document.activeElement;
+  if (!a || !a.id || !a.matches || !a.matches("[data-smartdate]")) return null;
+  var k = { id: a.id, value: a.value, typed: a.dataset.dateTyped || "", s: null, e: null };
+  try { k.s = a.selectionStart; k.e = a.selectionEnd; } catch (x) { /* not a text box */ }
+  return k;
+}
+function dateBoxRestore(k) {
+  if (!k) return;
+  var el = document.getElementById(k.id); if (!el || el === document.activeElement) return;
+  if (k.typed) { el.value = k.value; el.dataset.dateTyped = k.typed; }
+  el.focus({ preventScroll: true });
+  try { if (k.s != null) el.setSelectionRange(k.s, k.e); } catch (x) { /* not a text box */ }
+}
 window.addEventListener("focus", function (e) {
   var el = e.target.closest && e.target.closest("[data-smartdate]");
   if (!el) return;
+  var clicked = el === DATE_CLICKED; DATE_CLICKED = null;
+  if (clicked && el.value) { DATE_SELECT_ON_UP = el; setTimeout(function () { try { if (document.activeElement === el) el.select(); } catch (x) {} }, 0); }
+  if (el.dataset.dateTyped === "1" && !clicked) return;   // put back after a redraw: keep what was typed
   // A box rendered with only a date value (no data-last-iso yet) learns it here.
   if (!el.dataset.lastIso) { var r = parseDateText(el.value); if (r && r.iso) el.dataset.lastIso = r.iso; }
   el.dataset.dateTyped = "";
@@ -14384,6 +14442,10 @@ function fmtCanFormat() {
    the Orders-only Internal Rate control now owns its far-right edge. */
 function renderFmtBar() {
   var bar = $("#fmtbar"); if (!bar) return;
+  // The bar is redrawn on every cell click, save and live update. Publish Schedule is kept as the SAME button through it: a press
+  // that redraws the bar (leaving a cell you were typing in) used to swap the button out mid-click, so the click never landed and
+  // nothing happened, no toast (2026-12-10). Its disabled state (a publish running) carries over with it.
+  var oldPub = bar.querySelector("#push-driver-tabs"), dkeep = typeof dateBoxKeep === "function" ? dateBoxKeep() : null;
   bar.classList.remove("collapsed");
   var can = fmtCanFormat(), dis = can ? "" : " disabled";
   var fs = firstFmt();
@@ -14434,6 +14496,8 @@ function renderFmtBar() {
     // Internal Rate and Publish Schedule stay together at the right, so the pinned Publish button never sits on top of the rate boxes.
     '<div class="fmt-pubgo"><div class="fmt-ifr">' + internalFreightRateHtml() + '</div><span class="fb-sep"></span>' +
       '<button class="btn sm pri" id="push-driver-tabs" type="button" title="Save what drivers and the bag plant see">' + icon("sync") + "Publish Schedule</button></div>";
+  var newPub = bar.querySelector("#push-driver-tabs"); if (oldPub && newPub) newPub.replaceWith(oldPub);
+  if (dkeep) dateBoxRestore(dkeep);
 }
 /* Font picker (D78) — a custom popover, not a native <select>, because browsers
    ignore font-family on <option> (macOS especially). Each row previews in its own
@@ -16348,7 +16412,7 @@ function dropLabel(o, which) {
 // One short line: "Load # · Rexius Order" on an external load (labels are in the tooltip and on the driver's card).
 function legNumsText(o) {
   if (o.is_transfer) return "";   // Internal Freight: no number line (the IF # isn't needed here)
-  if (isExt(o)) return [o.broker_load_no || "no load #", o.rexius_order_no || "no order #"].join(" \u00b7 ");
+  if (isExt(o)) return [o.rexius_order_no || "no order #", o.broker_load_no || "no load #"].join(" \u00b7 ");   // Rexius Order # first, like a full load
   return o.rexius_order_no || "no order #";
 }
 // The arrow points at the full load: down when it is on a later day, up when it is on an earlier day, sideways on the same day.

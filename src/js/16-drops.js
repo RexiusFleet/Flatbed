@@ -54,7 +54,7 @@ function dropLabel(o, which) {
 // One short line: "Load # · Rexius Order" on an external load (labels are in the tooltip and on the driver's card).
 function legNumsText(o) {
   if (o.is_transfer) return "";   // Internal Freight: no number line (the IF # isn't needed here)
-  if (isExt(o)) return [o.broker_load_no || "no load #", o.rexius_order_no || "no order #"].join(" \u00b7 ");
+  if (isExt(o)) return [o.rexius_order_no || "no order #", o.broker_load_no || "no load #"].join(" \u00b7 ");   // Rexius Order # first, like a full load
   return o.rexius_order_no || "no order #";
 }
 // The arrow points at the full load: down when it is on a later day, up when it is on an earlier day, sideways on the same day.
