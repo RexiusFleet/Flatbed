@@ -251,12 +251,24 @@ document.addEventListener("keydown", function (e) {
    STAGED is this screen's copy of the Staging line. The real one lives on the orders themselves (orders.autofill._staged, a number that
    puts the order in line; no new table), so two dispatchers see the same loads: a change made here is written right after the rail redraws
    (stageSyncUp), and a change made on the other screen arrives with the next live update and is read back in reload() (stageFromDB). */
-var STAGE = { srv: [], writes: 0 };
+var STAGE = { srv: [], writes: 0, clearing: {} };
+/* A cancelled load, or one already on the board, never stays in Staging (2026-12-10). Its saved mark used to survive: cancelling dropped
+   it here but a reload read the mark back, and Turn Into Load's "into Staging, then into the cell" saves could race and leave it. Such a
+   mark is cleared on the order once (STAGE.clearing), whichever screen sees it first. */
+function stageStale(o, pm) { return o.stage === "cancelled" || !!pm[o.id]; }
 function stageFromDB() {
-  var srv = (DB.orders || []).filter(function (o) { return o.autofill && o.autofill._staged != null; })
-    .sort(function (a, b) { return a.autofill._staged - b.autofill._staged; }).map(function (o) { return o.id; });
+  var pm = placement(), stale = [];
+  var srv = (DB.orders || []).filter(function (o) {
+    if (!(o.autofill && o.autofill._staged != null)) return false;
+    if (stageStale(o, pm)) { stale.push(o.id); return false; }
+    return true;
+  }).sort(function (a, b) { return a.autofill._staged - b.autofill._staged; }).map(function (o) { return o.id; });
   STAGE.srv = srv.slice();
-  if (STAGE.writes > 0) return;           // one of your own changes is still being saved: it wins
+  stale.forEach(function (id) {
+    if (STAGE.clearing[id]) return; STAGE.clearing[id] = 1;
+    stageWrite(id, null).catch(function () { /* tried again on the next reload */ }).then(function () { delete STAGE.clearing[id]; });
+  });
+  if (STAGE.writes > 0) { STAGED = STAGED.filter(function (id) { var o = order(id); return !o || !stageStale(o, pm); }); return; }   // your own change is still being saved: it wins
   STAGED = srv.slice();
 }
 function stageWrite(id, val) {
@@ -332,9 +344,10 @@ function railSortSelectHtml() {
 function renderRail() {
   var sortHost = $("#rail-sort-host");
   if (sortHost && (!$("#rail-sort") || $("#rail-sort").value !== RAIL_SORT)) sortHost.innerHTML = railSortSelectHtml();
+  var pmR = placement();
   var list = STAGED.filter(function (id) {
+    var o = order(id); if (!o || stageStale(o, pmR)) return false;   // cancelled or on the board: never shown in Staging
     if (!Q) return true;
-    var o = order(id); if (!o) return false;
     var c = buildChip(o);
     return (c.title + " " + c.line).toLowerCase().indexOf(Q.toLowerCase()) >= 0;
   });

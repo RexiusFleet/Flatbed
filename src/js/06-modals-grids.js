@@ -2579,15 +2579,16 @@ function runPasteLoad() {
 // Puts the order made from a note into the note's cell (the note goes away; Undo brings it back and stages the order).
 function noteToLoadPlace(key, o) {
   var cv = CELLS[key], text = cv && !cv.oid ? (cv.text || "") : "";
-  if (cv && cv.oid) { toast("That cell has a load in it now, so the order was left in Staged.", true); return null; }
-  if (STAGED.indexOf(o.id) < 0) { toast("Filled in order " + (o.rexius_order_no || o.broker_load_no || "") + ". It is already on the schedule, so the note was left as it is.", true); return null; }
+  var toStage = function () { if (STAGED.indexOf(o.id) < 0) STAGED.push(o.id); renderRail(); };
+  if (cv && cv.oid) { toStage(); toast("That cell has a load in it now, so the order was put in Staging.", true); return null; }
+  if (placement()[o.id] || o.delivery_date) { toast("Filled in order " + (o.rexius_order_no || o.broker_load_no || "") + ". It is already on the schedule, so the note was left as it is.", true); return null; }
   return moveLoad(o.id, "STAGE", key).then(function () {
     render();
     histPush("turn note into load",
       function () { return moveLoad(o.id, key, "STAGE").then(function () { return text ? scheduleNote(key, text) : null; }); },
       function () { return moveLoad(o.id, "STAGE", key); });
     return true;
-  }).catch(function (e) { toast("The order was made but couldn't go in that cell: " + e.message, true); });
+  }).catch(function (e) { toStage(); toast("The order was made but couldn't go in that cell, so it is in Staging: " + e.message, true); });
 }
 /* New external order, typed in: the same window as pasted text and a rate con, with empty boxes. */
 function newExternalBlank() {
@@ -2601,6 +2602,8 @@ function newExternalSave(p2, doneMsg, after) {
   var made = (p2.broker || p2.load_no || p2.solomon || p2.po) ? ingestParsed(p2, "") :
     api("order", { kind: "external" }).then(function (o) { return afApply(o, p2); });
   return made.then(function (r) {
+    // into a note's cell: the new order goes straight there, never through Staging (the two saves raced and left it in both)
+    if (after) AUTOSTAGE_OFF = true;
     return reload().then(function () {
       busyEnd();
       var o = order(r.o.id) || r.o;

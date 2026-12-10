@@ -6843,12 +6843,24 @@ document.addEventListener("keydown", function (e) {
    STAGED is this screen's copy of the Staging line. The real one lives on the orders themselves (orders.autofill._staged, a number that
    puts the order in line; no new table), so two dispatchers see the same loads: a change made here is written right after the rail redraws
    (stageSyncUp), and a change made on the other screen arrives with the next live update and is read back in reload() (stageFromDB). */
-var STAGE = { srv: [], writes: 0 };
+var STAGE = { srv: [], writes: 0, clearing: {} };
+/* A cancelled load, or one already on the board, never stays in Staging (2026-12-10). Its saved mark used to survive: cancelling dropped
+   it here but a reload read the mark back, and Turn Into Load's "into Staging, then into the cell" saves could race and leave it. Such a
+   mark is cleared on the order once (STAGE.clearing), whichever screen sees it first. */
+function stageStale(o, pm) { return o.stage === "cancelled" || !!pm[o.id]; }
 function stageFromDB() {
-  var srv = (DB.orders || []).filter(function (o) { return o.autofill && o.autofill._staged != null; })
-    .sort(function (a, b) { return a.autofill._staged - b.autofill._staged; }).map(function (o) { return o.id; });
+  var pm = placement(), stale = [];
+  var srv = (DB.orders || []).filter(function (o) {
+    if (!(o.autofill && o.autofill._staged != null)) return false;
+    if (stageStale(o, pm)) { stale.push(o.id); return false; }
+    return true;
+  }).sort(function (a, b) { return a.autofill._staged - b.autofill._staged; }).map(function (o) { return o.id; });
   STAGE.srv = srv.slice();
-  if (STAGE.writes > 0) return;           // one of your own changes is still being saved: it wins
+  stale.forEach(function (id) {
+    if (STAGE.clearing[id]) return; STAGE.clearing[id] = 1;
+    stageWrite(id, null).catch(function () { /* tried again on the next reload */ }).then(function () { delete STAGE.clearing[id]; });
+  });
+  if (STAGE.writes > 0) { STAGED = STAGED.filter(function (id) { var o = order(id); return !o || !stageStale(o, pm); }); return; }   // your own change is still being saved: it wins
   STAGED = srv.slice();
 }
 function stageWrite(id, val) {
@@ -6924,9 +6936,10 @@ function railSortSelectHtml() {
 function renderRail() {
   var sortHost = $("#rail-sort-host");
   if (sortHost && (!$("#rail-sort") || $("#rail-sort").value !== RAIL_SORT)) sortHost.innerHTML = railSortSelectHtml();
+  var pmR = placement();
   var list = STAGED.filter(function (id) {
+    var o = order(id); if (!o || stageStale(o, pmR)) return false;   // cancelled or on the board: never shown in Staging
     if (!Q) return true;
-    var o = order(id); if (!o) return false;
     var c = buildChip(o);
     return (c.title + " " + c.line).toLowerCase().indexOf(Q.toLowerCase()) >= 0;
   });
@@ -10243,15 +10256,16 @@ function runPasteLoad() {
 // Puts the order made from a note into the note's cell (the note goes away; Undo brings it back and stages the order).
 function noteToLoadPlace(key, o) {
   var cv = CELLS[key], text = cv && !cv.oid ? (cv.text || "") : "";
-  if (cv && cv.oid) { toast("That cell has a load in it now, so the order was left in Staged.", true); return null; }
-  if (STAGED.indexOf(o.id) < 0) { toast("Filled in order " + (o.rexius_order_no || o.broker_load_no || "") + ". It is already on the schedule, so the note was left as it is.", true); return null; }
+  var toStage = function () { if (STAGED.indexOf(o.id) < 0) STAGED.push(o.id); renderRail(); };
+  if (cv && cv.oid) { toStage(); toast("That cell has a load in it now, so the order was put in Staging.", true); return null; }
+  if (placement()[o.id] || o.delivery_date) { toast("Filled in order " + (o.rexius_order_no || o.broker_load_no || "") + ". It is already on the schedule, so the note was left as it is.", true); return null; }
   return moveLoad(o.id, "STAGE", key).then(function () {
     render();
     histPush("turn note into load",
       function () { return moveLoad(o.id, key, "STAGE").then(function () { return text ? scheduleNote(key, text) : null; }); },
       function () { return moveLoad(o.id, "STAGE", key); });
     return true;
-  }).catch(function (e) { toast("The order was made but couldn't go in that cell: " + e.message, true); });
+  }).catch(function (e) { toStage(); toast("The order was made but couldn't go in that cell, so it is in Staging: " + e.message, true); });
 }
 /* New external order, typed in: the same window as pasted text and a rate con, with empty boxes. */
 function newExternalBlank() {
@@ -10265,6 +10279,8 @@ function newExternalSave(p2, doneMsg, after) {
   var made = (p2.broker || p2.load_no || p2.solomon || p2.po) ? ingestParsed(p2, "") :
     api("order", { kind: "external" }).then(function (o) { return afApply(o, p2); });
   return made.then(function (r) {
+    // into a note's cell: the new order goes straight there, never through Staging (the two saves raced and left it in both)
+    if (after) AUTOSTAGE_OFF = true;
     return reload().then(function () {
       busyEnd();
       var o = order(r.o.id) || r.o;
