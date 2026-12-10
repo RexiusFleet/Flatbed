@@ -12,6 +12,54 @@ function openModal(html) {
   m.innerHTML = '<div class="modal-card">' + html + "</div>";
   m.classList.add("on"); $("#scrim").classList.add("on");
 }
+/* Drag a window by its top bar to see what's behind it (2026-12-10). It moves until it closes; the next window opens in the
+   usual spot. Buttons and boxes in the top bar still work as usual.
+   It can never be lost: the whole window stays on screen side to side (a window wider than the screen keeps its left edge in
+   view), and its top bar stays fully on screen top to bottom. A smaller browser window pulls it back in. The drag follows the
+   mouse even outside the browser (pointer capture) and ends cleanly if the window closes or is redrawn mid-drag. */
+var MODAL_DRAG = null;
+function modalTx(card) { var m = /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec(card.style.transform || ""); return m ? [+m[1], +m[2]] : [0, 0]; }
+// the closest allowed offset to (tx, ty) for this window
+function modalClamp(card, tx, ty) {
+  var cur = modalTx(card), r = card.getBoundingClientRect(), hd = card.querySelector(".modal-hd");
+  var bl = r.left - cur[0], bt = r.top - cur[1], w = r.width, hh = hd ? hd.getBoundingClientRect().height : 48;
+  var W = window.innerWidth, H = window.innerHeight, pad = 4;
+  var minX = pad - bl, maxX = W - pad - w - bl;
+  if (maxX < minX) maxX = minX;                           // wider than the screen: its left edge stays in view
+  var minY = pad - bt, maxY = H - pad - hh - bt;
+  if (maxY < minY) maxY = minY;
+  return [Math.round(Math.max(minX, Math.min(maxX, tx))), Math.round(Math.max(minY, Math.min(maxY, ty)))];
+}
+function modalPlace(card, tx, ty) { var c = modalClamp(card, tx, ty); card.style.transform = c[0] || c[1] ? "translate(" + c[0] + "px, " + c[1] + "px)" : ""; }
+document.addEventListener("pointerdown", function (e) {
+  if (e.button !== 0 || MODAL_DRAG) return;
+  var hd = e.target.closest && e.target.closest("#modal .modal-hd"); if (!hd) return;
+  if (e.target.closest("button,a,input,select,textarea,label,[contenteditable]")) return;
+  var card = hd.closest(".modal-card"); if (!card) return;
+  var cur = modalTx(card);
+  MODAL_DRAG = { card: card, hd: hd, id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: cur[0], dy: cur[1] };
+  try { hd.setPointerCapture(e.pointerId); } catch (x) { /* older browser: document events still work */ }
+  card.classList.add("dragging");   // (no preventDefault: the mousedown it would cancel is what "click outside closes" checks; the CSS stops text selection)
+});
+document.addEventListener("pointermove", function (e) {
+  var d = MODAL_DRAG; if (!d || e.pointerId !== d.id) return;
+  if (!d.card.isConnected) { modalDragEnd(); return; }   // closed or redrawn mid-drag
+  modalPlace(d.card, d.dx + e.clientX - d.x0, d.dy + e.clientY - d.y0);
+});
+function modalDragEnd() {
+  var d = MODAL_DRAG; if (!d) return; MODAL_DRAG = null;
+  d.card.classList.remove("dragging");
+  try { if (d.hd.hasPointerCapture && d.hd.hasPointerCapture(d.id)) d.hd.releasePointerCapture(d.id); } catch (x) { /* already released */ }
+}
+document.addEventListener("pointerup", modalDragEnd);
+document.addEventListener("pointercancel", modalDragEnd);
+document.addEventListener("lostpointercapture", function (e) { if (MODAL_DRAG && e.pointerId === MODAL_DRAG.id) modalDragEnd(); }, true);
+window.addEventListener("blur", modalDragEnd);
+// a smaller browser window (or zoom) pulls a moved window back on screen
+window.addEventListener("resize", function () {
+  var card = document.querySelector("#modal.on .modal-card"); if (!card || !card.style.transform) return;
+  var t = modalTx(card); modalPlace(card, t[0], t[1]);
+});
 /* ── Pickup / Drop in the side window ─────────────────────────────────────
    A small spreadsheet: one numbered row per stop. Column 1 is the number (click it to select the row, then
    press Delete), column 2 a Pick | Drop toggle, column 3 the Pick/Drop List search (name, with the full

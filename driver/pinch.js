@@ -7,6 +7,7 @@
 (function () {
   "use strict";
   var MIN = 0.5, MAX = 2.5;
+  var SPEED = 0.5;   // 1 = zoom exactly with the fingers; lower is slower and smoother
   // Two zoom sizes: the schedule's and the load window's, each remembered on this device.
   var ZONES = {
     page: { key: "dept12-drv-pinch", prop: "--pinch", min: MIN, z: 1 },
@@ -54,12 +55,22 @@
     P = { sc: sc, zn: zn, d0: dist(e.touches), z0: zn.z, last: mid(e.touches) };
   }, { passive: true });
 
+  var FRAME = null;   // the latest finger position, drawn once per screen frame so a burst of touch events can't make it skip
   document.addEventListener("touchmove", function (e) {
     if (!P || e.touches.length !== 2) return;
     e.preventDefault();   // our zoom, not the browser's
+    var t = [{ clientX: e.touches[0].clientX, clientY: e.touches[0].clientY }, { clientX: e.touches[1].clientX, clientY: e.touches[1].clientY }];
+    var first = !FRAME; FRAME = t;
+    if (first) requestAnimationFrame(function () { var f = FRAME; FRAME = null; if (P && f) step(f); });
+  }, { passive: false });
+
+  function step(touches) {
+    var e = { touches: touches };
     var sc = P.sc; if (!sc.isConnected) { P = null; return; }
     var zn = P.zn, Z = zn.z;
-    var z = Math.min(MAX, Math.max(zn.min, P.z0 * dist(e.touches) / P.d0)), m = mid(e.touches);
+    // Gradual (2026-12-10): the zoom grows with the square root of the finger spread, so spreading your fingers to twice as far
+    // apart zooms about 1.4x instead of 2x. It felt like it jumped far in at the old 1:1 rate.
+    var z = Math.min(MAX, Math.max(zn.min, P.z0 * Math.pow(dist(e.touches) / P.d0, SPEED))), m = mid(e.touches);
     var r = sc.getBoundingClientRect(), mx = P.last.x - r.left, my = P.last.y - r.top;
     // the content point under the fingers before this step, in unzoomed units
     var cx = (sc.scrollLeft + mx) / Z, cy = (sc.scrollTop + my) / Z;
@@ -68,7 +79,7 @@
     sc.scrollLeft = cx * z - (m.x - r.left);
     sc.scrollTop = cy * z - (m.y - r.top);
     P.last = m;
-  }, { passive: false });
+  }
 
   function end(e) {
     if (!P || (e.touches && e.touches.length >= 2)) return;
