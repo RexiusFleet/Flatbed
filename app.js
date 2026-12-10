@@ -3700,7 +3700,7 @@ function syncHeaderSeen() {
    driver, paperwork shown to drivers, the days drivers see. Not counted: the details drivers get live without a publish
    (numbers, the Dispatch Note, appointments, Tarp / Curtain Van; driver.js liveDetails). Worked out a few seconds after
    edits stop, never while typing. */
-var PUB = { n: null, at: 0, base: -1, busy: false, dirty: {}, timer: null, again: false, detail: "" };
+var PUB = { n: null, at: 0, base: -1, busy: false, dirty: {}, cells: null, timer: null, again: false, detail: "" };   // cells: cell keys whose published copy differs (null = not compared yet)
 // Order fields drivers see that still need a publish (the live ones are left out: PO / PU #, Delivery #, Load #, Rexius Order #,
 // Dispatch Note, appointments, Tarp, Curtain Van).
 var PUB_ORDER_FIELDS = ["pickup_location_id", "delivery_location_id", "pallet_count", "route_mode", "pick_appt_date", "pick_appt_from", "pick_appt_to",
@@ -3712,6 +3712,16 @@ function pubSetDirty(nd) {
   Object.keys(PUB.dirty).forEach(function (id) { if (!nd[id]) changed.push(id); });
   PUB.dirty = nd;
   if (changed.length) pubRepaintChips(changed);
+}
+// Cells (typed notes, Load and Deliver halves) that differ from what drivers have: a half chip shows its not-published look.
+function pubSetCells(nc, days) {
+  var newDays = JSON.stringify(Object.keys(days || {}).sort()) !== JSON.stringify(Object.keys(PUB.days || {}).sort());
+  PUB.days = days || {};   // the days in what drivers have: a half on any other day (today or later) isn't published
+  var was = PUB.cells || {}, changed = [];
+  Object.keys(nc).forEach(function (k) { if (!was[k]) changed.push(k); });
+  Object.keys(was).forEach(function (k) { if (!nc[k]) changed.push(k); });
+  var first = PUB.cells === null || newDays; PUB.cells = nc;
+  (first ? Object.keys(CELLS || {}).filter(function (k) { return typeof dropOf === "function" && dropOf(k); }) : changed).forEach(function (k) { if (CELLS && CELLS[k]) repaintCell(k); });
 }
 function pubRepaintChips(oids) {
   var want = {}; oids.forEach(function (id) { want[id] = true; });
@@ -3749,14 +3759,15 @@ function pubDiff(pub, now) {
   var orders = {}, n = { loads: 0, cells: 0, offs: 0, trucks: 0, docs: 0, days: 0 };
   function each(x, y, fn) { var k = {}; Object.keys(x).forEach(function (i) { k[i] = 1; }); Object.keys(y).forEach(function (i) { k[i] = 1; }); Object.keys(k).forEach(function (i) { if (x[i] !== y[i]) fn(i); }); }
   each(a.loads, b.loads, function (id) { n.loads++; orders[id] = 1; });
-  each(a.cells, b.cells, function (k) { if (k.indexOf("off|") === 0) n.offs++; else n.cells++; });
+  var cells = {};
+  each(a.cells, b.cells, function (k) { if (k.indexOf("off|") === 0) n.offs++; else { n.cells++; cells[k] = 1; } });
   each(a.trucks, b.trucks, function () { n.trucks++; });
   each(a.docs, b.docs, function (id) { n.docs++; orders[id] = 1; });
   if (a.days !== b.days) n.days = 1;
   var parts = [], say = function (c, one, many) { if (c) parts.push(c + " " + (c === 1 ? one : many)); };
   say(n.loads, "load", "loads"); say(n.cells, "cell", "cells"); say(n.offs, "day off", "days off"); say(n.trucks, "truck", "trucks");
   say(n.docs, "paperwork change", "paperwork changes"); if (n.days) parts.push("the days shown");
-  return { n: n.loads + n.cells + n.offs + n.trucks + n.docs + n.days, detail: parts.join(", "), orders: Object.keys(orders) };
+  return { n: n.loads + n.cells + n.offs + n.trucks + n.docs + n.days, detail: parts.join(", "), orders: Object.keys(orders), cells: cells };
 }
 function pubRefresh(force) {
   if (!lastPushMs()) { PUB.base = 0; PUB.n = null; pubPaint(); return; }
@@ -3770,7 +3781,8 @@ function pubCompare() {
     if (!r || !r.pub || !r.pub.payload) { PUB.n = null; return; }
     var d = pubDiff(r.pub, r.now), nd = {}, t = Date.now();
     d.orders.forEach(function (id) { nd[id] = t; });
-    pubSetDirty(nd);
+    var pd = {}; ((r.pub.payload && r.pub.payload.dates) || []).forEach(function (x) { pd[String(x).slice(0, 10)] = 1; });
+    pubSetDirty(nd); pubSetCells(d.cells, pd);
     PUB.n = d.n; PUB.detail = d.detail;
   }, function () { /* offline: keep what is shown */ }).then(function () {
     PUB.busy = false; PUB.at = Date.now(); PUB.base = lastPushMs(); pubPaint();
@@ -16478,7 +16490,11 @@ function dropChipHtml(o, note, key) {
   var t = key ? truckById(String(key).split("|")[0]) : null, dc = t && isHex(t.driver_color) ? t.driver_color : "";
   // lighter than the load itself: a half never reads as a second load (dashed outline, striped strip, softer fill)
   // --hb: the half's own outline, a darker shade of its color (never the black of a load's outline)
-  if (isExt(o) && !o.is_transfer) st = "--edge:" + (dc || "var(--ext)") + ";--hb:color-mix(in srgb," + (dc || "var(--ext)") + " 55%,var(--ink))" + (dc ? ";background:color-mix(in srgb," + dc + " 9%,var(--panel))" : "");
+  // Published or not, like a full external load (2026-12-10): plain until this cell is in the published schedule, then the driver
+  // color tint. Not compared yet, or a past day: the published look.
+  var ds = key ? String(key).split("|")[1] : "";
+  var unpub = !!key && ds >= TODAY && ((typeof lastPushMs === "function" && !lastPushMs()) || (PUB.cells !== null && (PUB.cells[key] || !(PUB.days && PUB.days[ds]))));
+  if (isExt(o) && !o.is_transfer) st = "--edge:" + (dc || "var(--ext)") + ";--hb:color-mix(in srgb," + (dc || "var(--ext)") + " 55%,var(--ink))" + (dc && !unpub ? ";background:color-mix(in srgb," + dc + " 9%,var(--panel))" : ";background:var(--panel)");
   else {
     var f = o.is_transfer ? transferChipColor(o) : designationColor(o);
     // a bag order keeps its store's color and Internal Freight its load color, at full strength like the load itself;

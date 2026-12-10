@@ -72,7 +72,11 @@ function dropChipHtml(o, note, key) {
   var t = key ? truckById(String(key).split("|")[0]) : null, dc = t && isHex(t.driver_color) ? t.driver_color : "";
   // lighter than the load itself: a half never reads as a second load (dashed outline, striped strip, softer fill)
   // --hb: the half's own outline, a darker shade of its color (never the black of a load's outline)
-  if (isExt(o) && !o.is_transfer) st = "--edge:" + (dc || "var(--ext)") + ";--hb:color-mix(in srgb," + (dc || "var(--ext)") + " 55%,var(--ink))" + (dc ? ";background:color-mix(in srgb," + dc + " 9%,var(--panel))" : "");
+  // Published or not, like a full external load (2026-12-10): plain until this cell is in the published schedule, then the driver
+  // color tint. Not compared yet, or a past day: the published look.
+  var ds = key ? String(key).split("|")[1] : "";
+  var unpub = !!key && ds >= TODAY && ((typeof lastPushMs === "function" && !lastPushMs()) || (PUB.cells !== null && (PUB.cells[key] || !(PUB.days && PUB.days[ds]))));
+  if (isExt(o) && !o.is_transfer) st = "--edge:" + (dc || "var(--ext)") + ";--hb:color-mix(in srgb," + (dc || "var(--ext)") + " 55%,var(--ink))" + (dc && !unpub ? ";background:color-mix(in srgb," + dc + " 9%,var(--panel))" : ";background:var(--panel)");
   else {
     var f = o.is_transfer ? transferChipColor(o) : designationColor(o);
     // a bag order keeps its store's color and Internal Freight its load color, at full strength like the load itself;
