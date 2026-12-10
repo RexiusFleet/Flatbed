@@ -2427,3 +2427,8 @@ td .cell > .txt.drop-note{margin-bottom:4px}
   .mrv-r>:nth-child(5):empty{display:none}
   .mrv-in{font-size:16px;padding:6px 8px}
 }
+/* US holidays on the schedule's date column (holidayHtml): a quiet outlined label, never the filled look of a day note you typed */
+table.grid td.rowhd .holiday-txt{margin-top:4px;font:650 var(--fs-caption)/1.25 var(--font);color:var(--warn);
+  border:1px solid color-mix(in srgb,var(--warn) 55%,transparent);border-radius:var(--r-sm);padding:2px 4px;white-space:normal;overflow-wrap:anywhere}
+.day-bar .holiday-tag{font:650 var(--fs-caption) var(--font);color:var(--warn);border:1px solid color-mix(in srgb,var(--warn) 55%,transparent);
+  border-radius:var(--r-sm);padding:1px 5px;margin-left:6px}

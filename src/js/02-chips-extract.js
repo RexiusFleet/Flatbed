@@ -420,6 +420,29 @@ function buildDayNotes() {
   });
 }
 function dayNote(ds) { return DAY_NOTES[ds] || null; }
+/* US federal holidays, worked out for any year (no table to keep up). A holiday on a Saturday is observed the Friday before, on a
+   Sunday the Monday after; that day is labeled too ("Christmas (observed)"). holidayOf("2026-12-25") -> "Christmas" or "". */
+var HOLIDAYS = {};
+function holidaysFor(y) {
+  if (HOLIDAYS[y]) return HOLIDAYS[y];
+  var out = {}, p2 = function (n) { return (n < 10 ? "0" : "") + n; };
+  var ymd = function (m, d) { return y + "-" + p2(m) + "-" + p2(d); };
+  var nth = function (m, dow, n) { var first = new Date(Date.UTC(y, m - 1, 1)).getUTCDay(); return ymd(m, 1 + (dow - first + 7) % 7 + (n - 1) * 7); };
+  var last = function (m, dow) { var dim = new Date(Date.UTC(y, m, 0)).getUTCDate(), ld = new Date(Date.UTC(y, m - 1, dim)).getUTCDay(); return ymd(m, dim - (ld - dow + 7) % 7); };
+  var fixed = function (m, d, name) {
+    out[ymd(m, d)] = name;
+    var w = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+    if (w === 6 || w === 0) { var o = new Date(Date.UTC(y, m - 1, d + (w === 6 ? -1 : 1))); if (o.getUTCFullYear() === y) out[o.toISOString().slice(0, 10)] = name + " (observed)"; }
+  };
+  fixed(1, 1, "New Year's Day"); out[nth(1, 1, 3)] = "MLK Day"; out[nth(2, 1, 3)] = "Presidents' Day"; out[last(5, 1)] = "Memorial Day";
+  fixed(6, 19, "Juneteenth"); fixed(7, 4, "Independence Day"); out[nth(9, 1, 1)] = "Labor Day"; out[nth(10, 1, 2)] = "Columbus Day";
+  fixed(11, 11, "Veterans Day"); out[nth(11, 4, 4)] = "Thanksgiving"; fixed(12, 25, "Christmas");
+  // New Year's Day on a Saturday is observed Friday Dec 31 of the year before
+  if (new Date(Date.UTC(y + 1, 0, 1)).getUTCDay() === 6) out[y + "-12-31"] = "New Year's Day (observed)";
+  return (HOLIDAYS[y] = out);
+}
+function holidayOf(ds) { ds = String(ds || ""); return ds.length >= 10 ? holidaysFor(+ds.slice(0, 4))[ds.slice(0, 10)] || "" : ""; }
+function holidayHtml(ds) { var h = holidayOf(ds); return h ? '<div class="holiday-txt">' + esc(h) + "</div>" : ""; }
 function cellKey(d, dt, s) { return d + "|" + dt + "|" + s; }
 
 /* Where every order currently sits on the board. Keyed by truck (D32) — a

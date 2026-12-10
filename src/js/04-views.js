@@ -241,7 +241,7 @@ function schedMonthHtml(mStart) {
       if (s === 1) { var dn = dayNote(ds); h += '<td class="rowhd' + (dn ? " has-daynote" : "") +
         '" rowspan="' + slots + '" id="row-' + ds + '"' + (dn ? ' title="' + esc(dn.text) + '"' : "") +
         '><span class="dwk">' + DOW[dow] + '</span><br><span class="dnum">' + ds.slice(8) +
-        '</span><br><span class="trk">' + isoToMdy(ds) + "</span>" +
+        '</span><br><span class="trk">' + isoToMdy(ds) + "</span>" + holidayHtml(ds) +
         (dn ? '<div class="daynote-txt">' + esc(dn.text) + '</div>' : "") + "</td>"; }
       DB.trucks.forEach(function (t) {
         var key = cellKey(t.id, ds, s), off = OFFDAYS[t.id + "|" + ds];
@@ -782,7 +782,7 @@ function vCurrentWeek() {
     for (var s = 1; s <= slots; s++) {
       h += '<tr class="' + (ds === TODAY ? "today " : "") + (isWeekend ? "weekend-active " : "") + 'slotrow">';
       if (s === 1) h += '<td class="rowhd" rowspan="' + slots + '"><span class="dwk">' + DOW[dow] +
-        '</span><br><span class="dnum">' + ds.slice(8) + "</span></td>";
+        '</span><br><span class="dnum">' + ds.slice(8) + "</span>" + holidayHtml(ds) + "</td>";
       cwTrucks.forEach(function (t) {
         var key = cellKey(t.id, ds, s);
         h += schedCellHtml(key, OFFDAYS[t.id + "|" + ds], false, "", true);
@@ -1097,7 +1097,7 @@ function vDriverView() {
   for (var i = 0; i < dates.length; i++) {
     var day = dates[i], ds = iso(day);
     h += '<div class="day-bar' + (ds === TODAY ? " today" : "") + '" id="d-' + ds + '"><span class="dwk">' + DOW[day.getUTCDay()] +
-      '</span><span class="dnum">' + isoToMdy(ds) + "</span>" + (ds === TODAY ? '<span class="today-tag">Today</span>' : "") + "</div>";
+      '</span><span class="dnum">' + isoToMdy(ds) + "</span>" + (holidayOf(ds) ? '<span class="holiday-tag">' + esc(holidayOf(ds)) + "</span>" : "") + (ds === TODAY ? '<span class="today-tag">Today</span>' : "") + "</div>";
     if (OFFDAYS[dvTruck.id + "|" + ds]) { h += '<div class="off-cell off-hatch"><div class="off-label">OFF</div></div>'; continue; }
     // 3 rows, or as many as the day has on the Scheduler (a 4th row shows here and on the driver's own page).
     for (var s = 1, nS = Math.max(3, DAYSLOT[ds] || 0); s <= nS; s++) h += dvSlotCellsHtml(cellKey(dvTruck.id, ds, s));
