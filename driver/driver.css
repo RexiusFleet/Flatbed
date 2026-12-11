@@ -551,3 +551,4 @@ body.driver-app:not(.drv-bagplant) .scan-big{min-height:56px;font-size:var(--fs-
 .drv-loading-msg{margin:6px 0 10px;color:var(--ink-2);font-size:var(--fs-body)}
 .drv-loading-alt{margin-top:4px}
 @media (prefers-reduced-motion:reduce){.drv-spinner{animation-duration:2.4s}}
+.drv-loading-why{margin:12px 0 0;font-size:var(--fs-caption);color:var(--ink-3);line-height:1.4;overflow-wrap:anywhere}

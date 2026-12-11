@@ -307,7 +307,9 @@
     }
     function rpcPublic(fn, args, again) {
         if (!SB_URL || !SB_KEY) return Promise.reject(new Error("The schedule isn't connected yet."));
-        return (APP_MODE ? appToken() : Promise.resolve(null)).then(function (token) {
+        // A renewal refused during a quiet background refresh signs the page out: redraw, so the driver is told instead of looking
+        // at a schedule that silently stopped updating (2026-12-10).
+        return (APP_MODE ? appToken().catch(function (e) { if (e && e.needLogin && !APP.session) { try { render(); } catch (x) { /* nothing to draw yet */ } } throw e; }) : Promise.resolve(null)).then(function (token) {
             var h = { "apikey": SB_KEY, "Content-Type": "application/json" };
             if (token) h["Authorization"] = "Bearer " + token;
             return fetchTimeout(SB_URL + "/rest/v1/rpc/" + fn, { method: "POST", headers: h, body: JSON.stringify(args || {}) }, 20000);
@@ -322,6 +324,7 @@
                         APP.session.expires_at = 0;
                         return rpcPublic(fn, args, true);
                     }
+                    if (APP_MODE && r.status === 401 && APP.session && APP.session.source === "rexius") diagNote({ failAt: Date.now(), failKind: "database", failWhy: "the database refused the pass" + (j && j.message ? " (" + j.message + ")" : ""), failStatus: 401 });
                     if (APP_MODE && r.status === 401) { appClearSession(); APP.err = "Your sign-in ended. Sign in again."; try { render(); } catch (x) { /* nothing to draw yet */ } }
                     var fail = new Error((j && j.message) || ("Request failed (" + r.status + ")")); fail.status = r.status; throw fail;
                 }
@@ -1336,6 +1339,35 @@
        ?code= hand-off at start-up), a "Signing in…" card shows instead. If that sign-in fails, they're told to reopen it from RexiusApp,
        with a small "Sign in with email instead" for the office. The form itself, and the sign-in, are unchanged. */
     var APP_LOADER = { shown: false, failed: false, form: false };
+    /* Why a RexiusApp sign-in ended, shown in small gray text on the "Couldn't sign you in" card (2026-12-10), so a photo of the
+       screen says what to fix. rexiusAuth and rexiusSave (Kevin's) are wrapped from the outside: every call, answer and error passes
+       through unchanged; the wrappers only note what happened. Kept on this device too (dept12-signin-diag). */
+    var SIGNIN_DIAG = storeJson("dept12-signin-diag") || {};
+    function diagNote(patch) { Object.assign(SIGNIN_DIAG, patch); storeJson("dept12-signin-diag", SIGNIN_DIAG); }
+    var rexiusAuthOrig = rexiusAuth, rexiusSaveOrig = rexiusSave;
+    rexiusAuth = function (header, code) {
+        var kind = header === "X-Auth-Refresh" ? "renewal" : "sign-in";
+        if (kind === "sign-in") { SIGNIN_DIAG = {}; storeJson("dept12-signin-diag", SIGNIN_DIAG); }   // a fresh visit from RexiusApp
+        return rexiusAuthOrig(header, code).then(function (j) { return j; }, function (e) {
+            if (!e || !e.network) diagNote({ failAt: Date.now(), failKind: kind, failWhy: (e && e.message) || "refused", failStatus: e && e.status || "" });
+            throw e;
+        });
+    };
+    rexiusSave = function (j) {
+        try { rexiusSaveOrig(j); }
+        catch (e) { diagNote({ failAt: Date.now(), failKind: "pass", failWhy: (e && e.message) || "bad pass", failStatus: "" }); throw e; }
+        var exp = jwtExpiry(j && j.token);
+        diagNote({ gotAt: Date.now(), exp: exp, n: (SIGNIN_DIAG.n || 0) + 1 });
+    };
+    function diagText() {
+        var d = SIGNIN_DIAG; if (!d.failAt) return "";
+        var mins = function (ms) { return Math.max(0, Math.round(ms / 60000)); };
+        var parts = [(d.failKind === "renewal" ? "Renewal refused: " : d.failKind === "pass" ? "New pass refused: " : d.failKind === "database" ? "Signed out: " : "Sign-in refused: ") + d.failWhy + (d.failStatus && String(d.failWhy).indexOf("(" + d.failStatus + ")") < 0 ? " (" + d.failStatus + ")" : "")];
+        if (d.gotAt && d.exp) parts.push("pass lasted " + mins(d.exp * 1000 - d.gotAt) + " min");
+        if (d.gotAt) parts.push("last pass " + mins(d.failAt - d.gotAt) + " min before");
+        if (d.n) parts.push(d.n + " pass" + (d.n === 1 ? "" : "es") + " this visit");
+        return parts.join(" · ") + " · " + new Date(d.failAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    }
     function vAppLoading() {
         return '<div class="drv-login login-gate"><div class="login-card drv-loading-card">' +
             '<div class="brand" aria-label="Flatbed Trucking">' +
@@ -1343,7 +1375,8 @@
             '<span class="brand-copy"><b>Flatbed Trucking</b></span></div>' +
             (APP_LOADER.failed
                 ? "<h2>Couldn't sign you in</h2><p class=\"drv-loading-msg\">Close this and open the schedule again from RexiusApp.</p>" +
-                    '<button class="btn sm drv-loading-alt" id="drv-show-login" type="button">Sign in with email instead</button>'
+                    '<button class="btn sm drv-loading-alt" id="drv-show-login" type="button">Sign in with email instead</button>' +
+                    (diagText() ? '<p class="drv-loading-why">' + esc(diagText()) + "</p>" : "")
                 : '<div class="drv-spinner" aria-hidden="true"></div><h2>Signing in…</h2>') +
             "</div></div>";
     }
