@@ -315,9 +315,10 @@
             return r.text().then(function (t) {
                 var j = null; try { j = t ? JSON.parse(t) : null; } catch (e) { /* plain text */ }
                 if (!r.ok) {
-                    // Not allowed with an email-and-password sign-in: the pass may just have run out (a sleeping tablet). Renew once
-                    // and ask again before signing out. (Rexius sign-ins are handled as before.)
-                    if (APP_MODE && r.status === 401 && !again && APP.session && APP.session.source !== "rexius" && APP.session.refresh_token) {
+                    // Not allowed: the pass may just have run out (a sleeping tablet, or a phone whose clock is behind, so it looked good
+                    // for another minute). Renew once and ask again before signing out: an email-and-password sign-in with its refresh
+                    // token, a RexiusApp sign-in with its saved code (2026-12-10: those used to sign out here without trying).
+                    if (APP_MODE && r.status === 401 && !again && APP.session && (APP.session.source === "rexius" ? APP.session.rexius_code : APP.session.refresh_token)) {
                         APP.session.expires_at = 0;
                         return rpcPublic(fn, args, true);
                     }
@@ -1331,11 +1332,35 @@
     function render() {
         try { renderInner(); } catch (e) { showFatal(e); if (window.console) console.error(e); }
     }
+    /* Drivers never see the sign-in form while RexiusApp signs them in (2026-12-10). While a sign-in runs with no form on screen (the
+       ?code= hand-off at start-up), a "Signing in…" card shows instead. If that sign-in fails, they're told to reopen it from RexiusApp,
+       with a small "Sign in with email instead" for the office. The form itself, and the sign-in, are unchanged. */
+    var APP_LOADER = { shown: false, failed: false, form: false };
+    function vAppLoading() {
+        return '<div class="drv-login login-gate"><div class="login-card drv-loading-card">' +
+            '<div class="brand" aria-label="Flatbed Trucking">' +
+            '<span class="brand-mark"><img src="../rexius-logo.svg" alt="Rexius"></span>' +
+            '<span class="brand-copy"><b>Flatbed Trucking</b></span></div>' +
+            (APP_LOADER.failed
+                ? "<h2>Couldn't sign you in</h2><p class=\"drv-loading-msg\">Close this and open the schedule again from RexiusApp.</p>" +
+                    '<button class="btn sm drv-loading-alt" id="drv-show-login" type="button">Sign in with email instead</button>'
+                : '<div class="drv-spinner" aria-hidden="true"></div><h2>Signing in…</h2>') +
+            "</div></div>";
+    }
+    document.addEventListener("click", function (e) {
+        if (e.target.closest && e.target.closest("#drv-show-login")) { APP_LOADER.form = true; APP.err = ""; render(); }
+    });
     function renderInner() {
         if (APP_MODE && !APP.session) {            // dead and empty until someone is signed in
             document.body.classList.add("drv-signed-out"); document.body.classList.toggle("drv-bagplant", BAG_PLANT);
             var tb = $("#tabs"); if (tb) { tb.hidden = true; tb.innerHTML = ""; }
             $("#hdr").innerHTML = ""; var w0 = $("#hdr-who"); if (w0) w0.innerHTML = "";
+            // a sign-in running with no form on screen (RexiusApp's hand-off): the "Signing in…" card, never the form
+            if (!APP_LOADER.form && !$("#login-email") && (APP.busy || APP_LOADER.shown)) {
+                if (APP.busy) APP_LOADER.shown = true; else APP_LOADER.failed = true;
+                $("#main").innerHTML = vAppLoading();
+                return;
+            }
             if (!$("#login-email")) $("#main").innerHTML = vAppLogin(); else { var er = $("#login-err"); if (er) er.textContent = APP.err; }
             return;
         }

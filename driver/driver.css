@@ -544,3 +544,10 @@ body.driver-app:not(.drv-bagplant) .drv-hbtn{min-height:44px;min-width:96px}
 body.driver-app:not(.drv-bagplant) table.grid .btn,body.driver-app:not(.drv-bagplant) table.grid .btn.sm{min-height:32px;padding:4px 12px;font-size:var(--fs-body-sm)}
 body.driver-app:not(.drv-bagplant) .pdfchip{min-height:36px;padding:6px 10px;font-size:var(--fs-body-sm)}
 body.driver-app:not(.drv-bagplant) .scan-big{min-height:56px;font-size:var(--fs-h3)}
+/* RexiusApp hand-off: the "Signing in…" card shown instead of the sign-in form (driver.js vAppLoading); the circle is the Rexius green */
+.drv-loading-card{text-align:center;align-items:center}
+.drv-loading-card h2{margin:6px 0 0}
+.drv-spinner{width:34px;height:34px;margin:14px auto 4px;border-radius:50%;border:3px solid var(--rule-2);border-top-color:var(--good);animation:spin .9s linear infinite}
+.drv-loading-msg{margin:6px 0 10px;color:var(--ink-2);font-size:var(--fs-body)}
+.drv-loading-alt{margin-top:4px}
+@media (prefers-reduced-motion:reduce){.drv-spinner{animation-duration:2.4s}}
