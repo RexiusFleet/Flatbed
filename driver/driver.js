@@ -1564,7 +1564,8 @@
     var REFRESH_MS = 90 * 60 * 1000;
     function retryIfEmpty() {
         if (DEMO || S.loading || S.noteKey) return;
-        if (!S.payload || !S.refreshedAt || Date.now() - S.refreshedAt.getTime() >= REFRESH_MS) {
+        // (2026-12-11) also while "Couldn't refresh" is up: tried again every minute, and the note goes away once a load works
+        if (!S.payload || !S.refreshedAt || S.error || Date.now() - S.refreshedAt.getTime() >= REFRESH_MS) {
             S.keepScroll = true; load();
         }
     }
