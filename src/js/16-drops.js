@@ -62,34 +62,36 @@ function legNumsText(o) {
 function legArrow(oid, key) {
   var at = placement()[oid]; if (!at || !key) return "";
   var d0 = String(at).split("|")[1], d1 = String(key).split("|")[1];
-  return d0 > d1 ? "\u2193" : d0 < d1 ? "\u2191" : "\u2192";
+  return d0 > d1 ? "\u2193" : d0 < d1 ? "\u2191" : "";   // same day: no arrow
 }
 // The bottom half of the cell (whatever is typed in the cell shows above it). With `note`: one chip, the note inside on top,
 // the way drivers see it (Current Week). Same outline and color strip as a load chip, colored like the load would be in that
 // cell: an external load in the truck's driver color (the tint of a published load), a bag order or Internal Freight in its fill.
+/* One half chip everywhere (2026-12-11; the drivers' Current Week and the bag plant page draw the same one in driver.js):
+   line 1 the black LOAD / DELIVER tag, (dashboard only) an arrow toward the full load on another day, and the customer (Internal
+   Freight: its whole load name, wrapped); line 2 the place: where it loads, or where it delivers; line 3 (dashboard only) the numbers.
+   Compact: only as tall as its text. Until the publish compare confirms drivers have this exact half it is plain with a dashed
+   outline (any kind of load); then its color: external the driver color tint, bag orders and Internal Freight their own color. */
+function legPlaceName(o, which) { var p = legPlace(o, which); return p.name || [p.city, p.state].filter(Boolean).join(", "); }
 function dropChipHtml(o, note, key) {
-  var which = key ? legWhich(key) : "drop", st, cls = "dropchip" + (o.is_transfer ? " leg-xfer" : "");   // leg-xfer: the whole Load Info shows   // kept short on purpose: it is not the full load (the address is on the driver's card)
+  var which = key ? legWhich(key) : "drop", st, cls = "dropchip leg2" + (o.is_transfer ? " leg-xfer" : "");
   var t = key ? truckById(String(key).split("|")[0]) : null, dc = t && isHex(t.driver_color) ? t.driver_color : "";
-  // lighter than the load itself: a half never reads as a second load (dashed outline, striped strip, softer fill)
-  // --hb: the half's own outline, a darker shade of its color (never the black of a load's outline)
-  // Published or not, like a full external load (2026-12-10): plain until this cell is in the published schedule, then the driver
-  // color tint. Not compared yet, or a past day: the published look.
   var ds = key ? String(key).split("|")[1] : "";
-  var unpub = !!key && ds >= TODAY && ((typeof lastPushMs === "function" && !lastPushMs()) || (PUB.cells !== null && (PUB.cells[key] || !(PUB.days && PUB.days[ds]))));
-  if (isExt(o) && !o.is_transfer) st = "--edge:" + (dc || "var(--ext)") + ";--hb:color-mix(in srgb," + (dc || "var(--ext)") + " 55%,var(--ink))" + (dc && !unpub ? ";background:color-mix(in srgb," + dc + " 9%,var(--panel))" : ";background:var(--panel)");
+  var unpub = !!key && ds >= TODAY && ((typeof lastPushMs === "function" && !lastPushMs()) || (PUB.same !== null && !PUB.same[key]));
+  if (unpub) { cls += " leg-unpub"; st = ""; }
+  else if (isExt(o) && !o.is_transfer) st = "--edge:" + (dc || "var(--ext)") + ";--hb:color-mix(in srgb," + (dc || "var(--ext)") + " 55%,var(--ink))" + (dc ? ";background:color-mix(in srgb," + dc + " 9%,var(--panel))" : "");
   else {
-    var f = o.is_transfer ? transferChipColor(o) : designationColor(o);
-    // a bag order keeps its store's color and Internal Freight its load color, at full strength like the load itself;
-    // the striped strip is drawn in the text color so it still shows on the fill
-    var tc = isHex(f) ? textOn(f) : "";
-    st = isHex(f) ? "--edge:color-mix(in srgb," + tc + " 45%,transparent);--hb:color-mix(in srgb," + f + " 55%,var(--ink));background:" + f + ";color:" + tc : "--edge:var(--rule-2)";
+    var f = o.is_transfer ? transferChipColor(o) : designationColor(o), tc = isHex(f) ? textOn(f) : "";
+    st = isHex(f) ? "--edge:color-mix(in srgb," + tc + " 45%,transparent);--hb:color-mix(in srgb," + f + " 55%,var(--ink));background:" + f + ";color:" + tc : "";
   }
+  var arrow = legArrow(o.id, key), place = legPlaceName(o, which), nums = legNumsText(o);
   return '<div class="' + cls + '" style="' + st + '" title="' + (which === "pick" ? "Load (pickup) for " : "Deliver for ") + esc(orderLabel(o)) +
-    '. Click to open the load, right-click for more">' +
+    (unpub ? ". Not published yet" : "") + '. Click to open the load, right-click for more">' +
     (note && String(note).trim() ? '<div class="drop-note">' + esc(note) + "</div>" : "") +
-    // the arrow sits just after the black tag, big enough to read at a glance (2026-12-10)
-    '<div class="who"><span class="drop-tag leg-tag">' + legTag(which) + "</span>" + (legArrow(o.id, key) ? '<span class="leg-arrow" aria-hidden="true">' + legArrow(o.id, key) + "</span>" : "") + esc(dropWho(o)) + "</div>" +
-    (legNumsText(o) ? '<div class="meta leg-nums">' + esc(legNumsText(o)) + "</div>" : "") + "</div>";   // no APPT / TARP / CURTAIN VAN boxes here: drivers get those
+    '<div class="leg-l1"><span class="drop-tag leg-tag">' + legTag(which) + "</span>" + (arrow ? '<span class="leg-arrow" aria-hidden="true">' + arrow + "</span>" : "") +
+      '<span class="leg-who">' + esc(dropWho(o)) + "</span></div>" +
+    (place ? '<div class="leg-place">' + esc(place) + "</div>" : "") +
+    (nums ? '<div class="meta leg-nums">' + esc(nums) + "</div>" : "") + "</div>";
 }
 function dropCellFree(key) {
   var p = key.split("|"), cv = CELLS[key];

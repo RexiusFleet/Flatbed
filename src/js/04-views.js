@@ -126,6 +126,8 @@ function cellInner(key, drv) {
   if (fm.italic) st += "font-style:italic;";
   if (fm.size) { var _fs = parseInt(fm.size, 10); if (_fs > 0) st += "font-size:" + _fs + "px;"; }
   if (cssFont(fm.font)) st += "font-family:" + cssFont(fm.font) + ";";
+  // a half with nothing typed above it sits at the top of the cell, exactly where a load sits (no empty note line, no gap)
+  if (dropH && !String(v.text || "").trim() && !noteNumsHtml(fm, st)) return dropH.replace('class="drop-half"', 'class="drop-half drop-half-top"');
   return '<div class="txt"' + (st ? ' style="' + st + '"' : "") + ">" + esc(v.text || "") + "</div>" + noteNumsHtml(fm, st) + dropH;
 }
 // PO / PU # and Delivery # on a note (right-click > Add numbers): a small line under the text. The driver's tab shows them like a load's.
@@ -542,7 +544,7 @@ function syncHeaderSeen() {
    driver, paperwork shown to drivers, the days drivers see. Not counted: the details drivers get live without a publish
    (numbers, the Dispatch Note, appointments, Tarp / Curtain Van; driver.js liveDetails). Worked out a few seconds after
    edits stop, never while typing. */
-var PUB = { n: null, at: 0, base: -1, busy: false, dirty: {}, cells: null, timer: null, again: false, detail: "" };   // cells: cell keys whose published copy differs (null = not compared yet)
+var PUB = { n: null, at: 0, base: -1, busy: false, dirty: {}, cells: null, same: null, timer: null, again: false, detail: "" };   // cells: cell keys whose published copy differs (null = not compared yet)
 // Order fields drivers see that still need a publish (the live ones are left out: PO / PU #, Delivery #, Load #, Rexius Order #,
 // Dispatch Note, appointments, Tarp, Curtain Van).
 var PUB_ORDER_FIELDS = ["pickup_location_id", "delivery_location_id", "pallet_count", "route_mode", "pick_appt_date", "pick_appt_from", "pick_appt_to",
@@ -562,8 +564,10 @@ function pubSetCells(nc, days) {
   var was = PUB.cells || {}, changed = [];
   Object.keys(nc).forEach(function (k) { if (!was[k]) changed.push(k); });
   Object.keys(was).forEach(function (k) { if (!nc[k]) changed.push(k); });
-  var first = PUB.cells === null || newDays; PUB.cells = nc;
-  (first ? Object.keys(CELLS || {}).filter(function (k) { return typeof dropOf === "function" && dropOf(k); }) : changed).forEach(function (k) { if (CELLS && CELLS[k]) repaintCell(k); });
+  PUB.cells = nc;
+  // every half is redrawn after a compare: whether drivers have it is what its color says
+  Object.keys(CELLS || {}).filter(function (k) { return typeof dropOf === "function" && dropOf(k); }).forEach(function (k) { repaintCell(k); });
+  void changed; void newDays;
 }
 function pubRepaintChips(oids) {
   var want = {}; oids.forEach(function (id) { want[id] = true; });
@@ -601,15 +605,16 @@ function pubDiff(pub, now) {
   var orders = {}, n = { loads: 0, cells: 0, offs: 0, trucks: 0, docs: 0, days: 0 };
   function each(x, y, fn) { var k = {}; Object.keys(x).forEach(function (i) { k[i] = 1; }); Object.keys(y).forEach(function (i) { k[i] = 1; }); Object.keys(k).forEach(function (i) { if (x[i] !== y[i]) fn(i); }); }
   each(a.loads, b.loads, function (id) { n.loads++; orders[id] = 1; });
-  var cells = {};
+  var cells = {}, same = {};
   each(a.cells, b.cells, function (k) { if (k.indexOf("off|") === 0) n.offs++; else { n.cells++; cells[k] = 1; } });
+  Object.keys(a.cells).forEach(function (k) { if (a.cells[k] === b.cells[k]) same[k] = 1; });   // drivers have this cell exactly as it is now
   each(a.trucks, b.trucks, function () { n.trucks++; });
   each(a.docs, b.docs, function (id) { n.docs++; orders[id] = 1; });
   if (a.days !== b.days) n.days = 1;
   var parts = [], say = function (c, one, many) { if (c) parts.push(c + " " + (c === 1 ? one : many)); };
   say(n.loads, "load", "loads"); say(n.cells, "cell", "cells"); say(n.offs, "day off", "days off"); say(n.trucks, "truck", "trucks");
   say(n.docs, "paperwork change", "paperwork changes"); if (n.days) parts.push("the days shown");
-  return { n: n.loads + n.cells + n.offs + n.trucks + n.docs + n.days, detail: parts.join(", "), orders: Object.keys(orders), cells: cells };
+  return { n: n.loads + n.cells + n.offs + n.trucks + n.docs + n.days, detail: parts.join(", "), orders: Object.keys(orders), cells: cells, same: same };
 }
 function pubRefresh(force) {
   if (!lastPushMs()) { PUB.base = 0; PUB.n = null; pubPaint(); return; }
@@ -624,7 +629,7 @@ function pubCompare() {
     var d = pubDiff(r.pub, r.now), nd = {}, t = Date.now();
     d.orders.forEach(function (id) { nd[id] = t; });
     var pd = {}; ((r.pub.payload && r.pub.payload.dates) || []).forEach(function (x) { pd[String(x).slice(0, 10)] = 1; });
-    pubSetDirty(nd); pubSetCells(d.cells, pd);
+    pubSetDirty(nd); PUB.same = d.same; pubSetCells(d.cells, pd);
     PUB.n = d.n; PUB.detail = d.detail;
   }, function () { /* offline: keep what is shown */ }).then(function () {
     PUB.busy = false; PUB.at = Date.now(); PUB.base = lastPushMs(); pubPaint();

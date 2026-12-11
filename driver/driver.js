@@ -443,9 +443,9 @@
                     if (byLoad[l.id]) { S.stopsByKey[k] = byLoad[l.id]; S.stopsByOrder[l.order_ids[0]] = byLoad[l.id]; }
                 });
                 // Drop days (a load's drop put on another day or truck): the cell works like the load (numbers, Scan POD saved to it),
-                // and shows only the drop. The bag plant page keeps them as plain text.
+                // and shows only the drop. The bag plant page shows the same half chip (2026-12-11; it used to show them as plain text).
                 S.dropKeys = {};   // key -> "drop" (a Deliver) or "pick" (a Load)
-                [["drop", (!BAG_PLANT && S.payload && S.payload.drops) || {}], ["pick", (!BAG_PLANT && S.payload && S.payload.picks) || {}]].forEach(function (pr) {
+                [["drop", (S.payload && S.payload.drops) || {}], ["pick", (S.payload && S.payload.picks) || {}]].forEach(function (pr) {
                     var m = pr[1];
                     Object.keys(m).forEach(function (k) {
                         if (S.loadKeys[k] || !S.orders[m[k]]) return;
@@ -835,14 +835,17 @@
                         var dcol = esc(t.driver_color || "var(--ext)");
                         var dst = dext ? "--edge:" + dcol + ";--hb:color-mix(in srgb," + dcol + " 55%,var(--ink))" + (t.driver_color ? ";background:color-mix(in srgb," + esc(t.driver_color) + " 9%,var(--panel))" : "")
                             : r.color ? "--edge:color-mix(in srgb," + textOn(r.color) + " 45%,transparent);--hb:color-mix(in srgb," + esc(r.color) + " 55%,var(--ink));" + fillStyle(r.color) : "--edge:var(--rule-2)";   // bag order / Internal Freight: the load's own color
-                        // short on purpose (it is not the full load): the tag and customer, then the load's numbers; the address is on the card
-                        var dwh = S.dropKeys[key] === "pick" ? "pick" : "drop";
-                        h += '<td><div class="cell"><div class="chip dropchip' + (dext ? " xchip" : "") + (ord.is_transfer ? " leg-xfer" : "") + '"' + go + ' style="' + dst + '">' +
-                            (r.drop_note ? '<div class="drop-note">' + esc(r.drop_note) + "</div>" : "") + '<div class="who"><span class="drop-tag leg-tag">' + (dwh === "pick" ? "LOAD" : "DELIVER") + "</span>" +
-                            esc(legWho(ord)) + "</div>" +
-                            (ord.is_transfer ? "" : '<div class="meta leg-nums">' + esc(dext ? [ord.broker_load_no || "no load #", ordNo(ord) || "no order #"].join(" \u00b7 ") : ordNo(ord) || "no order #") + "</div>") +
-                            // APPT (this half's own appointment), TARP, CURTAIN VAN: one row of boxes under everything, never on top of the text
-                            flagsHtml((apptLabel(ord, dwh, ds) ? ["APPT"] : []).concat(loadFlags(ord))) + "</div></div></td>";
+                        // The same half chip as the dashboard (2026-12-11): the tag and customer, then the place it loads at or delivers to.
+                        // No numbers and no arrow here. Drivers also get dispatch's note on top and the APPT / TARP / CURTAIN VAN boxes;
+                        // the bag plant page gets neither.
+                        var dwh = S.dropKeys[key] === "pick" ? "pick" : "drop", dli = legInfo(ord, dwh), bp = isBagPlant();
+                        var dplace = dli.name || [dli.city, dli.state].filter(Boolean).join(", ");
+                        h += '<td><div class="cell"><div class="chip dropchip leg2' + (dext ? " xchip" : "") + (ord.is_transfer ? " leg-xfer" : "") + '"' + go + ' style="' + dst + '">' +
+                            (r.drop_note && !bp ? '<div class="drop-note">' + esc(r.drop_note) + "</div>" : "") +
+                            '<div class="leg-l1"><span class="drop-tag leg-tag">' + (dwh === "pick" ? "LOAD" : "DELIVER") + "</span>" +
+                            '<span class="leg-who">' + esc(legWho(ord)) + "</span></div>" +
+                            (dplace ? '<div class="leg-place">' + esc(dplace) + "</div>" : "") +
+                            (bp ? "" : flagsHtml((apptLabel(ord, dwh, ds) ? ["APPT"] : []).concat(loadFlags(ord)))) + "</div></div></td>";
                         return;
                     }
                     // Bag plant: the dashboard's chip (title, City → City, order numbers,

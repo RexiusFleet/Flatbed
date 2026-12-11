@@ -3284,6 +3284,8 @@ function cellInner(key, drv) {
   if (fm.italic) st += "font-style:italic;";
   if (fm.size) { var _fs = parseInt(fm.size, 10); if (_fs > 0) st += "font-size:" + _fs + "px;"; }
   if (cssFont(fm.font)) st += "font-family:" + cssFont(fm.font) + ";";
+  // a half with nothing typed above it sits at the top of the cell, exactly where a load sits (no empty note line, no gap)
+  if (dropH && !String(v.text || "").trim() && !noteNumsHtml(fm, st)) return dropH.replace('class="drop-half"', 'class="drop-half drop-half-top"');
   return '<div class="txt"' + (st ? ' style="' + st + '"' : "") + ">" + esc(v.text || "") + "</div>" + noteNumsHtml(fm, st) + dropH;
 }
 // PO / PU # and Delivery # on a note (right-click > Add numbers): a small line under the text. The driver's tab shows them like a load's.
@@ -3700,7 +3702,7 @@ function syncHeaderSeen() {
    driver, paperwork shown to drivers, the days drivers see. Not counted: the details drivers get live without a publish
    (numbers, the Dispatch Note, appointments, Tarp / Curtain Van; driver.js liveDetails). Worked out a few seconds after
    edits stop, never while typing. */
-var PUB = { n: null, at: 0, base: -1, busy: false, dirty: {}, cells: null, timer: null, again: false, detail: "" };   // cells: cell keys whose published copy differs (null = not compared yet)
+var PUB = { n: null, at: 0, base: -1, busy: false, dirty: {}, cells: null, same: null, timer: null, again: false, detail: "" };   // cells: cell keys whose published copy differs (null = not compared yet)
 // Order fields drivers see that still need a publish (the live ones are left out: PO / PU #, Delivery #, Load #, Rexius Order #,
 // Dispatch Note, appointments, Tarp, Curtain Van).
 var PUB_ORDER_FIELDS = ["pickup_location_id", "delivery_location_id", "pallet_count", "route_mode", "pick_appt_date", "pick_appt_from", "pick_appt_to",
@@ -3720,8 +3722,10 @@ function pubSetCells(nc, days) {
   var was = PUB.cells || {}, changed = [];
   Object.keys(nc).forEach(function (k) { if (!was[k]) changed.push(k); });
   Object.keys(was).forEach(function (k) { if (!nc[k]) changed.push(k); });
-  var first = PUB.cells === null || newDays; PUB.cells = nc;
-  (first ? Object.keys(CELLS || {}).filter(function (k) { return typeof dropOf === "function" && dropOf(k); }) : changed).forEach(function (k) { if (CELLS && CELLS[k]) repaintCell(k); });
+  PUB.cells = nc;
+  // every half is redrawn after a compare: whether drivers have it is what its color says
+  Object.keys(CELLS || {}).filter(function (k) { return typeof dropOf === "function" && dropOf(k); }).forEach(function (k) { repaintCell(k); });
+  void changed; void newDays;
 }
 function pubRepaintChips(oids) {
   var want = {}; oids.forEach(function (id) { want[id] = true; });
@@ -3759,15 +3763,16 @@ function pubDiff(pub, now) {
   var orders = {}, n = { loads: 0, cells: 0, offs: 0, trucks: 0, docs: 0, days: 0 };
   function each(x, y, fn) { var k = {}; Object.keys(x).forEach(function (i) { k[i] = 1; }); Object.keys(y).forEach(function (i) { k[i] = 1; }); Object.keys(k).forEach(function (i) { if (x[i] !== y[i]) fn(i); }); }
   each(a.loads, b.loads, function (id) { n.loads++; orders[id] = 1; });
-  var cells = {};
+  var cells = {}, same = {};
   each(a.cells, b.cells, function (k) { if (k.indexOf("off|") === 0) n.offs++; else { n.cells++; cells[k] = 1; } });
+  Object.keys(a.cells).forEach(function (k) { if (a.cells[k] === b.cells[k]) same[k] = 1; });   // drivers have this cell exactly as it is now
   each(a.trucks, b.trucks, function () { n.trucks++; });
   each(a.docs, b.docs, function (id) { n.docs++; orders[id] = 1; });
   if (a.days !== b.days) n.days = 1;
   var parts = [], say = function (c, one, many) { if (c) parts.push(c + " " + (c === 1 ? one : many)); };
   say(n.loads, "load", "loads"); say(n.cells, "cell", "cells"); say(n.offs, "day off", "days off"); say(n.trucks, "truck", "trucks");
   say(n.docs, "paperwork change", "paperwork changes"); if (n.days) parts.push("the days shown");
-  return { n: n.loads + n.cells + n.offs + n.trucks + n.docs + n.days, detail: parts.join(", "), orders: Object.keys(orders), cells: cells };
+  return { n: n.loads + n.cells + n.offs + n.trucks + n.docs + n.days, detail: parts.join(", "), orders: Object.keys(orders), cells: cells, same: same };
 }
 function pubRefresh(force) {
   if (!lastPushMs()) { PUB.base = 0; PUB.n = null; pubPaint(); return; }
@@ -3782,7 +3787,7 @@ function pubCompare() {
     var d = pubDiff(r.pub, r.now), nd = {}, t = Date.now();
     d.orders.forEach(function (id) { nd[id] = t; });
     var pd = {}; ((r.pub.payload && r.pub.payload.dates) || []).forEach(function (x) { pd[String(x).slice(0, 10)] = 1; });
-    pubSetDirty(nd); pubSetCells(d.cells, pd);
+    pubSetDirty(nd); PUB.same = d.same; pubSetCells(d.cells, pd);
     PUB.n = d.n; PUB.detail = d.detail;
   }, function () { /* offline: keep what is shown */ }).then(function () {
     PUB.busy = false; PUB.at = Date.now(); PUB.base = lastPushMs(); pubPaint();
@@ -16480,34 +16485,36 @@ function legNumsText(o) {
 function legArrow(oid, key) {
   var at = placement()[oid]; if (!at || !key) return "";
   var d0 = String(at).split("|")[1], d1 = String(key).split("|")[1];
-  return d0 > d1 ? "\u2193" : d0 < d1 ? "\u2191" : "\u2192";
+  return d0 > d1 ? "\u2193" : d0 < d1 ? "\u2191" : "";   // same day: no arrow
 }
 // The bottom half of the cell (whatever is typed in the cell shows above it). With `note`: one chip, the note inside on top,
 // the way drivers see it (Current Week). Same outline and color strip as a load chip, colored like the load would be in that
 // cell: an external load in the truck's driver color (the tint of a published load), a bag order or Internal Freight in its fill.
+/* One half chip everywhere (2026-12-11; the drivers' Current Week and the bag plant page draw the same one in driver.js):
+   line 1 the black LOAD / DELIVER tag, (dashboard only) an arrow toward the full load on another day, and the customer (Internal
+   Freight: its whole load name, wrapped); line 2 the place: where it loads, or where it delivers; line 3 (dashboard only) the numbers.
+   Compact: only as tall as its text. Until the publish compare confirms drivers have this exact half it is plain with a dashed
+   outline (any kind of load); then its color: external the driver color tint, bag orders and Internal Freight their own color. */
+function legPlaceName(o, which) { var p = legPlace(o, which); return p.name || [p.city, p.state].filter(Boolean).join(", "); }
 function dropChipHtml(o, note, key) {
-  var which = key ? legWhich(key) : "drop", st, cls = "dropchip" + (o.is_transfer ? " leg-xfer" : "");   // leg-xfer: the whole Load Info shows   // kept short on purpose: it is not the full load (the address is on the driver's card)
+  var which = key ? legWhich(key) : "drop", st, cls = "dropchip leg2" + (o.is_transfer ? " leg-xfer" : "");
   var t = key ? truckById(String(key).split("|")[0]) : null, dc = t && isHex(t.driver_color) ? t.driver_color : "";
-  // lighter than the load itself: a half never reads as a second load (dashed outline, striped strip, softer fill)
-  // --hb: the half's own outline, a darker shade of its color (never the black of a load's outline)
-  // Published or not, like a full external load (2026-12-10): plain until this cell is in the published schedule, then the driver
-  // color tint. Not compared yet, or a past day: the published look.
   var ds = key ? String(key).split("|")[1] : "";
-  var unpub = !!key && ds >= TODAY && ((typeof lastPushMs === "function" && !lastPushMs()) || (PUB.cells !== null && (PUB.cells[key] || !(PUB.days && PUB.days[ds]))));
-  if (isExt(o) && !o.is_transfer) st = "--edge:" + (dc || "var(--ext)") + ";--hb:color-mix(in srgb," + (dc || "var(--ext)") + " 55%,var(--ink))" + (dc && !unpub ? ";background:color-mix(in srgb," + dc + " 9%,var(--panel))" : ";background:var(--panel)");
+  var unpub = !!key && ds >= TODAY && ((typeof lastPushMs === "function" && !lastPushMs()) || (PUB.same !== null && !PUB.same[key]));
+  if (unpub) { cls += " leg-unpub"; st = ""; }
+  else if (isExt(o) && !o.is_transfer) st = "--edge:" + (dc || "var(--ext)") + ";--hb:color-mix(in srgb," + (dc || "var(--ext)") + " 55%,var(--ink))" + (dc ? ";background:color-mix(in srgb," + dc + " 9%,var(--panel))" : "");
   else {
-    var f = o.is_transfer ? transferChipColor(o) : designationColor(o);
-    // a bag order keeps its store's color and Internal Freight its load color, at full strength like the load itself;
-    // the striped strip is drawn in the text color so it still shows on the fill
-    var tc = isHex(f) ? textOn(f) : "";
-    st = isHex(f) ? "--edge:color-mix(in srgb," + tc + " 45%,transparent);--hb:color-mix(in srgb," + f + " 55%,var(--ink));background:" + f + ";color:" + tc : "--edge:var(--rule-2)";
+    var f = o.is_transfer ? transferChipColor(o) : designationColor(o), tc = isHex(f) ? textOn(f) : "";
+    st = isHex(f) ? "--edge:color-mix(in srgb," + tc + " 45%,transparent);--hb:color-mix(in srgb," + f + " 55%,var(--ink));background:" + f + ";color:" + tc : "";
   }
+  var arrow = legArrow(o.id, key), place = legPlaceName(o, which), nums = legNumsText(o);
   return '<div class="' + cls + '" style="' + st + '" title="' + (which === "pick" ? "Load (pickup) for " : "Deliver for ") + esc(orderLabel(o)) +
-    '. Click to open the load, right-click for more">' +
+    (unpub ? ". Not published yet" : "") + '. Click to open the load, right-click for more">' +
     (note && String(note).trim() ? '<div class="drop-note">' + esc(note) + "</div>" : "") +
-    // the arrow sits just after the black tag, big enough to read at a glance (2026-12-10)
-    '<div class="who"><span class="drop-tag leg-tag">' + legTag(which) + "</span>" + (legArrow(o.id, key) ? '<span class="leg-arrow" aria-hidden="true">' + legArrow(o.id, key) + "</span>" : "") + esc(dropWho(o)) + "</div>" +
-    (legNumsText(o) ? '<div class="meta leg-nums">' + esc(legNumsText(o)) + "</div>" : "") + "</div>";   // no APPT / TARP / CURTAIN VAN boxes here: drivers get those
+    '<div class="leg-l1"><span class="drop-tag leg-tag">' + legTag(which) + "</span>" + (arrow ? '<span class="leg-arrow" aria-hidden="true">' + arrow + "</span>" : "") +
+      '<span class="leg-who">' + esc(dropWho(o)) + "</span></div>" +
+    (place ? '<div class="leg-place">' + esc(place) + "</div>" : "") +
+    (nums ? '<div class="meta leg-nums">' + esc(nums) + "</div>" : "") + "</div>";
 }
 function dropCellFree(key) {
   var p = key.split("|"), cv = CELLS[key];
