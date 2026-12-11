@@ -464,6 +464,8 @@ function seenWhen(ms) {
 // {cls, txt} for one driver + one view ("cw" or "own"): seen since the last
 // push, only before it, or never.
 function seenState(truck, kind, push) {
+  // measured against the last publish that changed THIS truck's part (truck_changed_at in the published copy), when known
+  var tc = PUB.truckChanged && truck.id && PUB.truckChanged[truck.id]; if (tc && Date.parse(tc)) push = Date.parse(tc);
   var v = driverViews()[String(truck.number)] || {}, at = v[kind] ? Date.parse(v[kind]) : 0;
   if (!at) return { cls: "none", txt: "Not opened" };
   if (push && at < push) return { cls: "stale", txt: "Old · " + seenWhen(at) };
@@ -626,6 +628,8 @@ function pubCompare() {
   PUB.busy = true;
   api("publish/compare", { start_date: CW_START, days: CW_DAYS }).then(function (r) {
     if (!r || !r.pub || !r.pub.payload) { PUB.n = null; return; }
+    var tcNew = r.pub.payload.truck_changed_at || null;
+    if (JSON.stringify(tcNew) !== JSON.stringify(PUB.truckChanged || null)) { PUB.truckChanged = tcNew; try { repaintSeen(); } catch (x) { /* menu not drawn */ } }
     var d = pubDiff(r.pub, r.now), nd = {}, t = Date.now();
     d.orders.forEach(function (id) { nd[id] = t; });
     var pd = {}; ((r.pub.payload && r.pub.payload.dates) || []).forEach(function (x) { pd[String(x).slice(0, 10)] = 1; });

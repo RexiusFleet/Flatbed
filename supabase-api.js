@@ -629,6 +629,43 @@ function loadWithColumns() {
   });
 }
 /* What Publish Schedule sends, for a start date and a number of days: { payload, raw }. Also used by Publish one driver. */
+/* When each truck's part of the schedule last changed: { truck id: ISO time } (2026-12-11), saved in the published copy. The
+   dashboard's driver activity says "Seen" for a driver who opened the schedule after THEIR part last changed, so a publish that
+   didn't touch their loads doesn't turn them "Old". A truck's part = its own tab, its Current Week column, and the paperwork and
+   Tarp / Curtain Van flags of its orders. Unchanged since the copy drivers had: that copy's time for it (or the copy's own time). */
+// JSON with keys sorted at every level: the database stores the published copy with its keys in its own order
+function stableJson(v) {
+  if (Array.isArray(v)) return "[" + v.map(stableJson).join(",") + "]";
+  if (v && typeof v === "object") return "{" + Object.keys(v).sort().map(function (k) { return JSON.stringify(k) + ":" + stableJson(v[k]); }).join(",") + "}";
+  return JSON.stringify(v === undefined ? null : v);
+}
+function truckSigs(pub) {
+  var p = (pub && pub.payload) || {}, raw = (pub && pub.raw) || {}, sig = {}, oids = {};
+  // only today and later, and only rows with something in them: the window rolling forward a day (a past day dropping off, an
+  // empty day added) is not a change for anyone
+  var d0 = new Date(), today = d0.getFullYear() + "-" + String(d0.getMonth() + 1).padStart(2, "0") + "-" + String(d0.getDate()).padStart(2, "0");
+  var live = function (rows) {
+    return (rows || []).filter(function (x) {
+      if (!x || String(x.date || "") < today) return false;
+      return Object.keys(x).some(function (k) { return k !== "date" && k !== "slot" && x[k] !== "" && x[k] != null && x[k] !== false; });
+    });
+  };
+  (raw.loads || []).forEach(function (l) { if (l.truck_id && String(l.scheduled_date || "") >= today) (oids[l.truck_id] = oids[l.truck_id] || []).push.apply(oids[l.truck_id], l.order_ids || []); });
+  (p.drivers || []).forEach(function (t) {
+    if (!t || !t.truck_id) return;
+    var cw = (p.current_week || []).filter(function (c) { return c.truck_id === t.truck_id; })[0] || null;
+    var ids = (oids[t.truck_id] || []).concat(live(t.rows).map(function (x) { return x.drop || x.pick; }).filter(Boolean)).sort();
+    sig[t.truck_id] = stableJson([live(t.rows), t.driver, t.truck, t.equipment_type, t.driver_color, live(cw && cw.rows), cw && cw.header,
+      ids.map(function (id) { return [id, (p.docs || {})[id] || null, (p.order_flags || {})[id] || null]; })]);
+  });
+  return sig;
+}
+function truckChangedAt(b, prev) {
+  var now = new Date().toISOString(), out = {}, a = truckSigs({ payload: b.payload, raw: b.raw });
+  var was = prev ? truckSigs(prev.data) : {}, wasAt = (prev && prev.data && prev.data.payload && prev.data.payload.truck_changed_at) || {};
+  Object.keys(a).forEach(function (tid) { out[tid] = prev && was[tid] === a[tid] ? (wasAt[tid] || prev.at) : now; });
+  return out;
+}
 function buildPublish(start, days) {
   var raw = null;
   var capture = function (fn, args) {
@@ -803,7 +840,14 @@ var ROUTES = {
   // old Google push built, now read-only) and saves it as the latest published copy.
   "sheets/push-driver-tabs": function (d) {
     d = d || {};
-    return buildPublish(d.start_date, d.days).then(function (b) {
+    // the copy drivers have now (or nothing): which trucks' parts this publish actually changes
+    var prev = rpc("public_published_at", {}).then(function (ts) {
+      if (!ts) return null;
+      return rpc("public_published_schedule", {}).then(function (p) { return p ? { at: ts, data: p } : null; });
+    }).catch(function () { return null; });
+    return Promise.all([buildPublish(d.start_date, d.days), prev]).then(function (r) {
+      var b = r[0];
+      b.payload.truck_changed_at = truckChangedAt(b, r[1]);
       return rpc("api_publish_schedule", { d: { payload: b.payload, raw: b.raw } }).then(function (res) {
         publishPing(res && res.published_at);
         return { pushed: b.payload.drivers.map(function (x) { return x.truck; }), week_start: b.payload.week_start,
@@ -811,6 +855,7 @@ var ROUTES = {
       });
     });
   },
+  // (truckChangedAt, above: when each truck's part last changed, kept in the published copy for the dashboard's "last seen")
   // Publish one driver: their tab is built for the days picked in the popup ({ truck_id, start_date, days }), and their
   // Current Week column for the days everyone has now. The server swaps in only this truck's parts (api_publish_truck).
   "sheets/publish-truck": function (d) {

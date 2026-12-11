@@ -57,6 +57,11 @@ Order #, the Dispatch Note, the pick / drop appointment text, Tarp and Curtain V
 `supabase-api.js` → `detailsPing`, Realtime event `details`, `driver/live.js`). Where a load sits, cell notes and days off
 still need a publish. Not on the bag plant page.
 
+**Driver activity "Seen" / "Old"**: each full publish saves `truck_changed_at` in the published copy (`truckChangedAt` in
+supabase-api.js): for every truck, when its part last changed (its tab and Current Week column from today on, its orders' paperwork
+and Tarp / Curtain Van). A driver who opened the schedule after their own part last changed stays "Seen" (`seenState`), so a publish
+that didn't touch their loads doesn't turn them "Old". Before the first publish that has it, the last publish time is used.
+
 **Changes counter** (header, "Published … · N changes"): compares the latest published copy with what Publish Schedule
 would send now (`supabase-api.js` route `publish/compare`, `04-views.js` → `pubItems` / `pubDiff` / `pubCompare`), a few
 seconds after edits stop (`window.dept12AfterWrite`). It counts loads placed / moved / removed / changed, typed or colored
@@ -94,7 +99,7 @@ dashboard switches to the newest one within 15 seconds (`adoptPublishedWindow`).
 | open **Billing → Internal Transfers** | `vTransfers` (year picker `trfYear`, Ready to transfer through a delivery date, `trfDue`, What goes out by department with each order, Add Miles And Costs → `trfNoCost` / `ncOpen`), Mark Transfer Done → `trfMarkModal` | `api_transfer_list` / `_create` / `_lines` / `_delete`; Missing a cost saves through `api_freight` |
 | export a report | `api("report/<name>")` or the pivot's Export CSV | Database function `api_report` → CSV built in the browser |
 | open History | `13-history` section → `api("history…")` | `api_history_list` / `_preview` / `_revert` |
-| driver opens `/driver/` or `/bagplant/` (signed in by the company app) | `driver/driver.js` → app mode (`appStart`, `appResolve`, `rpcPublic`); while the company app signs a driver in, a "Signing in…" card shows instead of the sign-in form (`vAppLoading`), and a refused pass (401) is renewed once before signing out; when a sign-in ends, the card says why in small gray text (what RexiusApp answered, how long the pass lasted: `SIGNIN_DIAG`, kept on the device as `dept12-signin-diag`) | `app_driver_by_employee` (employee number → driver + current truck), `public_published_schedule`, `app_log_view` ("Seen by"), `app_add_driver_note`, `app_register_scan`, `public_driver_activity` |
+| driver opens `/driver/` or `/bagplant/` (signed in by the company app) | `driver/driver.js` → app mode (`appStart`, `appResolve`, `rpcPublic`); while the company app signs a driver in, a "Signing in…" card shows instead of the sign-in form (`vAppLoading`); drivers never see the email form (a failed or missing sign-in says to reopen from RexiusApp), and right-clicking that card shows it for the office; a RexiusApp pass is renewed early (past half its life or within 3 minutes of its end, and when the page comes back to the front: `renewEarly`), and a renewal that hits a server error (5xx) keeps the driver signed in and is retried, and a refused pass (401) is renewed once before signing out; when a sign-in ends, the card says why in small gray text (what RexiusApp answered, how long the pass lasted: `SIGNIN_DIAG`, kept on the device as `dept12-signin-diag`) | `app_driver_by_employee` (employee number → driver + current truck), `public_published_schedule`, `app_log_view` ("Seen by"), `app_add_driver_note`, `app_register_scan`, `public_driver_activity` |
 | add / rename / switch / retire a driver in **Database → Fleet** | `app.js` → `addDriverModal`, the `data-truckdriver` blur handler, `spareDriversHtml`, `formerDriversHtml`, `data-driveractive` | `api("driver")` (adds a driver), `truck/driver` → `api_truck_driver` (puts a driver on a truck), `row` (rename, Active), `driver/employee-no`, `driver/phone`, `driver/delete` → `api_driver_delete`, `driver/former` (reads inactive drivers) |
 
 ---

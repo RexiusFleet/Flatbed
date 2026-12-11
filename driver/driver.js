@@ -1351,11 +1351,36 @@
     rexiusAuth = function (header, code) {
         var kind = header === "X-Auth-Refresh" ? "renewal" : "sign-in";
         if (kind === "sign-in") { SIGNIN_DIAG = {}; storeJson("dept12-signin-diag", SIGNIN_DIAG); }   // a fresh visit from RexiusApp
-        return rexiusAuthOrig(header, code).then(function (j) { return j; }, function (e) {
+        return rexiusAuthOrig(header, code).then(function (j) { if (kind === "renewal") diagNote({ retrying: 0 }); return j; }, function (e) {
+            // A renewal that hit a server crash (5xx) is not a "no": treated like a dropped connection, so the renewal code keeps the
+            // driver signed in and tries again on the next request (2026-12-11). Only a real refusal (401 / 403 / a bad reply) signs out.
+            if (kind === "renewal" && e && !e.network && Number(e.status) >= 500) {
+                e.network = true; diagNote({ retrying: (SIGNIN_DIAG.retrying || 0) + 1, lastCrashAt: Date.now(), lastCrash: e.message || ("server error " + e.status) });
+            }
             if (!e || !e.network) diagNote({ failAt: Date.now(), failKind: kind, failWhy: (e && e.message) || "refused", failStatus: e && e.status || "" });
             throw e;
         });
     };
+    /* Renew ahead of time (2026-12-11): a RexiusApp pass is renewed once it is past half its life (or within 3 minutes of running
+       out), checked every 20 seconds while the page is in front and right when the page comes back to the front, so a renewal
+       happens while the old pass still works and a hiccup on RexiusApp's side has time to be retried. If a renewal fails, the old
+       pass stays in use until its own end. Uses the page's own renewal step (appToken); nothing of the sign-in itself changes. */
+    var EARLY = { busy: false };
+    function renewEarly() {
+        var s = APP.session;
+        if (!APP_MODE || EARLY.busy || document.hidden || !s || s.source !== "rexius" || !s.rexius_code || !s.expires_at) return;
+        var now = Date.now() / 1000, left = s.expires_at - now, life = (SIGNIN_DIAG.exp && SIGNIN_DIAG.gotAt) ? SIGNIN_DIAG.exp - SIGNIN_DIAG.gotAt / 1000 : 3600;
+        if (left <= 60 || left > Math.min(180, life / 2)) return;   // the last minute is the renewal step's own job; too early: wait
+        var keep = s.expires_at; EARLY.busy = true;
+        s.expires_at = 0;                                           // asks the renewal step for a new pass now
+        appToken().then(function () { EARLY.busy = false; }, function () {
+            EARLY.busy = false;
+            if (APP.session === s && s.expires_at === 0) s.expires_at = keep;   // didn't renew: keep using the old pass until its end
+            if (!APP.session) { try { render(); } catch (x) { /* nothing to draw yet */ } }
+        });
+    }
+    setInterval(renewEarly, 20000);
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) renewEarly(); });
     rexiusSave = function (j) {
         try { rexiusSaveOrig(j); }
         catch (e) { diagNote({ failAt: Date.now(), failKind: "pass", failWhy: (e && e.message) || "bad pass", failStatus: "" }); throw e; }
@@ -1376,15 +1401,18 @@
             '<div class="brand" aria-label="Flatbed Trucking">' +
             '<span class="brand-mark"><img src="../rexius-logo.svg" alt="Rexius"></span>' +
             '<span class="brand-copy"><b>Flatbed Trucking</b></span></div>' +
-            (APP_LOADER.failed
-                ? "<h2>Couldn't sign you in</h2><p class=\"drv-loading-msg\">Close this and open the schedule again from RexiusApp.</p>" +
-                    '<button class="btn sm drv-loading-alt" id="drv-show-login" type="button">Sign in with email instead</button>' +
-                    (diagText() ? '<p class="drv-loading-why">' + esc(diagText()) + "</p>" : "")
-                : '<div class="drv-spinner" aria-hidden="true"></div><h2>Signing in…</h2>') +
+            // (2026-12-11) No email button for drivers: just reopen it. The office right-clicks the card to get the email sign-in.
+            (APP.busy
+                ? '<div class="drv-spinner" aria-hidden="true"></div><h2>Signing in…</h2>'
+                : (APP_LOADER.failed ? "<h2>Couldn't sign you in</h2>" : "<h2>Open the schedule from RexiusApp</h2>") +
+                    '<p class="drv-loading-msg">Close the schedule and open it again from RexiusApp.</p>' +
+                    (APP_LOADER.failed && diagText() ? '<p class="drv-loading-why">' + esc(diagText()) + "</p>" : "")) +
             "</div></div>";
     }
-    document.addEventListener("click", function (e) {
-        if (e.target.closest && e.target.closest("#drv-show-login")) { APP_LOADER.form = true; APP.err = ""; render(); }
+    // Right-click the card (the office, for testing): the email sign-in form.
+    document.addEventListener("contextmenu", function (e) {
+        if (!(e.target.closest && e.target.closest(".drv-loading-card"))) return;
+        e.preventDefault(); APP_LOADER.form = true; APP.err = ""; render();
     });
     function renderInner() {
         if (APP_MODE && !APP.session) {            // dead and empty until someone is signed in
@@ -1392,8 +1420,10 @@
             var tb = $("#tabs"); if (tb) { tb.hidden = true; tb.innerHTML = ""; }
             $("#hdr").innerHTML = ""; var w0 = $("#hdr-who"); if (w0) w0.innerHTML = "";
             // a sign-in running with no form on screen (RexiusApp's hand-off): the "Signing in…" card, never the form
-            if (!APP_LOADER.form && !$("#login-email") && (APP.busy || APP_LOADER.shown)) {
-                if (APP.busy) APP_LOADER.shown = true; else APP_LOADER.failed = true;
+            // Drivers' page: never the form (the bag plant signs in with email, so it keeps it). Busy = "Signing in…"; after a sign-in
+            // that ran = "Couldn't sign you in"; nothing tried yet = "Open the schedule from RexiusApp".
+            if (!APP_LOADER.form && !$("#login-email") && (!BAG_PLANT || APP.busy || APP_LOADER.shown)) {
+                if (APP.busy) APP_LOADER.shown = true; else if (APP_LOADER.shown) APP_LOADER.failed = true;
                 $("#main").innerHTML = vAppLoading();
                 return;
             }
