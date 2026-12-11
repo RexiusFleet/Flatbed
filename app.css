@@ -2447,13 +2447,13 @@ body:not(.driver-app) .dropchip .leg-nums{font-family:var(--mono);font-size:var(
 .dropchip .leg-arrow{display:inline-block;font-size:15px;font-weight:800;line-height:1;margin:0 5px 0 -1px;vertical-align:-2px;color:inherit}
 /* ── One half chip everywhere (2026-12-11): dashboard (16-drops.js dropChipHtml), drivers' Current Week and the bag plant page
    (driver.js). Compact, the tag and customer on line 1 (wrapping like text), the place on line 2, numbers (dashboard) on line 3. */
-.dropchip.leg2,.chip.dropchip.leg2{height:auto!important;min-height:0!important;flex:none!important;align-self:flex-start;display:block;padding:4px 7px 4px 11px;border-radius:0!important;line-height:1.25}
+.dropchip.leg2,.chip.dropchip.leg2{height:auto!important;min-height:0!important;flex:none!important;align-self:flex-start;display:block;padding:3px 6px 3px 11px;border-radius:0!important;line-height:1.25}
 .dropchip.leg2::before{border-radius:0;width:5px}
-.dropchip.leg2 .leg-l1{display:block;font-weight:700;font-size:var(--fs-body-sm);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dropchip.leg2 .leg-l1{display:block;font-weight:650;font-size:var(--fs-label);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dropchip.leg2.leg-xfer .leg-l1{white-space:normal;overflow-wrap:anywhere}
 .dropchip.leg2 .drop-tag.leg-tag{display:inline-block;width:auto;margin:0 5px 0 0;padding:0 5px;border-radius:2px;font:700 8px/1.45 var(--mono);letter-spacing:.04em;vertical-align:1px}
-.dropchip.leg2 .leg-arrow{font-size:14px;margin:0 4px 0 0;vertical-align:-1px}
-.dropchip.leg2 .leg-place{font-size:var(--fs-label);opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.dropchip.leg2 .leg-arrow{font-size:13px;margin:0 4px 0 0;vertical-align:-1px}
+.dropchip.leg2 .leg-place{font-size:var(--fs-caption);opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
 .dropchip.leg2 .leg-nums{margin-top:2px;opacity:1}
 .dropchip.leg2 .drop-note{margin-bottom:3px}
 /* not published yet (dashboard): plain, dashed outline, gray stripes */

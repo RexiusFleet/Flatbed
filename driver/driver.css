@@ -552,3 +552,6 @@ body.driver-app:not(.drv-bagplant) .scan-big{min-height:56px;font-size:var(--fs-
 .drv-loading-alt{margin-top:4px}
 @media (prefers-reduced-motion:reduce){.drv-spinner{animation-duration:2.4s}}
 .drv-loading-why{margin:12px 0 0;font-size:var(--fs-caption);color:var(--ink-3);line-height:1.4;overflow-wrap:anywhere}
+/* Bag plant: a bag order or Internal Freight half reads at the same size as its full load there (the TV's larger bag-order text);
+   external halves already match the external loads (11px) */
+.drv-bagplant .chip.dropchip.leg2:not(.xchip) .leg-l1{font-size:clamp(12px,calc(var(--col-w,150px) / 15),14px);font-weight:850;line-height:1.15;letter-spacing:-.01em}
