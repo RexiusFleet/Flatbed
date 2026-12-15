@@ -8054,11 +8054,21 @@ function chipLearned() {
   return map;
 }
 function chipLearnReset() { CHIP_LEARN.src = null; }
+// "BI-MART" -> "Bi-Mart", "EUGENE" -> "Eugene". Short all-capital words in a name (SPI, ABC, DC) are left as they are.
+function chipCase(s, all) {
+  return String(s || "").replace(/[A-Z][A-Z'&-]*[A-Z]/g, function (w) {
+    return !all && w.length < 5 ? w : w.toLowerCase().replace(/(^|[-\s])([a-z])/g, function (m, a, b) { return a + b.toUpperCase(); });
+  });
+}
 function locChipGuess(l) {
   if (!l) return "";
-  var name = String(l.name || "").trim(), city = String(l.city || "").trim();
+  var name = String(l.name || "").trim(), city = chipCase(String(l.city || "").trim(), true);
+  // a tag after a dash ("- SPI"), but not the one-letter marks some store names end with ("#605 - U")
   var tag = /\s+-\s+([A-Za-z0-9&]{2,8})\s*$/.exec(name), base = locChipBase(l);
-  var short = tag ? tag[1] : (chipLearned()[base.toLowerCase()] || base);
+  var short = tag ? tag[1] : (chipLearned()[base.toLowerCase()] || chipCase(base));
+  // a store number right after the company ("BI-MART #601", "WILCO 423") stays on the chip: "Bi-Mart 601 Eugene"
+  var store = tag ? null : new RegExp("^" + base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s+#?(\\d{3,5})\\b", "i").exec(name);
+  if (store) short += " " + store[1];
   if (!city) return short;
   // the name already says the city, or its last word ("Hydro Dalles" in The Dalles): no city added
   var last = chipWords(city).pop().toLowerCase();
