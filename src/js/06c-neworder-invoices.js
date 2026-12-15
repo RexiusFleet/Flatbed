@@ -308,13 +308,12 @@ document.addEventListener("click", function (e) {
   if (so) {   // jump from the side window to this order's row on its Orders page
     var soid = so.getAttribute("data-showorder"), oo = order(soid); if (!oo) return;
     closeDrawer(); SEC = "orders"; SUB = oo.is_transfer ? "xfer" : (oo.kind === "internal" ? "int" : "ext"); SEL = null;
-    // An order from another year: switch the page to its year first (it used to say "collapsed group" and stay put).
-    var yy = orderYearCode(oo), oy = yy ? 2000 + Number(yy) : Number(String(oo.order_date || oo.delivery_date || "").slice(0, 4)) || null;
-    if (oy && availableYears().indexOf(oy) >= 0 && oy !== YEAR) YEAR = oy;
+    // The order pages hold every year now: open the year and month the order is filed under, so its row is there.
+    trackerRevealOrder(oo);
     render();
     setTimeout(function () {
       var tr = document.querySelector('tr[data-roworder="' + soid + '"]');
-      if (!tr) { toast("That order isn't on this page" + (oy ? " for " + oy : "") + ". It may be in a folded group, or its year isn't added (+ Add Year).", true); return; }
+      if (!tr) { toast("That order isn't on this page.", true); return; }
       tr.scrollIntoView({ block: "center" }); tr.classList.add("row-flash"); setTimeout(function () { tr.classList.remove("row-flash"); }, 1800);
     }, 60);
     return;

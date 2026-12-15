@@ -2624,3 +2624,6 @@ body:has(> .sgn) #modal.on{z-index:340;background:rgba(0,0,0,.35)}
 .cn-tbl td.cn-in input.cell-i{height:30px;padding:0 8px;font-weight:600}
 .cn-tbl td.cn-in input.cell-i:focus{outline:none;box-shadow:inset 0 0 0 2px var(--focus)}
 #modal .modal-hd:has(#cn-sort){display:flex;align-items:center;gap:10px}
+/* Order pages without years (2026-12-15): year and month rows inside the Billed / Delivered list */
+.tracker-collapse-row.tc-year .tracker-collapse-hd{padding-left:22px;font-family:var(--mono);letter-spacing:.08em}
+.tracker-collapse-row.tc-month .tracker-collapse-hd{padding-left:40px;font-weight:600}

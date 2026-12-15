@@ -4476,9 +4476,9 @@ function motionCollapse(btn, key, wasOpen) {
   after(nb).slice(0, 40).forEach(function (r, i) { r.style.animationDelay = Math.min(i, 10) * 14 + "ms"; r.classList.add("row-in"); });
   requestAnimationFrame(function () { requestAnimationFrame(function () { nb.setAttribute("aria-expanded", "true"); }); });
 }
-function trackerCollapseToggleRow(key, label, count, colspan) {
+function trackerCollapseToggleRow(key, label, count, colspan, cls) {
   var open = !!TRACKER_COLLAPSED_OPEN[key];
-  return '<tr class="tracker-collapse-row"><td colspan="' + colspan + '">' +
+  return '<tr class="tracker-collapse-row' + (cls ? " " + cls : "") + '"><td colspan="' + colspan + '">' +
     '<button class="tracker-collapse-hd" data-tracker-collapse="' + esc(key) + '" aria-expanded="' + open + '">' +
     '<span><span class="tracker-collapse-arrow">&darr;</span>' + esc(label) + '</span>' +
     '<span class="tracker-collapse-ct">' + count + '</span></button></td></tr>';
@@ -4513,6 +4513,52 @@ function trackerCollapsedRowsHtml(key, rows, startIndex, rowFn, colspan) {
   var h = "";
   for (var i = 0; i < shown; i++) h += rowFn(rows[i], startIndex + i);
   return h + trackerCollapseMoreRow(key, shown, rows.length, colspan);
+}
+/* The finished orders of a tracker (Billed / Delivered), every year in one list (2026-12-15, no year picker): a row per year,
+   a row per month under it, and a month's orders are only drawn once that month is opened (a page at a time). The month is
+   the one the load delivered in (billed or ordered date when it has none). The newest year starts open. */
+var TRACKER_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+function trackerDoneMonth(o) { return String(o.delivery_date || o.billed_date || o.order_date || "").slice(0, 7) || "none"; }
+function trackerDoneSectionsHtml(key, rows, startIndex, rowFn, colspan) {
+  var by = {}, months = [];
+  rows.forEach(function (o) { var m = trackerDoneMonth(o); if (!by[m]) { by[m] = []; months.push(m); } by[m].push(o); });
+  months.sort(function (a, b) { return a === "none" ? 1 : b === "none" ? -1 : b.localeCompare(a); });
+  var h = "", idx = startIndex, lastYear = null;
+  months.forEach(function (m, mi) {
+    var y = m === "none" ? "none" : m.slice(0, 4), yk = key + ":" + y;
+    if (y !== lastYear) {
+      lastYear = y;
+      if (TRACKER_COLLAPSED_OPEN[yk] === undefined && mi === 0) TRACKER_COLLAPSED_OPEN[yk] = true;
+      var total = 0; months.forEach(function (x) { if ((x === "none" ? "none" : x.slice(0, 4)) === y) total += by[x].length; });
+      h += trackerCollapseToggleRow(yk, y === "none" ? "No Date" : y, total, colspan, "tc-year");
+    }
+    if (TRACKER_COLLAPSED_OPEN[yk]) {
+      var mk = key + ":" + m;
+      if (m !== "none") h += trackerCollapseToggleRow(mk, TRACKER_MONTHS[+m.slice(5, 7) - 1] + " " + y, by[m].length, colspan, "tc-month");
+      if (m === "none" || TRACKER_COLLAPSED_OPEN[mk]) h += trackerCollapsedRowsHtml(mk, by[m], idx, rowFn, colspan);
+    }
+    idx += by[m].length;
+  });
+  return h;
+}
+/* External Orders: a load billed from this day on stays in the top list until its rate is typed (a quiet reminder; nothing is
+   blocked). Loads billed before it are left where they were. */
+var EXT_RATE_FROM = "2026-12-15";
+function extWaitsForRate(o) {
+  return !!o.billed_date && o.stage !== "cancelled" && !(Number(o.external_rate) > 0) && String(o.billed_date).slice(0, 10) >= EXT_RATE_FROM;
+}
+// Is this order in its page's folded Billed / Delivered list?
+function trackerOrderDone(o) {
+  if (o.stage === "cancelled") return true;
+  if (o.kind === "external" && !o.is_transfer) return !!o.billed_date && !extWaitsForRate(o);
+  return !!o.delivery_date;
+}
+// Opens the year and month an order is filed under, so its row is on the page (Show On Order Page).
+function trackerRevealOrder(o) {
+  if (!trackerOrderDone(o)) return;
+  var key = o.is_transfer ? "xfer-delivered" : o.kind === "internal" ? "int-delivered" : "ext-billed", m = trackerDoneMonth(o);
+  TRACKER_COLLAPSED_OPEN[key] = true; TRACKER_COLLAPSED_OPEN[key + ":" + (m === "none" ? "none" : m.slice(0, 4))] = true;
+  TRACKER_COLLAPSED_OPEN[key + ":" + m] = true; TRACKER_COLLAPSED_SHOWN[key + ":" + m] = 5000;
 }
 /* One External Orders row. `i` is the numbered-gutter row number — callers
    keep it continuous across the live/billed split so the gutter still
@@ -4560,17 +4606,18 @@ var EXT_TRACKER_COLS = 18;  // keep in sync with vOrders' <thead> — colspan fo
 function vOrders(kind) {
   var pm = placement();
   var rows = orders().filter(function (o) {
-    return o.kind === "external" && !o.is_transfer && !isHistorical(o) && externalOrderInYear(o, YEAR);
+    return o.kind === "external" && !o.is_transfer && !isHistorical(o);   // every year (2026-12-15)
   }).sort(externalOrderCompare);
   // A cancelled order is done too: it sits with the billed ones, off the active list (still shows Cancelled, with Restore).
-  var liveRows = rows.filter(function (o) { return !o.billed_date && o.stage !== "cancelled"; });
-  var billedRows = rows.filter(function (o) { return o.billed_date || o.stage === "cancelled"; });
+  // The top list also keeps a billed load whose rate isn't typed yet (extWaitsForRate).
+  var liveRows = rows.filter(function (o) { return !trackerOrderDone(o); });
+  var billedRows = rows.filter(trackerOrderDone);
   if (!OCR_WORKER && !OCR_WARMED) {   // load the PDF reader and OCR engine now so the first rate con doesn't wait for them
     OCR_WARMED = true;
     setTimeout(function () { loadVendor("pdfjs").catch(function () {}); getOcrWorker().catch(function () {}); }, 1500);
   }
   var h = toolbarHtml("External Orders", {
-    className: "orders-toolbar", context: yearPicker(),
+    className: "orders-toolbar", context: "",
     secondary: syncDatesBtnHtml() + trackerBulkButtonsHtml("ext"),
     primary: '<button class="btn pri sm orders-primary-btn" id="new-order">New Order</button>'
   });
@@ -4591,7 +4638,7 @@ function vOrders(kind) {
   if (billedRows.length) {
     h += trackerCollapseToggleRow("ext-billed", "Billed", billedRows.length, EXT_TRACKER_COLS);
     if (TRACKER_COLLAPSED_OPEN["ext-billed"])
-      h += trackerCollapsedRowsHtml("ext-billed", tsortRows("ext-billed", billedRows), liveRows.length,
+      h += trackerDoneSectionsHtml("ext-billed", tsortRows("ext-billed", billedRows), liveRows.length,
         function (o, i) { return extOrderRowHtml(o, i, pm); }, EXT_TRACKER_COLS);
   }
   return h + "</tbody></table></div>";
@@ -4701,10 +4748,10 @@ function resortInternalTrackerRow(oid) {
   var tr = tbody.querySelector('tr[data-roworder="' + oid + '"]');
   var o = order(oid);
   if (!tr || !o) return;
-  var yy = String(YEAR).slice(2);
-  if (o.kind !== "internal" || !internalOrderInYear(o, yy)) { render(); return; }
+  // A finished order sits in its year and month section: redraw instead of moving the row by hand.
+  if (o.kind !== "internal" || trackerOrderDone(o)) { render(); return; }
   var bucket = orders().filter(function (x) {
-    return x.kind === "internal" && internalOrderInYear(x, yy) && !!x.delivery_date === !!o.delivery_date;
+    return x.kind === "internal" && !trackerOrderDone(x);
   }).sort(bagOrderCompare);
   var idx = bucket.indexOf(o);
   var hasNextInBucket = idx >= 0 && idx + 1 < bucket.length;
@@ -4756,16 +4803,15 @@ function bagOrderRowHtml(o, i, pm) {
 var INT_TRACKER_COLS = 14;  // keep in sync with vInternal's <thead> — colspan for the Delivered toggle row
 function vInternal() {
   var pm = placement();
-  var yy = String(YEAR).slice(2);
   var rows = orders().filter(function (o) {
-    return o.kind === "internal" && internalOrderInYear(o, yy);
+    return o.kind === "internal";   // every year (2026-12-15)
   }).sort(bagOrderCompare);
   // A cancelled order is done too: it sits with the delivered ones, off the active list (still shows Cancelled, with Restore).
   var liveRows = rows.filter(function (o) { return !o.delivery_date && o.stage !== "cancelled"; });
   var deliveredRows = rows.filter(function (o) { return o.delivery_date || o.stage === "cancelled"; });
 
   var h = toolbarHtml("Bag Orders", {
-    className: "orders-toolbar", context: yearPicker(),
+    className: "orders-toolbar", context: "",
     secondary: syncDatesBtnHtml() + '<button class="btn sm" id="int-add" title="Add a bag order (the next free number is filled in)">Add One Order</button>' + trackerBulkButtonsHtml("int"),
     primary: '<button class="btn pri sm orders-primary-btn" id="int-bulk">Add Orders</button>'
   });
@@ -4786,7 +4832,7 @@ function vInternal() {
   if (deliveredRows.length) {
     h += trackerCollapseToggleRow("int-delivered", "Delivered", deliveredRows.length, INT_TRACKER_COLS);
     if (TRACKER_COLLAPSED_OPEN["int-delivered"])
-      h += trackerCollapsedRowsHtml("int-delivered", tsortRows("int-delivered", deliveredRows), liveRows.length,
+      h += trackerDoneSectionsHtml("int-delivered", tsortRows("int-delivered", deliveredRows), liveRows.length,
         function (o, i) { return bagOrderRowHtml(o, i, pm); }, INT_TRACKER_COLS);
   }
   h += "</tbody></table></div>";
@@ -4871,7 +4917,7 @@ function vInternalFreight() {
   if (deliveredRows.length) {
     h += trackerCollapseToggleRow("xfer-delivered", "Delivered", deliveredRows.length, XFER_TRACKER_COLS);
     if (TRACKER_COLLAPSED_OPEN["xfer-delivered"])
-      h += trackerCollapsedRowsHtml("xfer-delivered", tsortRows("xfer-delivered", deliveredRows), liveRows.length,
+      h += trackerDoneSectionsHtml("xfer-delivered", tsortRows("xfer-delivered", deliveredRows), liveRows.length,
         function (o, i) { return xferOrderRowHtml(o, i, pm); }, XFER_TRACKER_COLS);
   }
   h += "</tbody></table></div>";
@@ -10612,13 +10658,12 @@ document.addEventListener("click", function (e) {
   if (so) {   // jump from the side window to this order's row on its Orders page
     var soid = so.getAttribute("data-showorder"), oo = order(soid); if (!oo) return;
     closeDrawer(); SEC = "orders"; SUB = oo.is_transfer ? "xfer" : (oo.kind === "internal" ? "int" : "ext"); SEL = null;
-    // An order from another year: switch the page to its year first (it used to say "collapsed group" and stay put).
-    var yy = orderYearCode(oo), oy = yy ? 2000 + Number(yy) : Number(String(oo.order_date || oo.delivery_date || "").slice(0, 4)) || null;
-    if (oy && availableYears().indexOf(oy) >= 0 && oy !== YEAR) YEAR = oy;
+    // The order pages hold every year now: open the year and month the order is filed under, so its row is there.
+    trackerRevealOrder(oo);
     render();
     setTimeout(function () {
       var tr = document.querySelector('tr[data-roworder="' + soid + '"]');
-      if (!tr) { toast("That order isn't on this page" + (oy ? " for " + oy : "") + ". It may be in a folded group, or its year isn't added (+ Add Year).", true); return; }
+      if (!tr) { toast("That order isn't on this page.", true); return; }
       tr.scrollIntoView({ block: "center" }); tr.classList.add("row-flash"); setTimeout(function () { tr.classList.remove("row-flash"); }, 1800);
     }, 60);
     return;
