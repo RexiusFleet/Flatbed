@@ -679,6 +679,8 @@ document.addEventListener("click", function (e) {
     if (t.disabled) return; t.disabled = true;
     api("location", ld).then(function (loc) {
       newLocId = loc.id;
+      // A place always gets a chip name: what was typed, or the guess. The drivers' page reads it from the database.
+      if (!String(ld.c_chip_name || "").trim()) ld.c_chip_name = locChipGuess(ld);
       return saveCustomFields("pickdrop", "locations", loc.id, ld).then(function () {
         // Chip Name: saved here too while the Pick/Drop List has no Chip Name column yet (it is one of the place's extra values)
         var chip = String(ld.c_chip_name || "").trim();

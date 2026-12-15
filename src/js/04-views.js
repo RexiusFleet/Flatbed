@@ -185,16 +185,16 @@ function drvCwChipHtml(o, key) {
     if (stops && stops.length) {
       var first = locById(stops[0].location_id) || {}, lastD = stops.slice().reverse().filter(function (x) { return x.stop_type === "delivery"; })[0] || stops[stops.length - 1];
       var ld = locById(lastD.location_id) || {};
-      route = cs(first.city, first.state) + " → " + cs(ld.city, ld.state) + " · " + stops.length + " stops";
+      route = [locChipName(first) || "?", locChipName(ld) || "?", stops.length + " stops"];
     } else {
       var pl = locById(o.pickup_location_id) || {}, dl = locById(o.delivery_location_id) || {};
-      route = cs(pl.city, pl.state) + " → " + cs(dl.city, dl.state);
+      route = [locChipName(pl) || "?", locChipName(dl) || "?", ""];
     }
     var appt = apptHas(o.id), edge = dcolor || "var(--ext)";
     return wrap(" xchip" + (dcolor ? " tinted" : "") + (appt ? " has-appt" : ""),
       "--edge:" + edge + (dcolor ? ";background:color-mix(in srgb," + dcolor + " 17%,var(--panel))" : ""),
       (appt ? '<span class="appt-ind">APPT</span>' : "") + '<div class="who">' + esc(o.broker_name || "(no customer)") + "</div>" +
-      '<div class="meta meta-2line meta-route"><span class="route-line">' + esc(route) + "</span></div>" + note);
+      '<div class="meta meta-2line meta-route">' + chipRouteHtml(route[0], route[1], route[2]) + "</div>" + note);
   }
   // Bag orders and internal freight: the published chip's lines (customer / city and forklift / order and pallets, or the
   // Load Info text), the forklift boxes, in the designation or department color, like the drivers' page.

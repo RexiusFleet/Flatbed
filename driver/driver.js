@@ -903,8 +903,8 @@
             var cst = o.route_mode === "custom" && S.stopsByOrder && S.stopsByOrder[o.id], routeTxt;
             if (cst && cst.length) {
                 var lastD = cst.slice().reverse().filter(function (x) { return x.stop_type === "delivery"; })[0] || cst[cst.length - 1];
-                routeTxt = cityState(cst[0].city, cst[0].state) + " → " + cityState(lastD.city, lastD.state) + " · " + cst.length + " stops";
-            } else routeTxt = cityState(o.pickup_city, o.pickup_state) + " → " + cityState(o.delivery_city, o.delivery_state);
+                routeTxt = (cst[0].chip || cityState(cst[0].city, cst[0].state)) + " → " + (lastD.chip || cityState(lastD.city, lastD.state)) + " · " + cst.length + " stops";
+            } else routeTxt = (o.pickup_chip || cityState(o.pickup_city, o.pickup_state)) + " → " + (o.delivery_chip || cityState(o.delivery_city, o.delivery_state));   // the place's chip name ("SPI Eugene, OR") once published with one
             meta = '<div class="meta meta-2line meta-route"><span class="route-line">' + esc(routeTxt) + "</span></div>";
         } else {
             title = o.customer_name || "(no customer)";

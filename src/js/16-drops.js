@@ -160,7 +160,7 @@ window.dept12DropOrders = function (ids) {
       customer_name: o.customer_name || null, broker_name: o.broker_name || null,
       transfer_department_name: o.transfer_department_name || null, transfer_department_color: transferChipColor(o) || dpt.color || null,
       pickup_name: pl.name || null, pickup_address: pl.address || null, pickup_city: pl.city || null, pickup_state: pl.state || null,
-      pickup_phone: pl.phone || null, pickup_map_url: pl.map_url || null,
+      pickup_phone: pl.phone || null, pickup_map_url: pl.map_url || null, pickup_chip: (pl.id && locChipName(pl)) || null, delivery_chip: (dp.id && locChipName(dp)) || null,
       delivery_name: dp.name || null, delivery_address: dp.address || null, delivery_city: dp.city || null, delivery_state: dp.state || null,
       delivery_phone: dp.phone || null, delivery_map_url: dp.map_url || null,
       cust_city: il.city || null, cust_state: il.state || null, cust_forklift: il.forklift || null, cust_timing: il.timing_window || null, cust_umatilla: !!il.is_umatilla

@@ -3359,16 +3359,16 @@ function drvCwChipHtml(o, key) {
     if (stops && stops.length) {
       var first = locById(stops[0].location_id) || {}, lastD = stops.slice().reverse().filter(function (x) { return x.stop_type === "delivery"; })[0] || stops[stops.length - 1];
       var ld = locById(lastD.location_id) || {};
-      route = cs(first.city, first.state) + " → " + cs(ld.city, ld.state) + " · " + stops.length + " stops";
+      route = [locChipName(first) || "?", locChipName(ld) || "?", stops.length + " stops"];
     } else {
       var pl = locById(o.pickup_location_id) || {}, dl = locById(o.delivery_location_id) || {};
-      route = cs(pl.city, pl.state) + " → " + cs(dl.city, dl.state);
+      route = [locChipName(pl) || "?", locChipName(dl) || "?", ""];
     }
     var appt = apptHas(o.id), edge = dcolor || "var(--ext)";
     return wrap(" xchip" + (dcolor ? " tinted" : "") + (appt ? " has-appt" : ""),
       "--edge:" + edge + (dcolor ? ";background:color-mix(in srgb," + dcolor + " 17%,var(--panel))" : ""),
       (appt ? '<span class="appt-ind">APPT</span>' : "") + '<div class="who">' + esc(o.broker_name || "(no customer)") + "</div>" +
-      '<div class="meta meta-2line meta-route"><span class="route-line">' + esc(route) + "</span></div>" + note);
+      '<div class="meta meta-2line meta-route">' + chipRouteHtml(route[0], route[1], route[2]) + "</div>" + note);
   }
   // Bag orders and internal freight: the published chip's lines (customer / city and forklift / order and pallets, or the
   // Load Info text), the forklift boxes, in the designation or department color, like the drivers' page.
@@ -8045,7 +8045,10 @@ function chipLearned() {
   var map = {};
   (DB.locations || []).forEach(function (l) {
     var t = locChipTyped(l); if (!t) return;
-    var city = String(l.city || "").trim(), short = t;
+    var city = String(l.city || "").trim(), st = String(l.state || "").trim(), short = t;
+    // the typed name ends "City, ST": the part before it is the company's short form
+    if (st && new RegExp(",?\\s*" + st + "$", "i").test(short)) short = short.replace(new RegExp(",?\\s*" + st + "$", "i"), "");
+    t = short;
     if (city && t.toLowerCase().slice(-city.length) === city.toLowerCase()) short = t.slice(0, t.length - city.length).replace(/[\s,]+$/, "");
     var key = locChipBase(l).toLowerCase();
     if (short && key && !map[key]) map[key] = short;
@@ -8069,11 +8072,12 @@ function locChipGuess(l) {
   // a store number right after the company ("BI-MART #601", "WILCO 423") stays on the chip: "Bi-Mart 601 Eugene"
   var store = tag ? null : new RegExp("^" + base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s+#?(\\d{3,5})\\b", "i").exec(name);
   if (store) short += " " + store[1];
-  if (!city) return short;
+  var state = String(l.state || "").trim().toUpperCase(), tail = state ? ", " + state : "";   // every chip name ends "City, ST"
+  if (!city) return short + (short ? tail : "");
   // the name already says the city, or its last word ("Hydro Dalles" in The Dalles): no city added
   var last = chipWords(city).pop().toLowerCase();
-  if (!tag && short.toLowerCase().indexOf(last) >= 0) return short;
-  return short ? short + " " + city : city;
+  if (!tag && short.toLowerCase().indexOf(last) >= 0) return short + tail;
+  return (short ? short + " " + city : city) + tail;
 }
 function locChipName(l) { return locChipTyped(l) || locChipGuess(l); }
 // Saves a place's Chip Name (empty = back to the guess). The place is updated at once so chips and guesses follow.
@@ -8114,7 +8118,7 @@ function chipNamesBodyHtml() {
     rows.slice(0, 400).map(function (r) {
       var l = r.l;
       return "<tr><td>" + esc(l.name) + "</td><td>" + esc([l.city, l.state].filter(Boolean).join(", ")) + '</td><td class="cn-n">' + (r.loads || "") + "</td>" +
-        '<td class="cn-in"><input class="cell-i" type="text" maxlength="24" data-chipname="' + esc(l.id) + '" value="' + esc(locChipTyped(l)) + '" placeholder="' + esc(locChipGuess(l)) + '"></td></tr>';
+        '<td class="cn-in"><input class="cell-i" type="text" maxlength="40" data-chipname="' + esc(l.id) + '" value="' + esc(locChipTyped(l)) + '" placeholder="' + esc(locChipGuess(l)) + '"></td></tr>';
     }).join("") + "</tbody></table></div>";
 }
 function chipNamesModal() {
@@ -8136,7 +8140,7 @@ function locChipEditModal(locId) {
   var l = locById(locId); if (!l) return;
   openModal('<div class="modal-hd"><h2>Chip Name</h2></div><div class="modal-body">' +
     '<p class="cn-note">The short name the load chip shows for <b>' + esc(l.name) + "</b>. Only you see it; drivers still get the city. Leave it empty to use the guess.</p>" +
-    '<label class="mf"><span>Chip Name</span><input id="chip-edit-in" type="text" maxlength="24" autocomplete="off" value="' + esc(locChipTyped(l)) + '" placeholder="' + esc(locChipGuess(l)) + '"></label></div>' +
+    '<label class="mf"><span>Chip Name</span><input id="chip-edit-in" type="text" maxlength="40" autocomplete="off" value="' + esc(locChipTyped(l)) + '" placeholder="' + esc(locChipGuess(l)) + '"></label></div>' +
     '<div class="modal-ft"><button class="btn" id="modal-cancel">Cancel</button><button class="btn pri" id="chip-edit-save" data-loc="' + esc(locId) + '">Save</button></div>');
   setTimeout(function () { var i = $("#chip-edit-in"); if (i) { i.focus(); i.select(); } }, 0);
 }
@@ -8642,7 +8646,7 @@ function addLocationModal(typedText, target) {
   var find = '<label class="mf mf-find"><span>Search</span><input data-addrfind type="text" placeholder="Business name or address"></label>';
   // Chip Name: the short name the load chip shows. Left empty it is guessed (the gray text, which follows the name and city as you type).
   var body = find + mfield("name", "Company Name", "text", { value: f.name }) +
-    mfield("c_chip_name", "Chip Name", "text", { placeholder: locChipGuess({ name: f.name, city: f.city }) }) +
+    mfield("c_chip_name", "Chip Name", "text", { placeholder: locChipGuess({ name: f.name, city: f.city, state: f.state }) }) +
     mfield("address", "Address", "text", { value: f.address }) +
     '<div class="mf-row csz">' + mfield("city", "City", "text", { value: f.city }) + mfield("state", "State", "text", { value: f.state }) +
     mfield("postal_code", "ZIP", "text", { value: f.zip }) + "</div>" +
@@ -8659,11 +8663,11 @@ function addLocationModal(typedText, target) {
   var first = ["name", "address", "city", "state", "postal_code"].filter(function (k) { return !f[k === "postal_code" ? "zip" : k]; })[0] || "phone";
   setTimeout(function () {
     var chipBox = document.querySelector('#modal [data-cf="c_chip_name"]');
-    if (chipBox) { chipBox.maxLength = 24; chipBox.title = "The short name on the load chip (only you see it). Leave it empty to use the guess."; }
-    ["name", "city"].forEach(function (k) {
+    if (chipBox) { chipBox.maxLength = 40; chipBox.title = "The short name on the load chip (only you see it). Leave it empty to use the guess."; }
+    ["name", "city", "state"].forEach(function (k) {
       var el = document.querySelector('#modal [data-cf="' + k + '"]'); if (!el || !chipBox) return;
       el.addEventListener("input", function () {
-        chipBox.placeholder = locChipGuess({ name: (document.querySelector('#modal [data-cf="name"]') || {}).value, city: (document.querySelector('#modal [data-cf="city"]') || {}).value });
+        chipBox.placeholder = locChipGuess({ name: (document.querySelector('#modal [data-cf="name"]') || {}).value, city: (document.querySelector('#modal [data-cf="city"]') || {}).value, state: (document.querySelector('#modal [data-cf="state"]') || {}).value });
       });
     });
     addrAutofill();
@@ -11606,6 +11610,8 @@ document.addEventListener("click", function (e) {
     if (t.disabled) return; t.disabled = true;
     api("location", ld).then(function (loc) {
       newLocId = loc.id;
+      // A place always gets a chip name: what was typed, or the guess. The drivers' page reads it from the database.
+      if (!String(ld.c_chip_name || "").trim()) ld.c_chip_name = locChipGuess(ld);
       return saveCustomFields("pickdrop", "locations", loc.id, ld).then(function () {
         // Chip Name: saved here too while the Pick/Drop List has no Chip Name column yet (it is one of the place's extra values)
         var chip = String(ld.c_chip_name || "").trim();
@@ -16915,7 +16921,7 @@ window.dept12DropOrders = function (ids) {
       customer_name: o.customer_name || null, broker_name: o.broker_name || null,
       transfer_department_name: o.transfer_department_name || null, transfer_department_color: transferChipColor(o) || dpt.color || null,
       pickup_name: pl.name || null, pickup_address: pl.address || null, pickup_city: pl.city || null, pickup_state: pl.state || null,
-      pickup_phone: pl.phone || null, pickup_map_url: pl.map_url || null,
+      pickup_phone: pl.phone || null, pickup_map_url: pl.map_url || null, pickup_chip: (pl.id && locChipName(pl)) || null, delivery_chip: (dp.id && locChipName(dp)) || null,
       delivery_name: dp.name || null, delivery_address: dp.address || null, delivery_city: dp.city || null, delivery_state: dp.state || null,
       delivery_phone: dp.phone || null, delivery_map_url: dp.map_url || null,
       cust_city: il.city || null, cust_state: il.state || null, cust_forklift: il.forklift || null, cust_timing: il.timing_window || null, cust_umatilla: !!il.is_umatilla
