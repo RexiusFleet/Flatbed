@@ -2627,3 +2627,30 @@ body:has(> .sgn) #modal.on{z-index:340;background:rgba(0,0,0,.35)}
 /* Order pages without years (2026-12-15): year and month rows inside the Billed / Delivered list */
 .tracker-collapse-row.tc-year .tracker-collapse-hd{padding-left:22px;font-family:var(--mono);letter-spacing:.08em}
 .tracker-collapse-row.tc-month .tracker-collapse-hd{padding-left:40px;font-weight:600}
+/* Internal Transfers as one spreadsheet (2026-12-15) */
+.trf-sheet-wrap{padding:0}
+table.trf-sheet{table-layout:fixed;width:100%;min-width:1100px}
+table.trf-sheet td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+table.trf-sheet th.n,table.trf-sheet td.n{text-align:right}
+table.trf-sheet .tracker-collapse-row td{padding:0;background:var(--panel-2)}
+table.trf-sheet .tc-batch .tracker-collapse-hd{padding-left:58px;font-weight:600}
+table.trf-sheet td.trf-undo{text-align:right;padding:2px 8px}
+table.trf-sheet td.trf-tick{text-align:center;padding:0}
+table.trf-sheet td.trf-no{font-family:var(--mono);font-weight:600;cursor:pointer}
+table.trf-sheet td.trf-no[data-open]:hover{text-decoration:underline}
+table.trf-sheet td.trf-amt-c{font-family:var(--mono);font-weight:600}
+table.trf-sheet tr.trf-held td{color:var(--ink-3)}
+table.trf-sheet tr.trf-held td.trf-no,table.trf-sheet tr.trf-held td.trf-amt-c{text-decoration:line-through}
+table.trf-sheet tr.trf-adj td{font-style:italic}
+table.trf-sheet tr.trf-sub td{font-weight:700;background:color-mix(in srgb,var(--ink) 3%,var(--panel));text-align:right}
+table.trf-sheet tr.trf-empty td{color:var(--ink-3)}
+table.trf-sheet td.trf-in{padding:0}
+table.trf-sheet td.trf-in input.cell-i{width:100%;box-sizing:border-box;text-align:right;background:color-mix(in srgb,var(--focus) 6%,var(--panel))}
+.trf-dates,.trf-out{display:inline-flex;align-items:center;gap:8px}
+.trf-dates .lbl,.trf-out .lbl{font:600 var(--fs-caption) var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)}
+.trf-out{margin-left:14px}
+.trf-out b{font-family:var(--mono);font-size:var(--fs-body)}
+/* Reports dashboard: a card's own dates (2026-12-15) */
+.rdx-per{height:22px;padding:0 6px;border:1px solid transparent;border-radius:var(--r-sm);background:none;color:var(--ink-3);font:600 var(--fs-caption) var(--mono);cursor:pointer;white-space:nowrap}
+.rdx-per:hover{border-color:var(--rule-2);background:var(--panel-2);color:var(--ink)}
+.rdx-per.on{border-color:var(--rule-2);background:var(--panel-2);color:var(--ink)}

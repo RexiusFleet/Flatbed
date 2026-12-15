@@ -446,6 +446,7 @@ function rdxOrder(g) {
 var RDX_SAVE = Promise.resolve();
 function rdxOrderSave(g, order) {
   var row = rdxOrderRow(), cfg = { v: 2 };
+  if (row && row.config && row.config.per) cfg.per = row.config.per;   // each card's own dates
   RDX_GROUPS.forEach(function (x) { cfg[x[0]] = x[0] === g ? order : rdxOrder(x[0]); });
   if (row) row.config = cfg; else REP.saved = (REP.saved || []).concat([{ id: null, name: "__dashboard2", config: cfg }]);
   RDX_SAVE = RDX_SAVE.then(function () {
@@ -454,6 +455,45 @@ function rdxOrderSave(g, order) {
     return api("saved-report", body).then(function (res) { var rr = rdxOrderRow(); if (rr && res && res.id) rr.id = res.id; });
   }).catch(function (err) { toast("The dashboard didn't save: " + err.message, true); });
 }
+/* A card's own dates (2026-12-15): any card can show a different period from the rest of the dashboard: This Month, Last 3 Months,
+   Year To Date or two dates of its own. Kept with the dashboard's layout (config.per[card id]); none = it follows the dashboard. */
+var RDX_PER = [["month", "This Month"], ["3m", "Last 3 Months"], ["ytd", "Year To Date"]];
+function rdxCardPer(id) { var row = rdxOrderRow(), per = row && row.config && row.config.per; return (per && per[id]) || null; }
+function rdxCardRange(id) { var p = rdxCardPer(id); return p ? rptRange(p.per, p.from, p.to) : null; }
+// The dates a card is showing, always on the card ("09/16 – 12/15"; the year too when it isn't this year): its own, or the dashboard's.
+function rdxCardPerLabel(id) {
+  var r = rdxCardRange(id) || rptDashRange(); return isoToMdy(r.from).slice(0, 5) + " – " + isoToMdy(r.to).slice(0, 5) + (r.from.slice(0, 4) !== TODAY.slice(0, 4) || r.to.slice(0, 4) !== TODAY.slice(0, 4) ? " " + r.to.slice(0, 4) : "");
+}
+function rdxCardPerSet(id, val) {
+  var c = rdxCard(id); if (!c) return;
+  var row = rdxOrderRow(), per = Object.assign({}, row && row.config && row.config.per || {});
+  if (val) per[id] = val; else delete per[id];
+  if (!row) { REP.saved = (REP.saved || []).concat([{ id: null, name: "__dashboard2", config: { v: 2 } }]); row = rdxOrderRow(); RDX_GROUPS.forEach(function (x) { row.config[x[0]] = rdxOrder(x[0]); }); }
+  row.config = Object.assign({}, row.config, { per: per });
+  rdxOrderSave(c.g, rdxOrder(c.g)); RDX.fig = {}; render();
+}
+function rdxCardPerMenu(btn, id) {
+  var c = rdxCard(id), r = btn.getBoundingClientRect(), cur = rdxCardPer(id);
+  var items = [{ label: (cur ? "" : "✓ ") + "Same As Dashboard", run: function () { rdxCardPerSet(id, null); } }].concat(RDX_PER.map(function (x) {
+    return { label: (cur && cur.per === x[0] ? "✓ " : "") + x[1], run: function () { rdxCardPerSet(id, { per: x[0] }); } };
+  })).concat([{ label: (cur && cur.per === "custom" ? "✓ " : "") + "Custom Dates…", run: function () {
+    var rr = rdxCardRange(id) || rptDashRange();
+    var box = function (k, lab, iso) { return '<label class="setting-field"><span>' + lab + '</span><input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate id="rdx-per-' + k + '" data-last-iso="' + iso + '" value="' + esc(isoToMdy(iso)) + '"></label>'; };
+    openModal('<div class="modal-hd"><h2>Dates for ' + esc(c.title) + '</h2></div><div class="modal-body"><p class="mrv-lead">Only this card uses these dates. The rest of the dashboard keeps its own.</p>' +
+      box("from", "From", rr.from) + box("to", "To", rr.to) + '</div><div class="modal-ft"><span style="flex:1"></span><button class="btn" id="modal-cancel">Cancel</button><button class="btn pri" id="rdx-per-save" data-id="' + esc(id) + '">Save</button></div>');
+  } }]);
+  openMenu(r.left, r.bottom + 4, items);
+}
+document.addEventListener("click", function (e) {
+  var b = e.target.closest && e.target.closest("[data-rdxper]");
+  if (b) { e.preventDefault(); e.stopPropagation(); rdxCardPerMenu(b, b.dataset.rdxper); return; }
+  var s2 = e.target.closest && e.target.closest("#rdx-per-save");
+  if (s2) {
+    var f = $("#rdx-per-from"), t = $("#rdx-per-to"), a = f && f.dataset.lastIso, z = t && t.dataset.lastIso;
+    if (!a || !z) { toast("Type both dates first.", true); return; }
+    closeModal(); rdxCardPerSet(s2.dataset.id, { per: "custom", from: a <= z ? a : z, to: a <= z ? z : a });
+  }
+}, true);
 function rdxRemove(id) {
   var c = rdxCard(id); if (!c) return;
   rdxOrderSave(c.g, rdxOrder(c.g).filter(function (x) { return x !== id; }));
@@ -545,7 +585,12 @@ function rdxList(map, unit, id) {
 // cards whose numbers use the ELD's miles
 var RDX_ELD = { miles: 1, rpm: 1, trucks: 1, ext_rpm: 1, ext_miles: 1 };
 function rdxCardHtml(g, id, o, b, days) {
-  var c = rdxCard(id), body;
+  var c = rdxCard(id), body, own = rdxCardRange(id);
+  if (own) {   // this card's own dates: its figures and the period before it, worked out once per set of dates
+    var pk = own.from + "|" + own.to, F = RDX.fig = RDX.fig || {};
+    if (!F[pk]) { var pv = rdxPrev(own); F[pk] = { o: rdxFigure(own), b: rdxFigure(pv) }; }
+    o = F[pk].o; b = F[pk].b; days = Math.round((new Date(own.to + "T12:00:00") - new Date(own.from + "T12:00:00")) / 864e5) + 1;
+  }
   if (c.kind === "num") {
     var v = rdxValue(id, o), sub = v[2] != null ? v[2] : rdxCmp(v[1], rdxValue(id, b)[1], days);
     if (RDX_ELD[id] && o.unpulled) sub = '<span class="rdx-warn">' + o.unpulled + " day" + (o.unpulled === 1 ? "" : "s") + " not pulled from the ELD</span>";
@@ -553,6 +598,7 @@ function rdxCardHtml(g, id, o, b, days) {
   }
   else { var m = rdxListMap(id, o); body = rdxList(m[0], m[1], id); }
   return '<section class="rdx-card' + (c.kind === "list" ? " list" : "") + '" data-rdx="' + g + "|" + id + '"><div class="rdx-hd"><h3>' + esc(c.title) + '</h3><span class="rdx-acts">' +
+'<button type="button" class="rdx-per' + (own ? " on" : "") + '" data-rdxper="' + id + '" title="' + (own ? "This card has its own dates. Click to change them." : "The dashboard's dates. Click to give this card its own.") + '">' + esc(rdxCardPerLabel(id)) + "</button>" +
 '<button type="button" class="rdx-x" data-rdxdel="' + id + '" title="Remove from the dashboard" aria-label="Remove ' + esc(c.title) + '">&times;</button></span></div>' + body + "</section>";
 }
 function rdxGroupHtml(g, o, b, days) {
@@ -563,7 +609,12 @@ function rdxHtml() {
   if (REP.err) return '<div class="note-bar">' + esc(REP.err) + "</div>";
   if (!REP.data) return '<div class="empty">Reading the report data…</div>';
   var r = rptDashRange(), p = rdxPrev(r), days = Math.round((new Date(r.to + "T12:00:00") - new Date(r.from + "T12:00:00")) / 864e5) + 1;
-  rdxEld(r, p);
+  // the ELD days are read once for everything on the page: the dashboard's dates and any card's own dates (and the period before each)
+  var lo = p.from, hi = r.to;
+  RDX_GROUPS.forEach(function (x) { rdxOrder(x[0]).forEach(function (id) { var cr = rdxCardRange(id); if (!cr) return; var cp = rdxPrev(cr); if (cp.from < lo) lo = cp.from; if (cr.to > hi) hi = cr.to; }); });
+  if (hi > TODAY) hi = TODAY;
+  rdxEld({ from: r.from, to: hi }, { from: lo, to: p.to });
+  RDX.fig = {};
   var o = rdxFigure(r), b = rdxFigure(p), h = '<div class="rdx">';
   if (rdxOrder("tot").length) h += rdxGroupHtml("tot", o, b, days);
   return h + '<div class="rdx-cols"><div class="rdx-col"><div class="rdx-colh int">Internal</div>' + rdxGroupHtml("int", o, b, days) + "</div>" +
