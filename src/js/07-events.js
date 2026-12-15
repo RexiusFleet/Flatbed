@@ -888,26 +888,8 @@ document.addEventListener("click", function (e) {
     return;
   }
   if (t.dataset && t.dataset.pubTruck) { publishTruckAsk(t.dataset.pubTruck); return; }
-  if (t.id === "push-driver-tabs") {
-    // Publish Schedule: saves what drivers and the bag plant see.
-    if (t.disabled) return;
-    t.disabled = true;
-    toast("Publishing the schedule…");
-    api("sheets/push-driver-tabs", { start_date: CW_START, days: CW_DAYS })
-      .then(function (r) {
-        // The publish stamps loads.pushed_at server-side, which flips external
-        // chips over to the truck's driver-color tint (pushColorFor); reload so
-        // the Scheduler/Current Week/Driver Tabs show it right away.
-        return reload().then(function () {
-          if (r.published_at) { try { localStorage.setItem("cwAdoptedAt", r.published_at); } catch (e) { /* private mode */ } }
-          DRIVER_SIG = "x"; loadDriverActivity(); PUB.at = 0; PUB.n = 0; PUB.dirty = {};
-          toast("Schedule published · " + r.pushed.length + " driver tab(s)");
-        });
-      })
-      .catch(function (err) { toast(err.message, true); })
-      .then(function () { t.disabled = false; var b = $("#push-driver-tabs"); if (b) b.disabled = false; });
-    return;
-  }
+  // Publish Schedule: saves what drivers and the bag plant see (17-publish.js; asks first when a driver has their own days).
+  if (t.id === "push-driver-tabs") { publishScheduleClick(t); return; }
   if (t.id === "jump-btn") { jumpTo($("#jump").dataset.lastIso || ""); return; }
   if (t.id === "today-jump") { jumpTo(TODAY); return; }
   if (t.id === "logo-home") { runShortcut("today"); return; }
@@ -981,6 +963,7 @@ document.addEventListener("click", function (e) {
     return;
   }
   if (t.dataset.tsort) {
+    if (e.target.closest(".col-resize")) return;   // the column's resize edge, not a sort
     if (e.detail >= 2) return;           // the second click of a double-click: a double-click sorts once, like one click
     var tp = t.dataset.tsort.split("|"), tg = TSORT_GROUP[tp[0]], cur = TSORT[tg];
     if (!cur || cur.key !== tp[1]) TSORT[tg] = { key: tp[1], dir: 1 };

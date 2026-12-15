@@ -666,6 +666,46 @@ function truckChangedAt(b, prev) {
   Object.keys(a).forEach(function (tid) { out[tid] = prev && was[tid] === a[tid] ? (wasAt[tid] || prev.at) : now; });
   return out;
 }
+/* Publish settings: some drivers get their own number of days ({ truck id: days }). Builds everyone's copy (base), one more
+   copy per different number of days, and "merged": what drivers end up with once each of those drivers' tabs is swapped in
+   (their rows and days; their loads and orders added to the raw list). -> { base, own: { truck id: { build, who } }, merged } */
+function buildPublishOwn(start, days, truckDays) {
+  var want = {}, counts = {};
+  Object.keys(truckDays || {}).forEach(function (tid) {
+    var n = parseInt(truckDays[tid], 10);
+    if (n >= 1 && n <= 14 && n !== days) { want[tid] = n; counts[n] = 1; }
+  });
+  var ns = Object.keys(counts);
+  return Promise.all([buildPublish(start, days)].concat(ns.map(function (n) { return buildPublish(start, +n); }))).then(function (bs) {
+    var base = bs[0], byN = {}, own = {};
+    ns.forEach(function (n, i) { byN[n] = bs[i + 1]; });
+    var merged = { payload: Object.assign({}, base.payload), raw: Object.assign({}, base.raw) };
+    var drivers = (base.payload.drivers || []).slice(), loads = ((base.raw && base.raw.loads) || []).slice(), orders = ((base.raw && base.raw.orders) || []).slice();
+    var haveL = {}, haveO = {};
+    loads.forEach(function (l) { haveL[l.id] = 1; }); orders.forEach(function (o) { haveO[o.id] = 1; });
+    Object.keys(want).forEach(function (tid) {
+      var b = byN[want[tid]], i = -1, tab = null;
+      drivers.forEach(function (x, k) { if (x.truck_id === tid) i = k; });
+      ((b.payload && b.payload.drivers) || []).forEach(function (x) { if (x.truck_id === tid) tab = x; });
+      if (i < 0 || !tab) return;                       // not on the drivers' page (no tab to give days to)
+      own[tid] = { build: b, who: tab.driver || tab.truck || "" };
+      drivers[i] = Object.assign({}, tab, { dates: b.payload.dates, slots_per_day: b.payload.slots_per_day, day_slots: b.payload.day_slots });
+      var oids = {};
+      ((b.raw && b.raw.loads) || []).forEach(function (l) {
+        if (l.truck_id !== tid) return;
+        (l.order_ids || []).forEach(function (id) { oids[id] = 1; });
+        if (!haveL[l.id]) { haveL[l.id] = 1; loads.push(l); }
+      });
+      ((b.raw && b.raw.orders) || []).forEach(function (o) { if (oids[o.id] && !haveO[o.id]) { haveO[o.id] = 1; orders.push(o); } });
+      ["docs", "order_flags"].forEach(function (col) {
+        var add = (b.payload && b.payload[col]) || {}, cur = merged.payload[col] = Object.assign({}, merged.payload[col] || {});
+        Object.keys(add).forEach(function (id) { if (oids[id] && !(id in cur)) cur[id] = add[id]; });
+      });
+    });
+    merged.payload.drivers = drivers; merged.raw.loads = loads; merged.raw.orders = orders;
+    return { base: base, own: own, merged: merged };
+  });
+}
 function buildPublish(start, days) {
   var raw = null;
   var capture = function (fn, args) {
@@ -845,13 +885,24 @@ var ROUTES = {
       if (!ts) return null;
       return rpc("public_published_schedule", {}).then(function (p) { return p ? { at: ts, data: p } : null; });
     }).catch(function () { return null; });
-    return Promise.all([buildPublish(d.start_date, d.days), prev]).then(function (r) {
-      var b = r[0];
-      b.payload.truck_changed_at = truckChangedAt(b, r[1]);
+    // d.truck_days = { truck id: days } for drivers on their own number of days (Publish settings). Everyone is published as
+    // usual; then each of those drivers' tabs is swapped for their own days, the way Publish One Driver does (api_publish_truck).
+    return Promise.all([buildPublishOwn(d.start_date, d.days, d.truck_days), prev]).then(function (r) {
+      var b = r[0].base, own = r[0].own;
+      // "last changed" is worked out on the copy drivers end up with (own days included), so a driver on their own days
+      // isn't marked changed by every publish
+      b.payload.truck_changed_at = truckChangedAt(r[0].merged, r[1]);
       return rpc("api_publish_schedule", { d: { payload: b.payload, raw: b.raw } }).then(function (res) {
-        publishPing(res && res.published_at);
-        return { pushed: b.payload.drivers.map(function (x) { return x.truck; }), week_start: b.payload.week_start,
-                 published_at: res && res.published_at };
+        var out = { pushed: b.payload.drivers.map(function (x) { return x.truck; }), week_start: b.payload.week_start,
+                    published_at: res && res.published_at, own_days: [], own_failed: [] };
+        return Object.keys(own).reduce(function (p, tid) {
+          return p.then(function () {
+            return rpc("api_publish_truck", { d: { truck_id: tid, tab: own[tid].build, cw: b } }).then(function (tr) {
+              if (tr && tr.published_at) out.published_at = tr.published_at;
+              out.own_days.push(tid);
+            }, function (err) { out.own_failed.push({ truck_id: tid, who: own[tid].who, error: (err && err.message) || String(err) }); });
+          });
+        }, Promise.resolve()).then(function () { publishPing(out.published_at); return out; });
       });
     });
   },
@@ -876,7 +927,8 @@ var ROUTES = {
       if (!ts) return { pub: null };
       var have = PUB_COPY.at === ts && PUB_COPY.data ? Promise.resolve(PUB_COPY.data)
         : rpc("public_published_schedule", {}).then(function (p) { PUB_COPY = { at: ts, data: p }; return p; });
-      return Promise.all([have, buildPublish(d.start_date, d.days)]).then(function (r) { return { pub: r[0], now: r[1] }; });
+      // drivers on their own number of days are built with their days, the way the publish sends them
+      return Promise.all([have, buildPublishOwn(d.start_date, d.days, d.truck_days)]).then(function (r) { return { pub: r[0], now: r[1].merged }; });
     });
   },
   // What drivers did: notes, scans, and when each truck last looked (plus the last publish time).

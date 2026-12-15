@@ -205,6 +205,7 @@ function ensureFillHandleEl() {
   return el;
 }
 function fillSourceTd() {
+  var ft = typeof trackerFocusTd === "function" ? trackerFocusTd() : null; if (ft) return ft;   // an order tracker: the box you are in
   if (!SEL || !SEL.dataset || !SEL.isConnected) return null;
   if (SEL.dataset.key) { var cv = CELLS[SEL.dataset.key]; if (cv && cv.oid) return null; }  // no fill over a load chip
   return SEL;
@@ -221,7 +222,7 @@ function fillHandleDown(e) {
   var td = fillSourceTd(); if (!td) return;
   var wrap = td.closest(".grid-wrap"); if (!wrap) return;
   e.preventDefault(); e.stopPropagation();
-  FILL = { source: td, wrap: wrap, targets: [], lastX: e.clientX, lastY: e.clientY,
+  FILL = { source: td, wrap: wrap, targets: [], lastX: e.clientX, lastY: e.clientY, val: td.dataset.tc ? trackerCellValue(td) : null,
            scrollTimer: setInterval(fillAutoScrollTick, 16) };
 }
 /* Highlight paints directly on the real target <td>s (a .fill-target class),
@@ -242,8 +243,11 @@ function paintFillTargets(next) {
    underneath it — same reasoning as the marquee's tick reusing boxTds. */
 function fillHandleUpdate(x, y) {
   var r = FILL.source.getBoundingClientRect();
-  var cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
-  var vertical = Math.abs(y - cy) >= Math.abs(x - cx);
+  // Which way: how far the pointer is past the cell's own edges, not from its middle (a wide cell's square sits far from its
+  // middle, so a short drag straight down used to read as "across" and fill nothing).
+  var dx = Math.max(r.left - x, x - r.right, 0), dy = Math.max(r.top - y, y - r.bottom, 0);
+  if (!dx && !dy) { paintFillTargets([]); return; }   // still inside the cell itself
+  var vertical = dy >= dx;
   var box = vertical
     ? { l: r.left, t: Math.min(r.top, y), rr: r.right, b: Math.max(r.bottom, y) }
     : { l: Math.min(r.left, x), t: r.top, rr: Math.max(r.right, x), b: r.bottom };
@@ -282,10 +286,11 @@ function cancelFillHandle() {
 function fillHandleUp() {
   if (!FILL) return;
   clearInterval(FILL.scrollTimer);
-  var source = FILL.source, targets = FILL.targets.slice();
+  var source = FILL.source, targets = FILL.targets.slice(), tval = FILL.val;
   targets.forEach(function (td) { td.classList.remove("fill-target"); });
   FILL = null;
   if (!targets.length) return;
+  if (source.dataset.tc) { trackerFill(source, tval, targets); return; }   // an order tracker cell (18-trackers.js)
   var val = fillValueOf(source);
   var ops = targets.map(function (td) {
     var v = val;   // a sheet formula's references move with it, row by row / column by column
@@ -858,7 +863,7 @@ function trackerPrev(oid, v) {
   return { field: v.field, value: o[v.field] == null ? (typeof v.value === "boolean" ? false : null) : o[v.field] };
 }
 // Write a block (shape.grid of cells; VALCLIP's values tiled over it, or "" everywhere when clearing).
-function trackerPaste(shape, clearing) {
+function trackerPaste(shape, clearing, verbIn) {
   var jobs = [], bad = 0;
   for (var r = 0; r < shape.h; r++) for (var c = 0; c < shape.w; c++) {
     var td = shape.grid[r][c]; if (!td || !td.dataset.tc) continue;
@@ -869,9 +874,9 @@ function trackerPaste(shape, clearing) {
     if (String(prev.value == null ? "" : prev.value) === String(v.value == null ? "" : v.value)) continue;
     jobs.push({ oid: oid, next: v, prev: prev });
   }
-  if (!jobs.length) { toast(bad ? "Nothing pasted: " + bad + " cell" + (bad > 1 ? "s" : "") + " didn't match a choice in that column" : "Nothing changed", !!bad); return; }
+  if (!jobs.length) { toast(bad ? "Nothing " + (verbIn ? "filled" : "pasted") + ": " + bad + " cell" + (bad > 1 ? "s" : "") + " didn't match a choice in that column" : "Nothing changed", !!bad); return; }
   var done = {}; jobs.forEach(function (j) { var o = order(j.oid); if (o && (o.delivery_date || o.billed_date || o.stage === "cancelled")) done[j.oid] = 1; });
-  var nDone = Object.keys(done).length, verb = clearing ? "Clear" : "Paste";
+  var nDone = Object.keys(done).length, verb = verbIn || (clearing ? "Clear" : "Paste");
   function run(list, pick) {
     return Promise.allSettled(list.map(function (j) { return trackerSave(j.oid, j[pick]).then(function () { return j; }); }))
       .then(function (res) { render(); refreshDrawerChipPreview(); return res; });
@@ -881,7 +886,7 @@ function trackerPaste(shape, clearing) {
       var ok = res.filter(function (x) { return x.status === "fulfilled"; }).map(function (x) { return x.value; }), failed = res.length - ok.length + bad;
       if (ok.length) histPush(verb.toLowerCase() + " " + ok.length + " cell" + (ok.length > 1 ? "s" : ""),
         function () { return run(ok, "prev"); }, function () { return run(ok, "next"); });
-      toast((clearing ? "Cleared " : "Pasted ") + ok.length + " cell" + (ok.length === 1 ? "" : "s") +
+      toast((verbIn ? "Filled " : clearing ? "Cleared " : "Pasted ") + ok.length + " cell" + (ok.length === 1 ? "" : "s") +
         (failed ? ". " + failed + " didn't take it (no match in that column, or the database refused it)" : ""), !!failed);
     });
   }

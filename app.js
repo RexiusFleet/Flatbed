@@ -2243,7 +2243,7 @@ function refreshOrderDrawerAfterSave(saveOid) {
   openOrder(saveOid);
 }
 /* Drawer status strip — shares the same lifecycle pill as the order grids'
-   leftmost Stage column (stagePill(), 04-views.js) so the two never drift,
+   leftmost Stage column (stagePill(), 04b-orders.js) so the two never drift,
    plus a jump-to-scheduler button once it's actually placed on a date.
    Cancel/Delete used to live here too; retired (D159) in favor of the
    order trackers' numbered-gutter multi-select, which covers a single
@@ -3784,7 +3784,7 @@ function pubRefresh(force) {
 function pubCompare() {
   if (PUB.busy) { PUB.again = true; return; }
   PUB.busy = true;
-  api("publish/compare", { start_date: CW_START, days: CW_DAYS }).then(function (r) {
+  api("publish/compare", { start_date: CW_START, days: CW_DAYS, truck_days: pubCustom() }).then(function (r) {
     if (!r || !r.pub || !r.pub.payload) { PUB.n = null; return; }
     var tcNew = r.pub.payload.truck_changed_at || null;
     if (JSON.stringify(tcNew) !== JSON.stringify(PUB.truckChanged || null)) { PUB.truckChanged = tcNew; try { repaintSeen(); } catch (x) { /* menu not drawn */ } }
@@ -3973,9 +3973,10 @@ function vCurrentWeek() {
 }
 /* The next N driver-visible dates from the chosen start. Weekdays always count;
    Saturday/Sunday count only when schedule data exists on that date. */
-function currentWeekDates() {
+function currentWeekDates(n) {
   var out = [], d = new Date(CW_START + "T00:00:00Z"), guard = 0;
-  while (out.length < CW_DAYS && guard++ < 45) {
+  n = n || CW_DAYS;   // a driver on their own number of days (Publish settings) passes it
+  while (out.length < n && guard++ < 45) {
     var ds = iso(d), dow = d.getUTCDay(), weekend = dow === 0 || dow === 6;
     var hasLoad = (DB.loads || []).some(function (l) {
       return String(l.scheduled_date || "").slice(0, 10) === ds && (l.order_ids || []).length;
@@ -4270,7 +4271,7 @@ function vDriverView() {
     '<div class="hd">Dispatch Notes</div><div class="hd">PO / PU #</div><div class="hd">Delivery #</div>' +
     '<div class="hd">Load #</div><div class="hd">Driver Notes</div>';
   if (!dvTruck) return h + "</div></div></div>";
-  var dates = currentWeekDates();
+  var dates = currentWeekDates(pubDaysFor(dvTruck.id));   // their own number of days when Publish settings gives them one
   // Every slot renders (an empty slot is still a drop target), with a day bar
   // between days exactly like the driver's page.
   for (var i = 0; i < dates.length; i++) {
@@ -4284,6 +4285,7 @@ function vDriverView() {
   h += "</div></div></div>";
   return h;
 }
+/* ═══ 04b-orders ═══ the three order trackers (External Orders, Bag Orders, Internal Freight) and the Billing page ═══ */
 /* External Orders (D33) — full parity with the legacy External Order
    Tracker's columns: Order #, Load #, Broker/Customer, PU/PO, Delivery #,
    Notes/Appointment info, Pickup Address, Delivery Address. Two ways in:
@@ -4387,11 +4389,14 @@ var TRACKER_COLLAPSED_OPEN = {};
 var TSORT = {};   // { "ext-billed": {key, dir} }
 var TSORT_GROUP = { ext: "ext-billed", int: "int-delivered", xfer: "xfer-delivered" };
 function tsortTh(grid, key, label, width, cls) {
-  var s = TSORT[TSORT_GROUP[grid]], on = s && s.key === key;
-  return '<th class="tsortable' + (cls ? " " + cls : "") + '" style="width:' + width + 'px" data-tsort="' + grid + "|" + key +
-    '" title="Sort by this column (click again to flip it, a third time to clear)"' +
-    (on ? ' aria-sort="' + (s.dir > 0 ? "ascending" : "descending") + '"' : "") + ">" + label +
-    (on ? '<span class="tsort-arrow">' + (s.dir > 0 ? "&uarr;" : "&darr;") + "</span>" : "") + "</th>";
+  var s = TSORT[TSORT_GROUP[grid]], on = s && s.key === key, w = tcolW(grid, key, width);
+  (TCOL_LIST[grid] = TCOL_LIST[grid] || []).push(w);   // the table is as wide as its columns added up (trackerTableOpen)
+  return '<th class="tsortable' + (cls ? " " + cls : "") + '" style="width:' + w + 'px" data-tsort="' + grid + "|" + key +
+    '" data-tcol="' + grid + "|" + key + '" data-tcoldef="' + width +
+    '" title="Click to sort (again to flip it, a third time to clear). Drag the right edge to resize, double-click it to fit"' +
+    (on ? ' aria-sort="' + (s.dir > 0 ? "ascending" : "descending") + '"' : "") + '><div class="th-in"><span class="th-lab">' + label + "</span>" +
+    (on ? '<span class="tsort-arrow">' + (s.dir > 0 ? "&uarr;" : "&darr;") + "</span>" : "") +
+    '</div><span class="col-resize prev"></span><span class="col-resize"></span></th>';
 }
 function tsortValue(o, key) {
   var loc = function (id) { var l = id ? locById(id) : null; return l ? l.name || "" : ""; };
@@ -4419,8 +4424,9 @@ function tsortValue(o, key) {
     case "truck": return o.truck_number || "";
     case "miles": return o.miles == null ? null : +o.miles;
     case "freight": return o.internal_freight_amount == null ? null : +o.internal_freight_amount;
+    case "batch": var tbb = TRF.amt[o.id]; return tbb ? String(tbb.batch_no || "Sent") : null;
     case "dept": return o.transfer_department_name || "";
-    case "ifno": var im = /^IF-(\d+)-(\d+)$/.exec(o.transfer_no || ""); return im ? +im[1] * 10000 + +im[2] : null;
+    case "ifno": var im = /^IF-(?:(\d+)-)?(\d+)$/.exec(o.transfer_no || ""); return im ? (+im[1] || 0) * 100000 + +im[2] : null;   // IF-12 (and the old IF-26-01)
   }
   return "";
 }
@@ -4553,18 +4559,18 @@ function vOrders(kind) {
     primary: '<button class="btn pri sm orders-primary-btn" id="new-order">New Order</button>'
   });
   h += '<div class="drop" id="rc-drop" style="margin:8px 14px 10px"><b>Drop a rate con here</b> or click for a new external order</div>';
-  h += '<div class="grid-wrap tracker-scroll"><table class="data order-tracker external-tracker" style="width:2228px"><thead><tr>' +
+  TCOL_LIST.ext = [];
+  h += trackerTableOpen("ext", "external-tracker",
     trackerSelTh("ext") +
     trackerOpenTh() +
     '<th class="order-actions-col" style="width:220px">Status / Stage</th>' +
-    tsortTh("ext", "order", "Order #", 120) + tsortTh("ext", "load", "Load #", 96) +
-    tsortTh("ext", "broker", "Broker / Customer", 190) + tsortTh("ext", "po", "PO / PU #", 100) +
-    tsortTh("ext", "delnum", "Delivery #", 100) + tsortTh("ext", "rate", "Rate", 100) + tsortTh("ext", "notes", "Private notes", 200) +
-    tsortTh("ext", "tarp", "Tarp", 56) + tsortTh("ext", "curtain", "Curtain Van", 96) + tsortTh("ext", "backhaul", "Backhaul", 84) +
-    tsortTh("ext", "pickup", "Pickup", 180) + tsortTh("ext", "drop", "Drop", 180) +
-    tsortTh("ext", "ordered", "Ordered", 112) + tsortTh("ext", "delivered", "Delivered", 112) +
-    tsortTh("ext", "docs", "Docs", 64) +
-    "</tr></thead><tbody>";
+    tsortTh("ext", "order", "Order #", 120) + tsortTh("ext", "load", "Load #", 120) +
+    tsortTh("ext", "broker", "Broker / Customer", 300) + tsortTh("ext", "po", "PO / PU #", 135) +
+    tsortTh("ext", "delnum", "Delivery #", 150) + tsortTh("ext", "rate", "Rate", 100) + tsortTh("ext", "notes", "Private notes", 300) +
+    tsortTh("ext", "tarp", "Tarp", 70) + tsortTh("ext", "curtain", "Curtain Van", 124) + tsortTh("ext", "backhaul", "Backhaul", 106) +
+    tsortTh("ext", "pickup", "Pickup", 300) + tsortTh("ext", "drop", "Drop", 280) +
+    tsortTh("ext", "ordered", "Ordered", 110) + tsortTh("ext", "delivered", "Delivered", 110) +
+    tsortTh("ext", "docs", "Docs", 72));
   tsortRows("ext-billed", liveRows).forEach(function (o, i) { h += extOrderRowHtml(o, i, pm); });
   if (billedRows.length) {
     h += trackerCollapseToggleRow("ext-billed", "Billed", billedRows.length, EXT_TRACKER_COLS);
@@ -4607,18 +4613,26 @@ function milesCell(o) {
   return '<td data-frcell="1"><div class="cell freight-cell">' +
     '<input class="cell-i n" type="number" step="0.1" data-frorder="' + o.id + '" data-frfield="miles" value="' +
       (o.miles == null ? "" : o.miles) + '">' +
+    // One small mark after the number, always the same size so the column never has to grow for it:
+    // a filled dot = the ELD's miles; a ring = typed over (click it to go back to the ELD's miles).
     (o.miles_adjusted
-      ? '<span class="pill mid" title="Typed over">adj</span>' +
-        '<button class="btn sm" data-frreset="' + o.id + '" title="Reset to ELD miles">&#8635;</button>'
-      : (o.motive_miles != null ? '<span class="pill on" title="From the ELD">ELD</span>' : "")) +
+      ? '<button type="button" class="fr-mark typed" data-frreset="' + o.id + '" title="Typed over' +
+        (o.motive_miles != null ? " (the ELD says " + esc(o.motive_miles) + "). Click to go back to the ELD miles" : ". Click to clear back to the ELD miles") +
+        '" aria-label="Typed over. Go back to the ELD miles"></button>'
+      : (o.motive_miles != null ? '<span class="fr-mark eld" title="From the ELD" role="img" aria-label="From the ELD"></span>' : "")) +
     "</div></td>";
 }
 function freightCell(o) {
   if (!TRF.loaded && !TRF.loading) trfLoad();
-  var tb = TRF.amt[o.id];
   return '<td data-frcell="1"><div class="cell freight-cell"><input class="cell-i n" data-frorder="' + o.id +
     '" data-frfield="freight_amount" value="' + (o.internal_freight_amount == null ? "" : o.internal_freight_amount) +
-    '">' + (tb ? '<span class="pill on trf-pill" title="Transferred ' + esc(trfMoney(tb.amount)) + (tb.batch_no ? " in batch " + esc(tb.batch_no) : "") + '">' + (tb.batch_no ? "#" + esc(tb.batch_no) : "Sent") + "</span>" : "") + "</div></td>";
+    '"></div></td>';
+}
+// Which transfer the load went out in: its own column, so Transfer $ is only ever the amount.
+function batchCell(o) {
+  var tb = TRF.amt[o.id];
+  return '<td><div class="cell n trf-batch"' + (tb ? ' title="Transferred ' + esc(trfMoney(tb.amount)) + (tb.batch_no ? " in batch " + esc(tb.batch_no) : "") + '"' : "") + ">" +
+    (tb ? esc(tb.batch_no || "Sent") : "") + "</div></td>";
 }
 // The drawer's line under Miles / Transfer $: which transfer this order went out in.
 function trfStatusHtml(oid) {
@@ -4721,9 +4735,9 @@ function bagOrderRowHtml(o, i, pm) {
     dateOeditCell(o.id, "delivery_date", o.delivery_date && String(o.delivery_date).slice(0, 10), dead) +
     '<td><div class="cell"><input class="cell-i" data-oedit="' + o.id + '" data-field="notes" value="' +
       esc(o.notes || "") + '"' + (dead ? " disabled" : "") + "></div></td>" +
-    truckCell(o) + milesCell(o) + freightCell(o) + "</tr>";
+    truckCell(o) + milesCell(o) + freightCell(o) + batchCell(o) + "</tr>";
 }
-var INT_TRACKER_COLS = 13;  // keep in sync with vInternal's <thead> — colspan for the Delivered toggle row
+var INT_TRACKER_COLS = 14;  // keep in sync with vInternal's <thead> — colspan for the Delivered toggle row
 function vInternal() {
   var pm = placement();
   var yy = String(YEAR).slice(2);
@@ -4740,16 +4754,17 @@ function vInternal() {
     primary: '<button class="btn pri sm orders-primary-btn" id="int-bulk">Add Orders</button>'
   });
 
-  h += '<div class="grid-wrap tracker-scroll"><table class="data order-tracker internal-tracker" style="width:1606px"><thead><tr>' +
+  TCOL_LIST.int = [];
+  h += trackerTableOpen("int", "internal-tracker",
     trackerSelTh("int") +
     trackerOpenTh() +
     '<th class="order-actions-col" style="width:220px">Status / Stage</th>' +
     tsortTh("int", "order", "Order #", 130) + tsortTh("int", "pal", "PAL", 64) +
-    tsortTh("int", "customer", esc(fieldLabel("bagger", "name", "Customer")), 220) +
-    tsortTh("int", "window", esc(fieldLabel("bagger", "category_id", "Time Window")), 100) +
-    tsortTh("int", "ordered", "Ordered", 112) + tsortTh("int", "delivered", "Delivered", 112) +
-    tsortTh("int", "notes", "Notes", 240) + tsortTh("int", "truck", "Truck", 80) + tsortTh("int", "miles", "Miles", 150) +
-    tsortTh("int", "freight", "Transfer $", 100) + '</tr></thead><tbody>';
+    tsortTh("int", "customer", esc(fieldLabel("bagger", "name", "Customer")), 260) +
+    tsortTh("int", "window", esc(fieldLabel("bagger", "category_id", "Time Window")), 130) +
+    tsortTh("int", "ordered", "Ordered", 110) + tsortTh("int", "delivered", "Delivered", 110) +
+    tsortTh("int", "notes", "Notes", 300) + tsortTh("int", "truck", "Truck", 80) + tsortTh("int", "miles", "Miles", 110) +
+    tsortTh("int", "freight", "Transfer $", 110) + tsortTh("int", "batch", "Batch", 120));
 
   tsortRows("int-delivered", liveRows).forEach(function (o, i) { h += bagOrderRowHtml(o, i, pm); });
   if (deliveredRows.length) {
@@ -4797,41 +4812,44 @@ function xferOrderRowHtml(o, i, pm) {
     dateOeditCell(o.id, "delivery_date", o.delivery_date && String(o.delivery_date).slice(0, 10)) +
     truckCell(o) + milesCell(o) + freightCell(o) +
     // IF # last: a background number (set automatically, never edited)
-    '<td><div class="cell n if-no" title="Set automatically, can\'t be changed">' + esc(o.transfer_no || "") + "</div></td></tr>";
+    '<td><div class="cell n if-no" title="Set automatically, can\'t be changed">' + esc(o.transfer_no || "") + "</div></td>" + batchCell(o) + "</tr>";
 }
-var XFER_TRACKER_COLS = 15;  // keep in sync with vInternalFreight's <thead> — colspan for the Delivered toggle row
+var XFER_TRACKER_COLS = 16;  // keep in sync with vInternalFreight's <thead> — colspan for the Delivered toggle row
 function vInternalFreight() {
   /* Transfers are never treated as "2025 historical" (D221 continued,
      2026-09-12) — that read-only-history concept is for the old bag/external
      import backlog; this tracker always shows a transfer under its real
      delivered-date year via the ordinary Year picker, no separate season
      concept (Nate: the year picker already does that job). */
-  var rows = orders().filter(function (o) {
-    return o.is_transfer && externalOrderInYear(o, YEAR);
-  }).sort(function (a, b) { return String(b.order_date || "").localeCompare(String(a.order_date || "")); });
+  // Every internal freight load, whatever the year (2026-12-15): the open ones newest first, then one rolling Delivered list
+  // that runs across years, the latest delivery on top. No year picker here.
+  var rows = orders().filter(function (o) { return o.is_transfer; })
+    .sort(function (a, b) { return String(b.order_date || "").localeCompare(String(a.order_date || "")) || (b.transfer_seq || 0) - (a.transfer_seq || 0); });
   // Transfers are never billed (no solomon #, no customer/broker, ever —
   // orders_transfer_shape) so "handled" here reads delivery_date instead of
   // billed_date, unlike External Orders' Billed group (Nate: "same with
   // internal freight if its delivered collapse it").
   // A cancelled order is done too: it sits with the delivered ones, off the active list (still shows Cancelled, with Restore).
   var liveRows = rows.filter(function (o) { return !o.delivery_date && o.stage !== "cancelled"; });
-  var deliveredRows = rows.filter(function (o) { return o.delivery_date || o.stage === "cancelled"; });
+  var deliveredRows = rows.filter(function (o) { return o.delivery_date || o.stage === "cancelled"; })
+    .sort(function (a, b) { return String(b.delivery_date || b.order_date || "").localeCompare(String(a.delivery_date || a.order_date || "")); });
   var depts = departmentsForPicker(null);
   var h = toolbarHtml("Internal Freight", {
-    className: "orders-toolbar", context: yearPicker(),
+    className: "orders-toolbar", context: "",
     secondary: syncDatesBtnHtml() + '<button class="btn sm" id="xfer-add" title="Add one internal freight load">Add One Order</button>' + trackerBulkButtonsHtml("xfer"),
     primary: '<button class="btn pri sm orders-primary-btn" id="xfer-bulk">Add Orders</button>'
   });
-  h += '<div class="grid-wrap tracker-scroll"><table class="data order-tracker" style="width:2396px"><thead><tr>' +
+  TCOL_LIST.xfer = [];
+  h += trackerTableOpen("xfer", "",
     trackerSelTh("xfer") +
     trackerOpenTh() +
     '<th class="order-actions-col" style="width:220px">Status / Stage</th>' +
-    tsortTh("xfer", "notes", "Load Info", 300) +
-    tsortTh("xfer", "po", "PO / Instructions", 240) + tsortTh("xfer", "dnote", "Dispatch Note", 240) + tsortTh("xfer", "dept", "Department", 200) +
-    tsortTh("xfer", "pickup", "Pickup", 180) + tsortTh("xfer", "drop", "Drop", 180) +
-    tsortTh("xfer", "ordered", "Ordered", 112) + tsortTh("xfer", "delivered", "Delivered", 112) +
-    tsortTh("xfer", "truck", "Truck", 80) + tsortTh("xfer", "miles", "Miles", 150) +
-    tsortTh("xfer", "freight", "Transfer $", 100) + tsortTh("xfer", "ifno", "IF #", 96) + '</tr></thead><tbody>';
+    tsortTh("xfer", "notes", "Load Info", 320) +
+    tsortTh("xfer", "po", "PO / Instructions", 180) + tsortTh("xfer", "dnote", "Dispatch Note", 300) + tsortTh("xfer", "dept", "Department", 140) +
+    tsortTh("xfer", "pickup", "Pickup", 160) + tsortTh("xfer", "drop", "Drop", 160) +
+    tsortTh("xfer", "ordered", "Ordered", 110) + tsortTh("xfer", "delivered", "Delivered", 110) +
+    tsortTh("xfer", "truck", "Truck", 80) + tsortTh("xfer", "miles", "Miles", 110) +
+    tsortTh("xfer", "freight", "Transfer $", 110) + tsortTh("xfer", "ifno", "IF #", 84) + tsortTh("xfer", "batch", "Batch", 120));
   var pm = placement();          // worked out once for the whole table, not once per row
   tsortRows("xfer-delivered", liveRows).forEach(function (o, i) { h += xferOrderRowHtml(o, i, pm); });
   if (deliveredRows.length) {
@@ -4929,6 +4947,7 @@ function vBilling() {
   h += "</tbody></table></div></section>" + tm + "</div></div>";
   return h;
 }
+/* ═══ 04c-database ═══ Database grids, built-in lists and custom sheets ═══ */
 /* ── Metadata-driven Database grids (D85) ─────────────────────────────────────
    The four built-in databases are now described by `entities`/`fields` metadata
    and rendered by ONE generic renderer, so columns can be renamed/reordered/
@@ -5633,6 +5652,7 @@ function vSheet(id) {
     '<td colspan="' + (sh.n_cols + 1) + '"></td></tr>';
   return h + "</tbody></table></div>";
 }
+/* ═══ 04d-reports-eld ═══ report data, the ELD (Motive) page and the Dashboard ═══ */
 /* ── Reports: the data behind the dashboard, Transfers and the Scheduler bar ─────────────
    The rows are the same table "Export CSV" downloads: one row per order (route "report-rows" -> api_report_rows), plus a few
    calculated columns added here (order_type, party, delivered_month, days_to_deliver, internal_miles, revenue). They are read
@@ -6276,6 +6296,7 @@ document.addEventListener("pointercancel", function () { if (RDX.drag) rdxDragEn
 // once a finger drag has started, the page must not scroll under it
 document.addEventListener("touchmove", function (e) { if (RDX.drag && RDX.drag.on) e.preventDefault(); }, { passive: false });
 document.addEventListener("keydown", function (e) { if (e.key === "Escape" && RDX.drag) rdxDragEnd(false); }, true);
+/* ═══ 04e-transfers ═══ Billing → Internal Transfers ═══ */
 /* ── Billing → Internal Transfers ─────────────────────────────────────────
    Every delivered bag and internal freight order carries a dollar amount (miles × the Internal Rate). Roughly once a week
    (sometimes mid-week) all departments are transferred together. This tab lists what is due since the last transfer, by
@@ -6578,6 +6599,7 @@ document.addEventListener("change", function (e) {
   }
 });
 
+/* ═══ 04f-shop ═══ DVIR & Shop ═══ */
 /* ── DVIR & Shop (2026-12-08) ─────────────────────────────────────────────────────────────────────────────
    rexius-tools (the DVIR and shop system, its own Supabase project) shown inside the app: its Defect Report
    (Manager Portal), the shop's Work Orders, Inspections (Viewer), Vehicle History and Preventive Maintenance,
@@ -7759,7 +7781,7 @@ function openModal(html) {
   MODAL_DIRTY = null;
   var m = $("#modal");
   if (!m) { m = document.createElement("div"); m.id = "modal"; document.body.appendChild(m); }
-  delete m.dataset.keyConfirming; m.classList.remove("route-modal", "wide-modal", "sync-modal", "rpt-modal");
+  delete m.dataset.keyConfirming; m.classList.remove("route-modal", "wide-modal", "sync-modal", "rpt-modal", "ps-modal");
   m.innerHTML = '<div class="modal-card">' + html + "</div>";
   m.classList.add("on"); $("#scrim").classList.add("on");
 }
@@ -9250,6 +9272,7 @@ document.addEventListener("keydown", function (e) {
   }
 });
 
+/* ═══ 06b-ratecon-sign ═══ rate con → order, its review window and the sign window ═══ */
 /* ── Rate con → order ────────────────────────────────────────────────────── */
 /* ── Review window for a rate con or pasted load ──────────────────────────────────────────────────────────
    The reader never creates anything on its own: it opens this window with what it found (every box editable, ones it was unsure of
@@ -10014,6 +10037,7 @@ function ingestParsed(p, filename) {
   }).then(function (o) { return afApply(o, p).then(function (r) { r.o._match = o._match; return r; }); });
 }
 
+/* ═══ 06c-neworder-invoices ═══ New Order, the billing queue and invoice batches ═══ */
 /* ── New Order (header button) ──────────────────────────────────────────────────────────────────────
    Pick the kind, then it starts that kind's own process: External from a rate con (file or pasted text) or a blank
    order; Bag Order by its order number (opens the order if the number is already there, adds it if not); Internal
@@ -11473,26 +11497,8 @@ document.addEventListener("click", function (e) {
     return;
   }
   if (t.dataset && t.dataset.pubTruck) { publishTruckAsk(t.dataset.pubTruck); return; }
-  if (t.id === "push-driver-tabs") {
-    // Publish Schedule: saves what drivers and the bag plant see.
-    if (t.disabled) return;
-    t.disabled = true;
-    toast("Publishing the schedule…");
-    api("sheets/push-driver-tabs", { start_date: CW_START, days: CW_DAYS })
-      .then(function (r) {
-        // The publish stamps loads.pushed_at server-side, which flips external
-        // chips over to the truck's driver-color tint (pushColorFor); reload so
-        // the Scheduler/Current Week/Driver Tabs show it right away.
-        return reload().then(function () {
-          if (r.published_at) { try { localStorage.setItem("cwAdoptedAt", r.published_at); } catch (e) { /* private mode */ } }
-          DRIVER_SIG = "x"; loadDriverActivity(); PUB.at = 0; PUB.n = 0; PUB.dirty = {};
-          toast("Schedule published · " + r.pushed.length + " driver tab(s)");
-        });
-      })
-      .catch(function (err) { toast(err.message, true); })
-      .then(function () { t.disabled = false; var b = $("#push-driver-tabs"); if (b) b.disabled = false; });
-    return;
-  }
+  // Publish Schedule: saves what drivers and the bag plant see (17-publish.js; asks first when a driver has their own days).
+  if (t.id === "push-driver-tabs") { publishScheduleClick(t); return; }
   if (t.id === "jump-btn") { jumpTo($("#jump").dataset.lastIso || ""); return; }
   if (t.id === "today-jump") { jumpTo(TODAY); return; }
   if (t.id === "logo-home") { runShortcut("today"); return; }
@@ -11566,6 +11572,7 @@ document.addEventListener("click", function (e) {
     return;
   }
   if (t.dataset.tsort) {
+    if (e.target.closest(".col-resize")) return;   // the column's resize edge, not a sort
     if (e.detail >= 2) return;           // the second click of a double-click: a double-click sorts once, like one click
     var tp = t.dataset.tsort.split("|"), tg = TSORT_GROUP[tp[0]], cur = TSORT[tg];
     if (!cur || cur.key !== tp[1]) TSORT[tg] = { key: tp[1], dir: 1 };
@@ -12769,8 +12776,6 @@ function openCtxMenu(x, y, key) {
   // A note can carry a PO / PU # and Delivery # for the driver; they go out with Publish Schedule.
   if (!hasChip && !cellOff && !isOff && realTruck && !many) items.push({ a: "nums", t: fmN.pu || fmN.del ? "Edit numbers" : "Add numbers" });
   }
-  var colT = !clipO && realTruck && DB.trucks.filter(function (t) { return t.id === truckId; })[0];
-  if (colT) items.push({ a: "pubtruck", t: "Publish " + (dFirst(colT.driver_name) || "Truck " + colT.number) + " only" });
   var m = document.createElement("div");
   m.id = "ctxmenu"; m.className = "ctxmenu";
   m.innerHTML = items.map(function (it) {
@@ -12794,7 +12799,6 @@ function openCtxMenu(x, y, key) {
     else if (a === "toload") pasteLoadModal(key, cv.text);
     else if (a === "nums") noteNumbersModal(key);
     else if (a === "neworder") newOrderModal(key);
-    else if (a === "pubtruck") publishTruckAsk(truckId);
     else if (a === "clear") clearCellKey(key);
     else if (a === "dropopen") openOrder(dropOid);
     else if (a === "dropcopy" || a === "pickcopy") {
@@ -13125,16 +13129,6 @@ document.addEventListener("contextmenu", function (e) {
       return;
     }
   }
-  /* A truck's column header: publish just that driver. */
-  var trkTh = e.target.closest && e.target.closest("th.trkcol[data-truckid]");
-  if (trkTh) {
-    var pt = DB.trucks.filter(function (x) { return x.id === trkTh.dataset.truckid; })[0];
-    if (pt) {
-      e.preventDefault();
-      openMenu(e.clientX, e.clientY, [{ label: "Publish " + (dFirst(pt.driver_name) || "Truck " + pt.number) + " only", run: function () { publishTruckAsk(pt.id); } }]);
-      return;
-    }
-  }
   var td = e.target.closest && e.target.closest("td[data-key]:not([data-field])");
   if (!td) return;
   e.preventDefault();
@@ -13148,7 +13142,7 @@ function publishTruckAsk(truckId) {
     '<p style="font-size:var(--fs-label);color:var(--ink-3);margin:0 0 10px;line-height:1.5">' + esc(who) + "'s tab shows these days. " + esc(who) +
     "'s column on Current Week is updated for the days everyone has now. Everyone else keeps what they have until the next Publish Schedule.</p>" +
     '<label class="mf"><span>First Day</span><input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate id="pt-start" data-last-iso="' + TODAY + '" value="' + esc(isoToMdy(TODAY)) + '"></label>' +
-    '<label class="mf"><span>Days</span><input type="number" id="pt-days" min="1" max="14" step="1" value="' + CW_DAYS + '"></label></div>' +
+    '<label class="mf"><span>Days</span><input type="number" id="pt-days" min="1" max="14" step="1" value="' + pubDaysFor(truckId) + '"></label></div>' +
     '<div class="modal-ft"><span style="flex:1"></span><button class="btn" id="modal-cancel">Cancel</button>' +
     '<button class="btn pri" id="pt-go" data-truck="' + esc(truckId) + '">Publish ' + esc(who) + " Only</button></div>");
   setTimeout(function () { var i = $("#pt-days"); if (i) i.focus(); }, 0);
@@ -13398,6 +13392,7 @@ function ensureFillHandleEl() {
   return el;
 }
 function fillSourceTd() {
+  var ft = typeof trackerFocusTd === "function" ? trackerFocusTd() : null; if (ft) return ft;   // an order tracker: the box you are in
   if (!SEL || !SEL.dataset || !SEL.isConnected) return null;
   if (SEL.dataset.key) { var cv = CELLS[SEL.dataset.key]; if (cv && cv.oid) return null; }  // no fill over a load chip
   return SEL;
@@ -13414,7 +13409,7 @@ function fillHandleDown(e) {
   var td = fillSourceTd(); if (!td) return;
   var wrap = td.closest(".grid-wrap"); if (!wrap) return;
   e.preventDefault(); e.stopPropagation();
-  FILL = { source: td, wrap: wrap, targets: [], lastX: e.clientX, lastY: e.clientY,
+  FILL = { source: td, wrap: wrap, targets: [], lastX: e.clientX, lastY: e.clientY, val: td.dataset.tc ? trackerCellValue(td) : null,
            scrollTimer: setInterval(fillAutoScrollTick, 16) };
 }
 /* Highlight paints directly on the real target <td>s (a .fill-target class),
@@ -13435,8 +13430,11 @@ function paintFillTargets(next) {
    underneath it — same reasoning as the marquee's tick reusing boxTds. */
 function fillHandleUpdate(x, y) {
   var r = FILL.source.getBoundingClientRect();
-  var cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
-  var vertical = Math.abs(y - cy) >= Math.abs(x - cx);
+  // Which way: how far the pointer is past the cell's own edges, not from its middle (a wide cell's square sits far from its
+  // middle, so a short drag straight down used to read as "across" and fill nothing).
+  var dx = Math.max(r.left - x, x - r.right, 0), dy = Math.max(r.top - y, y - r.bottom, 0);
+  if (!dx && !dy) { paintFillTargets([]); return; }   // still inside the cell itself
+  var vertical = dy >= dx;
   var box = vertical
     ? { l: r.left, t: Math.min(r.top, y), rr: r.right, b: Math.max(r.bottom, y) }
     : { l: Math.min(r.left, x), t: r.top, rr: Math.max(r.right, x), b: r.bottom };
@@ -13475,10 +13473,11 @@ function cancelFillHandle() {
 function fillHandleUp() {
   if (!FILL) return;
   clearInterval(FILL.scrollTimer);
-  var source = FILL.source, targets = FILL.targets.slice();
+  var source = FILL.source, targets = FILL.targets.slice(), tval = FILL.val;
   targets.forEach(function (td) { td.classList.remove("fill-target"); });
   FILL = null;
   if (!targets.length) return;
+  if (source.dataset.tc) { trackerFill(source, tval, targets); return; }   // an order tracker cell (18-trackers.js)
   var val = fillValueOf(source);
   var ops = targets.map(function (td) {
     var v = val;   // a sheet formula's references move with it, row by row / column by column
@@ -14051,7 +14050,7 @@ function trackerPrev(oid, v) {
   return { field: v.field, value: o[v.field] == null ? (typeof v.value === "boolean" ? false : null) : o[v.field] };
 }
 // Write a block (shape.grid of cells; VALCLIP's values tiled over it, or "" everywhere when clearing).
-function trackerPaste(shape, clearing) {
+function trackerPaste(shape, clearing, verbIn) {
   var jobs = [], bad = 0;
   for (var r = 0; r < shape.h; r++) for (var c = 0; c < shape.w; c++) {
     var td = shape.grid[r][c]; if (!td || !td.dataset.tc) continue;
@@ -14062,9 +14061,9 @@ function trackerPaste(shape, clearing) {
     if (String(prev.value == null ? "" : prev.value) === String(v.value == null ? "" : v.value)) continue;
     jobs.push({ oid: oid, next: v, prev: prev });
   }
-  if (!jobs.length) { toast(bad ? "Nothing pasted: " + bad + " cell" + (bad > 1 ? "s" : "") + " didn't match a choice in that column" : "Nothing changed", !!bad); return; }
+  if (!jobs.length) { toast(bad ? "Nothing " + (verbIn ? "filled" : "pasted") + ": " + bad + " cell" + (bad > 1 ? "s" : "") + " didn't match a choice in that column" : "Nothing changed", !!bad); return; }
   var done = {}; jobs.forEach(function (j) { var o = order(j.oid); if (o && (o.delivery_date || o.billed_date || o.stage === "cancelled")) done[j.oid] = 1; });
-  var nDone = Object.keys(done).length, verb = clearing ? "Clear" : "Paste";
+  var nDone = Object.keys(done).length, verb = verbIn || (clearing ? "Clear" : "Paste");
   function run(list, pick) {
     return Promise.allSettled(list.map(function (j) { return trackerSave(j.oid, j[pick]).then(function () { return j; }); }))
       .then(function (res) { render(); refreshDrawerChipPreview(); return res; });
@@ -14074,7 +14073,7 @@ function trackerPaste(shape, clearing) {
       var ok = res.filter(function (x) { return x.status === "fulfilled"; }).map(function (x) { return x.value; }), failed = res.length - ok.length + bad;
       if (ok.length) histPush(verb.toLowerCase() + " " + ok.length + " cell" + (ok.length > 1 ? "s" : ""),
         function () { return run(ok, "prev"); }, function () { return run(ok, "next"); });
-      toast((clearing ? "Cleared " : "Pasted ") + ok.length + " cell" + (ok.length === 1 ? "" : "s") +
+      toast((verbIn ? "Filled " : clearing ? "Cleared " : "Pasted ") + ok.length + " cell" + (ok.length === 1 ? "" : "s") +
         (failed ? ". " + failed + " didn't take it (no match in that column, or the database refused it)" : ""), !!failed);
     });
   }
@@ -14564,7 +14563,7 @@ function renderFmtBar() {
     '<span style="flex:1"></span>' +
     // Internal Rate and Publish Schedule stay together at the right, so the pinned Publish button never sits on top of the rate boxes.
     '<div class="fmt-pubgo"><div class="fmt-ifr">' + internalFreightRateHtml() + '</div><span class="fb-sep"></span>' +
-      '<button class="btn sm pri" id="push-driver-tabs" type="button" title="Save what drivers and the bag plant see">' + icon("sync") + "Publish Schedule</button></div>";
+      '<button class="btn sm pri" id="push-driver-tabs" type="button" title="Save what drivers and the bag plant see. Right-click to give a driver their own number of days">' + icon("sync") + "Publish Schedule</button></div>";
   var newPub = bar.querySelector("#push-driver-tabs"); if (oldPub && newPub) newPub.replaceWith(oldPub);
   if (dkeep) dateBoxRestore(dkeep);
 }
@@ -16594,4 +16593,264 @@ window.dept12DropOrders = function (ids) {
     };
   }).filter(Boolean);
 };
+
+/* ═══ 17-publish ═══
+   Publish settings: how many days each driver gets (2026-12-15).
+   Everyone gets the toolbar's Days unless a driver has their own number here. Right-click Publish Schedule (or hold it on a
+   touch screen) to open the window; a driver's own number is kept on this computer (localStorage "pubTruckDays") until it is
+   reset. When any driver has their own number, Publish Schedule first shows what will go out and asks.
+   How it goes out: one normal Publish Schedule for everyone, then that driver's tab is swapped for their own days by the same
+   database step Publish One Driver uses (api_publish_truck). Their column on Current Week keeps everyone's days. */
+var PUB_DAYS = (function () {
+  try { var o = JSON.parse(localStorage.getItem("pubTruckDays") || "{}"); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch (e) { return {}; }
+})();
+var PS = { edit: {} };
+function pubDaysSave() { try { localStorage.setItem("pubTruckDays", JSON.stringify(PUB_DAYS)); } catch (e) { /* private mode */ } }
+// Trucks that get a tab: the ones the driver page shows (active, in Fleet order).
+function pubTrucks() { return (DB.trucks || []).filter(function (t) { return t.active !== false; }); }
+function pubWho(t) { return dFirst(t.driver_name) || "Truck " + t.number; }
+// The days one truck's tab gets: its own number, else everyone's. A number equal to everyone's is not "its own".
+function pubDaysFor(truckId, map) {
+  var n = parseInt((map || PUB_DAYS)[truckId], 10);
+  return n >= 1 && n <= 14 && n !== CW_DAYS ? n : CW_DAYS;
+}
+// { truck id: days } for the trucks whose number differs from everyone's right now.
+function pubCustom(map) {
+  var out = {};
+  pubTrucks().forEach(function (t) { var n = pubDaysFor(t.id, map); if (n !== CW_DAYS) out[t.id] = n; });
+  return out;
+}
+function pubDayWord(n) { return n + " day" + (n === 1 ? "" : "s"); }
+function pubRangeText(n) {
+  var d = currentWeekDates(n); if (!d.length) return "";
+  var a = isoToMdy(iso(d[0])), b = isoToMdy(iso(d[d.length - 1]));
+  return a === b ? a : a + " through " + b;
+}
+
+/* ── The window: laid out like Current Week, one column per driver, the days going down. Each driver's Days box is in their
+   column's heading; a day they don't get is crossed off in their column. ── */
+function pubSettingsOpen() {
+  PS.edit = {}; Object.keys(PUB_DAYS).forEach(function (k) { PS.edit[k] = PUB_DAYS[k]; });
+  openModal('<div class="modal-hd"><h2>Publish settings</h2></div><div class="modal-body ps-body">' +
+    '<p class="ps-lead">Everyone gets <b>' + pubDayWord(CW_DAYS) + "</b> from " + esc(isoToMdy(CW_START)) + " (Drivers See From and Days in the toolbar). " +
+    "Give a driver their own number of days here. It stays until you reset it.</p>" +
+    '<div class="ps-wrap" id="ps-grid"></div></div>' +
+    '<div class="modal-ft"><button class="btn" id="ps-reset">Reset All</button><span style="flex:1"></span>' +
+    '<button class="btn" id="modal-cancel">Cancel</button><button class="btn pri" id="ps-save">Save</button></div>');
+  $("#modal").classList.add("wide-modal", "ps-modal");
+  MODAL_DIRTY = function () { return JSON.stringify(pubCustom(PS.edit)) !== JSON.stringify(pubCustom()) ? "Close without saving the days you changed?" : ""; };
+  pubSettingsPaint();
+}
+function pubCellHtml(truckId, ds) {
+  if (OFFDAYS[truckId + "|" + ds]) return '<div class="ps-chip off">OFF</div>';
+  var lines = "";
+  for (var s = 1, nS = Math.max(3, DAYSLOT[ds] || 0); s <= nS; s++) {
+    var v = CELLS[cellKey(truckId, ds, s)], txt = "";
+    if (v && v.oid) { var o = order(v.oid); txt = o ? (buildChip(o).title || "Load") : "Load"; }
+    else if (v && v.text) txt = String(v.text).split("\n")[0];
+    if (txt) lines += '<div class="ps-chip' + (v && v.oid ? "" : " note") + '">' + esc(txt) + "</div>";
+  }
+  return lines;
+}
+function pubSettingsPaint() {
+  var grid = $("#ps-grid"); if (!grid) return;
+  var ts = pubTrucks(), most = CW_DAYS, keep = grid.scrollLeft;
+  ts.forEach(function (t) { most = Math.max(most, pubDaysFor(t.id, PS.edit)); });
+  var dates = currentWeekDates(most);
+  var h = '<table class="ps-tbl"><thead><tr><th class="ps-dcol">Day</th>' + ts.map(function (t) {
+    var n = pubDaysFor(t.id, PS.edit), own = n !== CW_DAYS;
+    return '<th class="' + (own ? "own" : "") + '"><span class="ps-name"><b>' + esc(pubWho(t)) + '</b><span class="ps-trk">' + esc(t.number) + "</span></span>" +
+      '<span class="fb-fs" aria-label="Days for ' + esc(pubWho(t)) + '">' +
+        '<button class="fb-fs-b" type="button" data-ps-step="-1" data-ps-truck="' + t.id + '" title="One fewer day"' + (n <= 1 ? " disabled" : "") + ">&minus;</button>" +
+        '<input class="fb-fs-inp" type="text" inputmode="numeric" data-ps-days="' + t.id + '" value="' + n + '" title="Days (1–14)">' +
+        '<button class="fb-fs-b" type="button" data-ps-step="1" data-ps-truck="' + t.id + '" title="One more day"' + (n >= 14 ? " disabled" : "") + ">+</button>" +
+      "</span>" +
+      '<span class="ps-own">' + (own ? '<button class="ps-x" type="button" data-ps-clear="' + t.id + '" title="Back to everyone\'s days">Reset</button>' : "Same as everyone") + "</span></th>";
+  }).join("") + "</tr></thead><tbody>";
+  dates.forEach(function (day, i) {
+    var ds = iso(day);
+    h += '<tr><th class="ps-dcol' + (ds === TODAY ? " today" : "") + '"><span>' + DOW[day.getUTCDay()] + "</span>" + esc(isoToMdy(ds).slice(0, 5)) + (i >= CW_DAYS ? '<small>extra day</small>' : "") + "</th>" +
+      ts.map(function (t) {
+        var n = pubDaysFor(t.id, PS.edit), cut = i >= n;
+        return '<td class="' + (cut ? "cut" : "") + '">' + (cut ? '<div class="ps-cutnote">Not sent</div>' : "") + pubCellHtml(t.id, ds) + "</td>";
+      }).join("") + "</tr>";
+  });
+  grid.innerHTML = h + "</tbody></table>";
+  grid.scrollLeft = keep;
+  var foot = $("#ps-foot"); if (foot) foot.remove();
+  grid.insertAdjacentHTML("afterend", '<p class="ps-foot" id="ps-foot">A driver\'s own tab shows their days. Current Week keeps everyone\'s ' + pubDayWord(CW_DAYS) + " for every driver.</p>");
+}
+function pubSettingsSet(truckId, n) {
+  n = Math.max(1, Math.min(14, parseInt(n, 10) || CW_DAYS));
+  if (n === CW_DAYS) delete PS.edit[truckId]; else PS.edit[truckId] = n;
+  pubSettingsPaint();
+  var back = document.querySelector('[data-ps-days="' + truckId + '"]'); if (back && document.activeElement && document.activeElement.tagName === "BODY") back.focus();
+}
+document.addEventListener("contextmenu", function (e) {
+  if (!(e.target.closest && e.target.closest("#push-driver-tabs"))) return;
+  e.preventDefault(); pubSettingsOpen();
+});
+document.addEventListener("click", function (e) {
+  var q = function (s) { return e.target.closest && e.target.closest(s); }, el;
+  if (!q("#modal.ps-modal")) return;
+  if ((el = q("[data-ps-clear]"))) { pubSettingsSet(el.dataset.psClear, CW_DAYS); return; }
+  if ((el = q("[data-ps-step]"))) { pubSettingsSet(el.dataset.psTruck, pubDaysFor(el.dataset.psTruck, PS.edit) + parseInt(el.dataset.psStep, 10)); return; }
+  if (q("#ps-reset")) { PS.edit = {}; pubSettingsPaint(); return; }
+  if (q("#ps-save")) {
+    PUB_DAYS = pubCustom(PS.edit); pubDaysSave(); MODAL_DIRTY = null; closeModal();
+    var n = Object.keys(PUB_DAYS).length;
+    toast(n ? n + " driver" + (n === 1 ? " has" : "s have") + " their own days. They go out with the next Publish Schedule." : "Everyone gets the same days.");
+    pubRefresh(true); if (SUB === "driver") render();
+    return;
+  }
+});
+document.addEventListener("change", function (e) {
+  var el = e.target.closest && e.target.closest("[data-ps-days]"); if (el) pubSettingsSet(el.dataset.psDays, el.value);
+});
+/* ── Publish Schedule ── */
+// The button: with nobody on their own days it publishes at once, as always. Otherwise it shows what will go out first.
+function publishScheduleClick(btn) {
+  if (btn.disabled) return;
+  var custom = pubCustom(), ids = Object.keys(custom);
+  if (!ids.length) { publishScheduleRun(btn, {}); return; }
+  openModal('<div class="modal-hd"><h2>Publish with these settings?</h2></div><div class="modal-body">' +
+    '<table class="ps-sum"><tbody>' + pubTrucks().filter(function (t) { return custom[t.id]; }).map(function (t) {
+      return "<tr><td><b>" + esc(pubWho(t)) + "</b></td><td>" + pubDayWord(custom[t.id]) + "</td><td>" + esc(pubRangeText(custom[t.id])) + "</td></tr>";
+    }).join("") + "<tr class=\"ps-all\"><td>Everyone else</td><td>" + pubDayWord(CW_DAYS) + "</td><td>" + esc(pubRangeText(CW_DAYS)) + "</td></tr></tbody></table></div>" +
+    '<div class="modal-ft"><button class="btn" id="ps-change">Change Settings</button><span style="flex:1"></span>' +
+    '<button class="btn" id="modal-cancel">Cancel</button><button class="btn pri" id="ps-go">Publish Schedule</button></div>');
+  $("#ps-change").addEventListener("click", function () { closeModal(); pubSettingsOpen(); });
+  $("#ps-go").addEventListener("click", function () { closeModal(); publishScheduleRun($("#push-driver-tabs") || btn, custom); });
+}
+function publishScheduleRun(btn, custom) {
+  btn.disabled = true;
+  toast("Publishing the schedule…");
+  api("sheets/push-driver-tabs", { start_date: CW_START, days: CW_DAYS, truck_days: custom })
+    .then(function (r) {
+      // The publish stamps loads.pushed_at server-side, which flips external chips over to the truck's driver-color tint
+      // (pushColorFor); reload so the Scheduler / Current Week / Driver Tabs show it right away.
+      return reload().then(function () {
+        if (r.published_at) { try { localStorage.setItem("cwAdoptedAt", r.published_at); } catch (e) { /* private mode */ } }
+        DRIVER_SIG = "x"; loadDriverActivity(); PUB.at = 0; PUB.n = 0; PUB.dirty = {};
+        var own = (r.own_days || []).length, bad = r.own_failed || [];
+        if (bad.length) toast("Schedule published, but " + bad.map(function (x) { return x.who; }).join(", ") + " got everyone's days: " + bad[0].error, true);
+        else toast("Schedule published · " + r.pushed.length + " driver tab(s)" + (own ? " · " + own + " on their own days" : ""));
+        if (own || bad.length) pubRefresh(true);
+      });
+    })
+    .catch(function (err) { toast(err.message, true); })
+    .then(function () { btn.disabled = false; var b = $("#push-driver-tabs"); if (b) b.disabled = false; });
+}
+
+/* ═══ 18-trackers ═══
+   The three order trackers (Bag Orders, Internal Freight, External Orders) as spreadsheets (2026-12-15):
+   - Column widths: drag a column heading's right edge; double-click that edge to fit the column to what is in it. Widths are
+     kept on this computer (localStorage "trackerColW", { "int|notes": 300 }). Right-click a heading > Reset column widths.
+   - Fill: the box you are in (or a picked cell) has the small square at its corner; drag it down or across and every box it
+     covers takes that value. One Undo puts them back. (The square, the drag and its highlight are 10-select.js's fill handle.) */
+var TCOLW = (function () { try { var o = JSON.parse(localStorage.getItem("trackerColW") || "{}"); return o && typeof o === "object" ? o : {}; } catch (e) { return {}; } })();
+var TCOL_LIST = {};                   // grid -> the widths of its sortable columns, in order, noted while its headings are built
+var TCOL_FIXED = [34, 44, 220];       // row number, Open, Status / Stage
+function tcolW(grid, key, def) { var w = +TCOLW[grid + "|" + key]; return w >= 40 && w <= 900 ? Math.round(w) : def; }
+function tcolSave() { try { localStorage.setItem("trackerColW", JSON.stringify(TCOLW)); } catch (e) { /* private mode */ } }
+// The table's opening tag, once its headings are built (so its width is exactly the columns added up: dragging one column
+// never squeezes or stretches the others).
+function trackerTableOpen(grid, cls, ths) {
+  // A <col> per column pins every width: sorting, the sort arrow or what is in the rows can never move a column.
+  var ws = TCOL_FIXED.concat(TCOL_LIST[grid] || []), sum = ws.reduce(function (a, b) { return a + b; }, 0);
+  return '<div class="grid-wrap tracker-scroll"><table class="data order-tracker' + (cls ? " " + cls : "") + '" data-tgrid="' + grid +
+    '" style="width:' + sum + 'px"><colgroup>' + ws.map(function (w) { return '<col style="width:' + w + 'px">'; }).join("") +
+    "</colgroup><thead><tr>" + ths + "</tr></thead><tbody>";
+}
+// Set one column's width on the page: its heading, its <col>, and the table (always its columns added up).
+function tcolApply(th, w) {
+  var table = th.closest("table"), cols = table.querySelectorAll("colgroup col"), col = cols[th.cellIndex], sum = 0;
+  th.style.width = w + "px"; if (col) col.style.width = w + "px";
+  [].forEach.call(cols, function (c) { sum += parseFloat(c.style.width) || 0; });
+  if (sum) table.style.width = sum + "px";
+}
+// The heading a resize edge belongs to: its own, or (the edge on a heading's left side) the column before it.
+function tcolEdgeTh(handle) {
+  var th = handle && handle.closest("th");
+  if (th && handle.classList.contains("prev")) th = th.previousElementSibling;
+  return th && th.dataset.tcol ? th : null;
+}
+// How wide a column needs to be to show everything in it (the rows on screen and its heading).
+function tcolFit(th) {
+  var table = th.closest("table"), idx = [].indexOf.call(th.parentNode.children, th), cv = tcolFit.cv || (tcolFit.cv = document.createElement("canvas").getContext("2d"));
+  var text = function (el, s) { var cs = getComputedStyle(el); cv.font = cs.fontWeight + " " + cs.fontSize + " " + cs.fontFamily; return cv.measureText(String(s || "")).width; };
+  var lab = th.cloneNode(true); [].forEach.call(lab.querySelectorAll(".col-resize,.tsort-arrow"), function (x) { x.remove(); });
+  var need = text(th, lab.textContent.toUpperCase()) * 1.12 + 34;
+  [].forEach.call(table.querySelectorAll("tbody tr[data-roworder]"), function (tr) {
+    var td = tr.children[idx]; if (!td) return;
+    var w = 0, boxes = td.querySelectorAll("input:not([type=checkbox]):not([type=hidden]),select");
+    [].forEach.call(boxes, function (c) {
+      var s = c.tagName === "SELECT" ? ((c.options[c.selectedIndex] || {}).text || "") : (c.value || "");
+      w += text(c, s) + (c.tagName === "SELECT" ? 40 : 20);
+    });
+    // anything beside the box (the batch tag, ELD / adj tags, the reset arrow), or a plain text cell
+    [].forEach.call(td.querySelectorAll(".pill,button.btn,.flag,.fr-mark,input[type=checkbox]"), function (x) { w += x.offsetWidth + 6; });
+    if (!boxes.length) { var cell = td.querySelector(".cell") || td; w = Math.max(w, text(cell, cell.textContent) + 18); }
+    if (w > need) need = w;
+  });
+  return Math.max(48, Math.min(600, Math.ceil(need)));
+}
+function tcolSet(th, w) {
+  var p = th.dataset.tcol;
+  if (w === +th.dataset.tcoldef) delete TCOLW[p]; else TCOLW[p] = w;
+  tcolSave();
+  tcolApply(th, w);
+  positionFillHandle();
+}
+document.addEventListener("pointerdown", function (e) {
+  var handle = e.target.closest && e.target.closest(".col-resize"), th = tcolEdgeTh(handle); if (!th) return;
+  e.preventDefault(); e.stopPropagation();
+  var startX = e.clientX, startW = Math.round(th.getBoundingClientRect().width), w = startW;
+  document.body.style.cursor = "col-resize"; th.classList.add("resizing");
+  function mv(ev) {
+    w = Math.max(48, Math.min(900, Math.round(startW + ev.clientX - startX)));
+    tcolApply(th, w);   // grows the table, never the neighbours
+  }
+  function up() {
+    document.removeEventListener("pointermove", mv); document.removeEventListener("pointerup", up); document.removeEventListener("pointercancel", up);
+    document.body.style.cursor = ""; th.classList.remove("resizing");
+    if (w !== startW) { if (w === +th.dataset.tcoldef) delete TCOLW[th.dataset.tcol]; else TCOLW[th.dataset.tcol] = w; tcolSave(); positionFillHandle(); }
+  }
+  document.addEventListener("pointermove", mv); document.addEventListener("pointerup", up); document.addEventListener("pointercancel", up);
+}, true);
+document.addEventListener("dblclick", function (e) {
+  var handle = e.target.closest && e.target.closest(".col-resize"), th = tcolEdgeTh(handle); if (!th) return;
+  e.preventDefault(); e.stopPropagation();
+  tcolSet(th, tcolFit(th));
+}, true);
+document.addEventListener("contextmenu", function (e) {
+  var th = e.target.closest && e.target.closest("th[data-tcol]"); if (!th) return;
+  e.preventDefault();
+  var grid = th.dataset.tcol.split("|")[0], table = th.closest("table");
+  openMenu(e.clientX, e.clientY, [
+    { label: "Fit this column", run: function () { tcolSet(th, tcolFit(th)); } },
+    { label: "Fit every column", run: function () { [].forEach.call(table.querySelectorAll("th[data-tcol]"), function (x) { tcolSet(x, tcolFit(x)); }); } },
+    { label: "Reset column widths", run: function () { Object.keys(TCOLW).forEach(function (k) { if (k.indexOf(grid + "|") === 0) delete TCOLW[k]; }); tcolSave(); render(); } }
+  ]);
+});
+
+/* ── Fill: the square follows the box you are typing in ── */
+function trackerFocusTd() {
+  var a = document.activeElement, td = a && a.closest && a.closest("table.order-tracker tbody td");
+  if (!td) return null;
+  if (!td.dataset.tc) tagTrackerCells(td.closest("table"));
+  return td.dataset.tc && !(trackerCtl(td) || {}).disabled ? td : null;
+}
+document.addEventListener("focusin", function (e) { if (e.target.closest && e.target.closest("table.order-tracker")) positionFillHandle(); });
+document.addEventListener("focusout", function (e) { if (e.target.closest && e.target.closest("table.order-tracker")) setTimeout(positionFillHandle, 0); });
+// The drag ended on these cells: each takes the source cell's value (the source too, so a value just typed there is saved).
+function trackerFill(source, val, targets) {
+  var cells = [source].concat(targets.filter(function (td) { return td !== source && td.dataset.tc; }));
+  if (cells.length < 2) return;
+  var keep = VALCLIP;
+  VALCLIP = { h: 1, w: 1, grid: [[val]] };
+  trackerBlur();
+  try { trackerPaste({ h: cells.length, w: 1, grid: cells.map(function (td) { return [td]; }) }, false, "Fill"); }
+  finally { VALCLIP = keep; }
+}
 })();

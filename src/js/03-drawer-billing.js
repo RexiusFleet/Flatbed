@@ -122,7 +122,7 @@ function refreshOrderDrawerAfterSave(saveOid) {
   openOrder(saveOid);
 }
 /* Drawer status strip — shares the same lifecycle pill as the order grids'
-   leftmost Stage column (stagePill(), 04-views.js) so the two never drift,
+   leftmost Stage column (stagePill(), 04b-orders.js) so the two never drift,
    plus a jump-to-scheduler button once it's actually placed on a date.
    Cancel/Delete used to live here too; retired (D159) in favor of the
    order trackers' numbered-gutter multi-select, which covers a single

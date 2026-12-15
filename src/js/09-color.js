@@ -200,8 +200,6 @@ function openCtxMenu(x, y, key) {
   // A note can carry a PO / PU # and Delivery # for the driver; they go out with Publish Schedule.
   if (!hasChip && !cellOff && !isOff && realTruck && !many) items.push({ a: "nums", t: fmN.pu || fmN.del ? "Edit numbers" : "Add numbers" });
   }
-  var colT = !clipO && realTruck && DB.trucks.filter(function (t) { return t.id === truckId; })[0];
-  if (colT) items.push({ a: "pubtruck", t: "Publish " + (dFirst(colT.driver_name) || "Truck " + colT.number) + " only" });
   var m = document.createElement("div");
   m.id = "ctxmenu"; m.className = "ctxmenu";
   m.innerHTML = items.map(function (it) {
@@ -225,7 +223,6 @@ function openCtxMenu(x, y, key) {
     else if (a === "toload") pasteLoadModal(key, cv.text);
     else if (a === "nums") noteNumbersModal(key);
     else if (a === "neworder") newOrderModal(key);
-    else if (a === "pubtruck") publishTruckAsk(truckId);
     else if (a === "clear") clearCellKey(key);
     else if (a === "dropopen") openOrder(dropOid);
     else if (a === "dropcopy" || a === "pickcopy") {
@@ -556,16 +553,6 @@ document.addEventListener("contextmenu", function (e) {
       return;
     }
   }
-  /* A truck's column header: publish just that driver. */
-  var trkTh = e.target.closest && e.target.closest("th.trkcol[data-truckid]");
-  if (trkTh) {
-    var pt = DB.trucks.filter(function (x) { return x.id === trkTh.dataset.truckid; })[0];
-    if (pt) {
-      e.preventDefault();
-      openMenu(e.clientX, e.clientY, [{ label: "Publish " + (dFirst(pt.driver_name) || "Truck " + pt.number) + " only", run: function () { publishTruckAsk(pt.id); } }]);
-      return;
-    }
-  }
   var td = e.target.closest && e.target.closest("td[data-key]:not([data-field])");
   if (!td) return;
   e.preventDefault();
@@ -579,7 +566,7 @@ function publishTruckAsk(truckId) {
     '<p style="font-size:var(--fs-label);color:var(--ink-3);margin:0 0 10px;line-height:1.5">' + esc(who) + "'s tab shows these days. " + esc(who) +
     "'s column on Current Week is updated for the days everyone has now. Everyone else keeps what they have until the next Publish Schedule.</p>" +
     '<label class="mf"><span>First Day</span><input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate id="pt-start" data-last-iso="' + TODAY + '" value="' + esc(isoToMdy(TODAY)) + '"></label>' +
-    '<label class="mf"><span>Days</span><input type="number" id="pt-days" min="1" max="14" step="1" value="' + CW_DAYS + '"></label></div>' +
+    '<label class="mf"><span>Days</span><input type="number" id="pt-days" min="1" max="14" step="1" value="' + pubDaysFor(truckId) + '"></label></div>' +
     '<div class="modal-ft"><span style="flex:1"></span><button class="btn" id="modal-cancel">Cancel</button>' +
     '<button class="btn pri" id="pt-go" data-truck="' + esc(truckId) + '">Publish ' + esc(who) + " Only</button></div>");
   setTimeout(function () { var i = $("#pt-days"); if (i) i.focus(); }, 0);
