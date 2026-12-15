@@ -466,7 +466,7 @@ function renderFmtBar() {
     '<span style="flex:1"></span>' +
     // Internal Rate and Publish Schedule stay together at the right, so the pinned Publish button never sits on top of the rate boxes.
     '<div class="fmt-pubgo"><div class="fmt-ifr">' + internalFreightRateHtml() + '</div><span class="fb-sep"></span>' +
-      '<button class="btn sm pri" id="push-driver-tabs" type="button" title="Save what drivers and the bag plant see. Right-click to give a driver their own number of days">' + icon("sync") + "Publish Schedule</button></div>";
+      '<button class="btn sm pri" id="push-driver-tabs" type="button" title="Save what drivers and the bag plant see. Right-click to give a driver their own number of days">' + icon("sync") + 'Publish<span class="pub-long">&nbsp;Schedule</span></button></div>';
   var newPub = bar.querySelector("#push-driver-tabs"); if (oldPub && newPub) newPub.replaceWith(oldPub);
   if (dkeep) dateBoxRestore(dkeep);
 }

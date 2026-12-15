@@ -2525,3 +2525,29 @@ body:not(.driver-app) .dropchip .leg-nums{font-family:var(--mono);font-size:var(
 /* Plain-text cells (Truck, IF #, Batch, Docs): centred in the row like the boxes beside them, not pinned to the top */
 .order-tracker tbody td>.cell.n{height:auto}
 .order-tracker .trf-batch{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-2)}
+
+/* Phones (2026-12-15): nothing sits off the side of a bar with no sign it is there.
+   Page bars wrap onto as many rows as they need, so every button is on screen. The tool strip above them still scrolls sideways
+   (it is one long strip of tools), but Publish stays pinned at its right edge and its shadow shows there is more underneath.
+   Tab rows (Database lists, Driver Tabs) keep scrolling and show a shadow on the side that has more. */
+@media(max-width:760px){
+  #main .toolbar:not(.sched-bar){flex-wrap:wrap;overflow-x:visible;row-gap:6px;padding-top:6px;padding-bottom:6px}
+  #main .toolbar:not(.sched-bar)>span[style*="flex:1"]{display:none}
+  #main .toolbar:not(.sched-bar)>h2{flex:1 1 auto}
+  #main .toolbar:not(.sched-bar)>*{flex-shrink:1;max-width:100%}
+  #main .toolbar .cw-ticks{flex:1 1 100%;margin-left:0}
+  #main .toolbar .cw-tick{min-width:0;max-width:none}
+  .shop-toolbar{flex-wrap:wrap!important;overflow-x:visible;row-gap:6px;padding-top:6px;padding-bottom:6px}
+  .shop-toolbar>span[style*="flex:1"]{display:none}
+  .shop-toolbar .rpt-seg{flex:1 1 100%;max-width:100%;overflow-x:auto}
+  .shop-toolbar .rpt-seg button{flex:1 1 auto}
+  .shop-toolbar [data-shopreload]{display:inline-flex!important}
+  .fmt-pubgo{display:contents}
+  #push-driver-tabs{position:sticky;right:0;z-index:3;flex:none;box-shadow:-10px 0 10px -4px var(--panel),-22px 0 14px -10px rgba(0,0,0,.22)}
+  #push-driver-tabs .pub-long{display:none}
+  #database-tabs,.dv-tabs-wrap .db-tabs{
+    background:linear-gradient(to right,var(--panel) 40%,transparent) left center/36px 100% no-repeat local,
+      linear-gradient(to left,var(--panel) 40%,transparent) right center/36px 100% no-repeat local,
+      linear-gradient(to right,rgba(0,0,0,.2),transparent) left center/12px 100% no-repeat scroll,
+      linear-gradient(to left,rgba(0,0,0,.2),transparent) right center/12px 100% no-repeat scroll,var(--panel)}
+}
