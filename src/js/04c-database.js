@@ -497,7 +497,7 @@ function vBuiltin(ent) {
   var addBtn = custom ? '<button class="btn pri sm" data-addrow="' + gk + '">Add Row</button>' :
     { bagger: '<button class="btn pri sm" data-addcust="bagger">Add Customer</button>',
       brokers: '<button class="btn pri sm" data-addcust="external">Add Customer</button>',
-      pickdrop: '<button class="btn pri sm" id="add-pickdrop">Add Location</button>',
+      pickdrop: '<button class="btn sm" id="chip-names-open" title="Short names for the load chips, busiest places first">Chip Names</button><button class="btn pri sm" id="add-pickdrop">Add Location</button>',
       fleet: '<button class="btn sm" id="add-driver">Add Driver</button><button class="btn pri sm" id="add-truck">Add Truck</button>',
       departments: '<button class="btn pri sm" id="add-department">Add Department</button>' }[slug];
   // Fixed layout (via .gridfixed) so column drag-resize is pixel-precise; table

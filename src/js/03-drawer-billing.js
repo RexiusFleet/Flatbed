@@ -202,6 +202,8 @@ function openInternalOrder(o) {
   h += '<div><div class="fields">' +
     fld("driver_note", "Dispatch Note", o.driver_note, "Note to driver") +
     "</div></div>";
+  // The same Pickup / Drop block as every other order. Until a Drop is picked for this order it shows the customer's own place.
+  h += '<div><div class="sec-h">Pickup / Drop</div>' + routeSectionHtml(o, {}, false, { simple: true, dropFallback: loc }) + "</div>";
   h += loadMapsHtml(o);           // the store's map on file, if any
 
   /* Freight to the bag plant (D38) — actual miles and the hand-entered
@@ -276,7 +278,7 @@ function rateConSuggest(oid) {
   return { pickup: ef.pickup || null, delivery: ef.delivery || null, stops: ef.stops || [] };
 }
 
-/* A rate con or pasted load is reviewed in a window first (afReview), then filled into blank boxes only. orders.autofill is also where the shared Staging list lives (_staged). */
+/* A rate con or pasted load is reviewed in a window first (the New External Order window, nxoOpen / sgnOpen), then filled into blank boxes only. orders.autofill is also where the shared Staging list lives (_staged). */
 // Street number + first street word, so "4227 W 6TH AVE" and "4227 West 6th Avenue" agree.
 function afStreetKey(a) {
   var m = /^(\d{1,6})(?:-\d+)?\s+(?:(?:N|S|E|W|NE|NW|SE|SW|NORTH|SOUTH|EAST|WEST)\.?\s+)?([A-Za-z0-9]+)/i.exec(String(a || "").trim());
@@ -334,14 +336,27 @@ function afApply(o, p) {
   if ((o.external_rate == null || o.external_rate === "") && p.rate != null) {
     body.external_rate = p.rate; body.external_rate_source = "rate_con"; body.external_rate_original = p.rate;
   }
+  // The rest of the new-order window's boxes. Notes fill only when empty; a tick is only ever turned on; the Ordered date is
+  // set only on an order this just created (an order already on file keeps its own).
+  simple("notes", p.notes); simple("driver_note", p.driver_note);
+  ["tarp", "curtain_van", "backhaul"].forEach(function (k) { if (p[k] === true && !o[k]) body[k] = true; });
+  var fresh = o._match === "created";
+  if (fresh && p.order_date && /^\d{4}-\d{2}-\d{2}$/.test(p.order_date) && String(o.order_date || "").slice(0, 10) !== p.order_date) body.order_date = p.order_date;
   var work = [];
   [["pickup", "pickup_location_id", "pick_appt_text"], ["delivery", "delivery_location_id", "drop_appt_text"]].forEach(function (k) {
     var stop = p[k[0]];
+    if (stop && stop.unset) stop = stop.appt ? { appt: stop.appt } : null;      // a name never picked or added in the window: left blank
     if (!o[k[1]]) work.push(afResolveStop(stop).then(function (r) { if (r) body[k[1]] = r.id; }).catch(function () { /* leave it blank */ }));
     if (stop && stop.appt && !o[k[2]]) body[k[2]] = stop.appt;
   });
   return Promise.all(work).then(function () {
     return Object.keys(body).length ? api("order/update", Object.assign({ id: o.id }, body)) : null;
+  }).then(function (row) {
+    // More than one Pick and one Drop in the new-order window: the whole stop list goes on (a new order only).
+    var extra = fresh && p.stops && p.stops.length >= 2 ? p.stops : null;
+    if (!extra) return row;
+    return routeSaveNow(o.id, extra.map(function (st) { return { stop_type: st.stop_type, location_id: st.location_id || null, appt: st.appt || "" }; }))
+      .then(function () { return row; }, function (e) { toast("The order was made, but its extra stops weren't saved: " + e.message, true); return row; });
   }).then(function (row) { return { o: Object.assign(o, row || {}), n: {} }; });
 }
 /* A name typed in a Pick/Drop box that wasn't picked from the list or added yet. Redraws used to wipe it silently (or it sat
@@ -416,7 +431,7 @@ function renderLocSuggest(inp, force) {
   var qd = /\d/.test(qv) ? qv.replace(/[\s\-.()\/]+/g, "") : "";
   if (qd.length < 3) qd = "";
   var matches = !qv ? [] : DB.locations.filter(function (l) {
-    var hay = [l.name, l.address, l.city, l.state, l.postal_code, l.phone, l.notes].filter(Boolean).join(" ").toLowerCase();
+    var hay = [l.name, l.address, l.city, l.state, l.postal_code, l.phone, l.notes, locChipName(l)].filter(Boolean).join(" ").toLowerCase();   // chip name too: "RFP" finds every Roseburg place
     return hay.indexOf(qv) >= 0 || (qd && hay.replace(/[\s\-.()\/]+/g, "").indexOf(qd) >= 0);
   }).slice(0, 8);
   var html = matches.map(function (l) {
@@ -591,11 +606,10 @@ function openTransferOrder(o) {
 
   // Pickup and Drop from the Pick/Drop List (optional); a location's Map picture shows as a button here and on the driver's chip.
   var maps = dvStoreMapBtn(o);
-  h += '<div><div class="sec-h">Pickup / Drop</div><div class="fields xfer-pd">' +
-    "<label>Pickup</label>" + locCombo(o.id, "pickup_location_id", o.pickup_location_id, null) +
-    "<label>Drop</label>" + locCombo(o.id, "delivery_location_id", o.delivery_location_id, null) +
-    (maps ? '<label>Maps</label><div class="xfer-maps">' + maps + "</div>" : "") +
-    "</div></div>";
+  // The same Pickup / Drop block as every other order (one Pick, one Drop).
+  h += '<div><div class="sec-h">Pickup / Drop</div>' + routeSectionHtml(o, {}, false, { simple: true }) +
+    (maps ? '<div class="fields xfer-pd" style="margin-top:8px"><label>Maps</label><div class="xfer-maps">' + maps + "</div></div>" : "") +
+    "</div>";
 
   h += '<div><div class="sec-h">Mileage / transfer cost</div><div class="fields">' +
     frFld("miles", "Miles", o.miles, "") +

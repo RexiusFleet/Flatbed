@@ -1511,13 +1511,6 @@ th.tsortable:hover{color:var(--ink);background:var(--panel)}
 .rt-tog:disabled{cursor:default}
 .route-tbl td.rt-type{padding:5px 4px}
 .route-tbl .loc-in.loc-address{font-size:var(--fs-label)}
-/* Clicking into an Address box widens it over the cells to its right, so the whole address shows. It widens IN PLACE (stays in
-   the row, same height): lifting it out of the row (position:absolute) emptied its cell and shifted the row, so the next click
-   near Name / Address landed in the other box and the two swapped back and forth (2026-12-09). */
-.route-tbl td[data-rtcol="1"]{position:relative;overflow:visible}
-.route-tbl td[data-rtcol="1"] .loccombo{position:static}
-.route-tbl td[data-rtcol="1"] .loc-in.loc-address:focus{position:relative;width:max(100%,360px);z-index:4;background:var(--panel);
-  box-shadow:inset 0 0 0 2px var(--focus),0 4px 14px rgba(0,0,0,.14);border-radius:var(--r-sm)}
 .rt-seg button:disabled:not(.on){opacity:.45}
 .route-tbl .loccombo .loc-in{border:0;border-radius:0;background:transparent;padding:7px 8px 2px;font-weight:600}
 .route-tbl .loccombo .loc-in:focus{outline:none;box-shadow:inset 0 0 0 2px var(--focus)}
@@ -2551,3 +2544,83 @@ body:not(.driver-app) .dropchip .leg-nums{font-family:var(--mono);font-size:var(
       linear-gradient(to right,rgba(0,0,0,.2),transparent) left center/12px 100% no-repeat scroll,
       linear-gradient(to left,rgba(0,0,0,.2),transparent) right center/12px 100% no-repeat scroll,var(--panel)}
 }
+
+/* A pick or drop that needs an appointment (Pick/Drop List, Appointment = Yes): amber until one is typed, quiet after. */
+.rt-addr.rt-apptreq,.afr-need{color:var(--warn);font-weight:600}
+.rt-addr.rt-apptreq.set,.afr-need.set{color:var(--ink-3);font-weight:400}
+.afr-need{font-size:var(--fs-label);margin-top:3px}
+.route-tbl td.rt-appt .cell-i.appt-need{box-shadow:inset 0 0 0 1px var(--warn)}
+.route-tbl td.rt-appt .cell-i.appt-need:focus{box-shadow:inset 0 0 0 2px var(--focus)}
+.afr-appt input.appt-need{border-color:var(--warn)}
+
+/* ── One Pickup / Drop block for every order (2026-12-15) ──────────────────────────────────────────────────
+   The Place cell: the name is a box (shaded, outlined: click it and type), then the street and "City, ST ZIP", then what the
+   Pick/Drop List says about appointments there (required, dock hours, the place's notes with clickable links). */
+.route-tbl td.rt-place{padding:6px 7px 7px}
+.route-tbl td.rt-place .loccombo .loc-in{border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--panel-2);padding:4px 7px;font-weight:650;height:auto;cursor:text}
+.route-tbl td.rt-place .loccombo .loc-in:hover{border-color:var(--ink-3)}
+.route-tbl td.rt-place .loccombo .loc-in:focus{background:var(--panel);border-color:var(--focus);box-shadow:0 0 0 1px var(--focus)}
+.route-tbl td.rt-place .loccombo .loc-in[data-suggested]{border:1px dashed var(--focus);font-style:italic;font-weight:400}
+.route-tbl td.rt-place .rt-addr{padding:3px 1px 0;font-size:var(--fs-label);color:var(--ink-2);line-height:1.4}
+.route-tbl td.rt-place .rt-addr.rt-apptreq{color:var(--warn);font-weight:600}
+.route-tbl td.rt-place .rt-addr.rt-apptreq span{font-weight:400;color:var(--ink-2)}
+.route-tbl td.rt-place .rt-addr.rt-apptreq.set{color:var(--ink-3);font-weight:400}
+.route-tbl td.rt-place .rt-addr.rt-unsaved{color:var(--warn);font-weight:600}
+.rt-addr.rt-note{white-space:pre-wrap;overflow-wrap:anywhere}
+.rt-addr.rt-note a{color:var(--brand);text-decoration:underline}
+.route-tbl td.rt-phone,.route-tbl td.rt-appt{vertical-align:middle}
+@media(max-width:560px){.route-tbl th.rt-phone-h,.route-tbl td.rt-phone{display:none}}
+/* The new-order form (afFormHtml): its boxes, then the same stop list. Wide (the Blank tab): two boxes a row. */
+.af-review input[type=checkbox]{width:auto}
+.af-review .sec-h{margin:12px 0 6px}
+.af-review .sec-h:first-of-type{margin-top:0}
+.af-review .fields{grid-template-columns:118px minmax(0,1fr)}
+.af-review.afr-wide .fields{grid-template-columns:118px minmax(0,1fr) 96px minmax(0,1fr)}
+.af-review.afr-wide .fields .afr-full{grid-column:2 / -1}
+.afr-ticks{display:flex;gap:16px;flex-wrap:wrap;font-size:var(--fs-body-sm)}
+.af-review .fields label.afr-tick{display:flex;align-items:center;gap:6px;font:inherit;font-size:var(--fs-body-sm);letter-spacing:0;text-transform:none;color:var(--ink-2)}
+.af-review .afr-tbl input.cell-i{border:0;border-radius:0;background:transparent}
+.af-review .afr-tbl td.rt-place .loccombo .loc-in{min-height:0;font-size:var(--fs-body-sm)}
+.afr-phone{padding:7px 8px;font-size:var(--fs-body-sm);font-variant-numeric:tabular-nums;color:var(--ink-2);overflow-wrap:anywhere}
+.loc-opt .afr-apt{font-style:normal;font-weight:600;color:var(--warn);font-size:var(--fs-caption);margin-left:6px;text-transform:uppercase;letter-spacing:.04em}
+/* New External Order window (nxoOpen): the Sign window's frame; the way in (Rate Con / Paste Text / Blank) as tabs in its top bar. */
+.nxo-win{width:min(1180px,100%);height:min(860px,100%)}
+.nxo-win.solo{width:min(760px,100%)}
+.nxo-tabs{flex:none}
+.nxo-tabs button{flex:none;padding:4px 12px;font-weight:600}
+.nxo-tabs button.on{background:var(--brand);color:var(--brand-ink)}
+.nxo-body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.nxo-win.solo .nxo-body{grid-template-columns:minmax(0,1fr)}
+.nxo-src{display:flex;flex-direction:column;min-width:0;min-height:0;border-right:1px solid var(--rule-2);background:var(--panel-2)}
+.nxo-src-hd{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--rule);font-size:var(--fs-label);color:var(--ink-2)}
+.nxo-src textarea{flex:1;min-height:0;margin:12px;resize:none;border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--panel);color:var(--ink);font:inherit;font-size:var(--fs-body-sm);line-height:1.5;padding:10px}
+.nxo-src textarea:focus{outline:none;border-color:var(--focus)}
+.nxo-dropwrap{flex:1;display:grid;place-items:center;padding:18px}
+.nxo-dropwrap .no-pick{max-width:340px;background:var(--panel)}
+.nxo-sum{font-size:var(--fs-label);color:var(--ink-3)}
+/* the rate con (PDF) window: room for the stop list beside the PDF; the Phone column gives way */
+@media(min-width:901px){.sgn-body{grid-template-columns:minmax(0,1fr) 460px}}
+#sgn .sgn-side .afr-tbl th.rt-phone-h,#sgn .sgn-side .afr-tbl td.rt-phone{display:none}
+/* Add Location opened from one of these windows sits above it */
+body:has(> .sgn) #modal.on{z-index:340;background:rgba(0,0,0,.35)}
+@media(max-width:900px){
+  .nxo-body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);overflow:auto}
+  .nxo-src{border-right:0;border-bottom:1px solid var(--rule-2)}
+  .nxo-src textarea{min-height:120px}
+  .af-review.afr-wide .fields{grid-template-columns:118px minmax(0,1fr)}
+  .nxo .sgn-hd{flex-wrap:wrap}
+}
+/* Chip names (2026-12-15): the route line is "Pick" then "-> Drop"; each half stays whole, and the Drop drops to a second
+   line only when the two don't fit side by side. */
+.chip .route-line .rl-part{display:inline-block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:top}
+.cn-tbl input.cell-i::placeholder{font-style:italic;font-weight:400;color:var(--ink-3)}
+.cn-note{font-size:var(--fs-label);color:var(--ink-3);margin:0 0 8px}
+.cn-wrap{max-height:min(60vh,560px);overflow:auto;border:1px solid var(--rule-2);border-radius:var(--r-md)}
+.cn-tbl{width:100%;table-layout:fixed}
+.cn-tbl th{position:sticky;top:0;z-index:1}
+.cn-tbl td{padding:0 8px;height:30px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-bottom:1px solid var(--rule)}
+.cn-tbl td.cn-n{text-align:right;color:var(--ink-2)}
+.cn-tbl td.cn-in{padding:0;border-left:1px solid var(--rule)}
+.cn-tbl td.cn-in input.cell-i{height:30px;padding:0 8px;font-weight:600}
+.cn-tbl td.cn-in input.cell-i:focus{outline:none;box-shadow:inset 0 0 0 2px var(--focus)}
+#modal .modal-hd:has(#cn-sort){display:flex;align-items:center;gap:10px}

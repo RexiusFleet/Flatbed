@@ -59,16 +59,41 @@ function tcolSet(th, w) {
   tcolApply(th, w);
   positionFillHandle();
 }
+/* Dragging a column edge near the side of the list slides the list along with it, so the last column can be widened past
+   what is on screen (and a wide one narrowed back) in one drag. Used by the order lists here and the Database grids
+   (07-events.js). `apply(d)` sets the width for a drag of d pixels; the slide is added to d so the edge stays under the pointer. */
+function colDragScroll(th, startX, apply) {
+  var sc = th.parentElement, x = startX, push = 0, raf = 0, EDGE = 56;
+  while (sc && sc !== document.body && !(/(auto|scroll)/.test(getComputedStyle(sc).overflowX) && sc.scrollWidth >= sc.clientWidth)) sc = sc.parentElement;
+  if (!sc || sc === document.body) sc = null;
+  function tick() {
+    raf = 0; if (!sc) return;
+    var r = sc.getBoundingClientRect(), v = 0;
+    if (x > r.right - EDGE) v = Math.min(28, Math.ceil((x - (r.right - EDGE)) / 3) + 2);
+    else if (x < r.left + EDGE && sc.scrollLeft > 0) v = -Math.min(28, Math.ceil((r.left + EDGE - x) / 3) + 2);
+    if (!v) return;
+    if (v > 0) apply(x - startX + push + v);            // make the room first, then slide into it
+    var was = sc.scrollLeft; sc.scrollLeft = was + v; push += sc.scrollLeft - was;
+    apply(x - startX + push);
+    raf = requestAnimationFrame(tick);
+  }
+  return {
+    move: function (ev) { x = ev.clientX; apply(x - startX + push); if (!raf) raf = requestAnimationFrame(tick); },
+    stop: function () { if (raf) cancelAnimationFrame(raf); raf = 0; sc = null; }
+  };
+}
 document.addEventListener("pointerdown", function (e) {
   var handle = e.target.closest && e.target.closest(".col-resize"), th = tcolEdgeTh(handle); if (!th) return;
   e.preventDefault(); e.stopPropagation();
   var startX = e.clientX, startW = Math.round(th.getBoundingClientRect().width), w = startW;
   document.body.style.cursor = "col-resize"; th.classList.add("resizing");
-  function mv(ev) {
-    w = Math.max(48, Math.min(900, Math.round(startW + ev.clientX - startX)));
+  var drag = colDragScroll(th, startX, function (d) {
+    w = Math.max(48, Math.min(900, Math.round(startW + d)));
     tcolApply(th, w);   // grows the table, never the neighbours
-  }
+  });
+  var mv = drag.move;
   function up() {
+    drag.stop();
     document.removeEventListener("pointermove", mv); document.removeEventListener("pointerup", up); document.removeEventListener("pointercancel", up);
     document.body.style.cursor = ""; th.classList.remove("resizing");
     if (w !== startW) { if (w === +th.dataset.tcoldef) delete TCOLW[th.dataset.tcol]; else TCOLW[th.dataset.tcol] = w; tcolSave(); positionFillHandle(); }

@@ -94,8 +94,35 @@ function routeAddr(l) {
 }
 /* A stop's phone: the place's phone on the Pick/Drop List. Typing in the Phone box saves it to the place. */
 function stopPhone(o, locId) { var l = locId ? locById(locId) : null; return l && l.phone ? String(l.phone).trim() : ""; }
-function routeSectionHtml(o, sug, locked) {
-  var oid = o.id, stops = drawerRouteStops(o), custom = o.route_mode === "custom";
+/* The lines under a place's name, the same wherever a pick or drop is shown as a block (side window, new-order window):
+   street, then "City, ST ZIP". */
+function locAddrLinesHtml(l) {
+  if (!l) return "";
+  var cs = [[l.city, l.state].filter(Boolean).join(", "), l.postal_code].filter(Boolean).join(" ");
+  return [l.address, cs].filter(Boolean).map(esc).join("<br>");
+}
+// Text with its emails and web links made clickable (a place's Notes: the email or page used to set an appointment).
+function linkifyHtml(t) {
+  return esc(t).replace(/(https?:\/\/[^\s<]+[^\s<.,;:)])|([\w.+-]+@[\w-]+(?:\.[\w-]+)+)/gi, function (m, url, mail) {
+    return url ? '<a href="' + url + '" target="_blank" rel="noopener">' + url + "</a>" : '<a href="mailto:' + mail + '">' + mail + "</a>";
+  });
+}
+/* What the Pick/Drop List says about getting in: for a place marked Appointment = Yes, "Appointment required", its Dock Hours
+   and its Notes in full (links and emails clickable); for any other place just its dock hours. hasAppt: an appointment is
+   already typed for this stop, so the line goes quiet. */
+function locApptHtml(l, hasAppt) {
+  if (!l) return "";
+  var dock = String(l.appointment_note || "").trim(), notes = String(l.notes || "").trim();
+  if (!locNeedsAppt(l)) return dock ? '<div class="rt-addr rt-apptreq set">Dock hours ' + esc(dock) + "</div>" : "";
+  return '<div class="rt-addr rt-apptreq' + (hasAppt ? " set" : "") + '">Appointment required' + (dock ? "<span> · Dock hours " + esc(dock) + "</span>" : "") + "</div>" +
+    (notes ? '<div class="rt-addr rt-note">' + linkifyHtml(notes) + "</div>" : "");
+}
+/* opts.simple: a bag order or internal freight. Same block, always one Pick and one Drop (no extra stops, no reordering);
+   opts.dropFallback: a place shown as the Drop while the order has none of its own (a bag order's customer). */
+function routeSectionHtml(o, sug, locked, opts) {
+  opts = opts || {}; sug = sug || {};
+  var oid = o.id, stops = drawerRouteStops(o), custom = o.route_mode === "custom" && !opts.simple;
+  if (opts.simple) { stops = stops.slice(0, 2); locked = false; }
   // Delivered/billed multi-stop routes are read-only (the database protects history). A normal order stays editable.
   if (locked && custom) {
     return '<div class="route-summary">' + stops.map(function (s, i) {
@@ -109,29 +136,36 @@ function routeSectionHtml(o, sug, locked) {
   // another cell, or click the row number, to select several and copy them all. Typing in Name, Address or Phone (no place
   // yet) searches the Pick/Drop List by that.
   var h = '<div class="grid-wrap route-wrap"><table class="data route-tbl" data-rtoid="' + oid + '"><thead><tr><th class="rowgut-h" style="width:26px">#</th>' +
-    '<th style="width:54px">Type</th><th style="width:27%">Name</th><th>Address</th><th style="width:116px">Phone</th><th style="width:17%">Appt</th></tr></thead><tbody>';
+    '<th style="width:54px">Type</th><th>Place</th><th class="rt-phone-h" style="width:112px">Phone</th><th style="width:21%">Appt</th></tr></thead><tbody>';
   stops.forEach(function (st, i) {
-    var l = st.location_id ? locById(st.location_id) : null, isP = st.stop_type === "pickup", lockType = i === 0 || locked;
+    var fb = !st.location_id && i === 1 && opts.dropFallback ? opts.dropFallback : null;
+    var l = st.location_id ? locById(st.location_id) : fb, isP = st.stop_type === "pickup", lockType = i === 0 || locked || !!opts.simple;
     var field = custom ? "stop:" + i : (i === 0 ? "pickup_location_id" : "delivery_location_id");
     var suggest = custom ? null : (i === 0 ? sug.pickup : sug.delivery);
-    var canDrag = i >= 1 && !locked;
-    var rowCls = "rt-row" + (sel === i ? " rt-sel" : "");
+    var canDrag = i >= 1 && !locked && !opts.simple;
+    var rowCls = "rt-row" + (sel === i ? " rt-sel" : ""), needAppt = locNeedsAppt(l);
     h += '<tr class="' + rowCls + '" data-rtrow="' + i + '"><td class="rowgut' + (sel === i ? " on" : "") + (canDrag ? " rt-drag" : "") + '" data-rtsel="' + i + '"' +
       (canDrag ? ' draggable="true" title="Click to select this row (Cmd+C copies it), drag to reorder"' : ' title="Click to select this row (Cmd+C copies it)"') + ">" + (i + 1) + "</td>" +
       // One button: shows this stop's type, a click switches Pick <-> Drop (the first stop is always the Pick)
       '<td class="rt-type"><button type="button" tabindex="-1" class="rt-tog ' + (isP ? "pick" : "drop") + '" data-routetype="' + i + "|" + (isP ? "delivery" : "pickup") + '"' +
         (lockType ? " disabled" : ' title="Click to make it a ' + (isP ? "Drop" : "Pick") + '"') + ">" + (isP ? "Pick" : "Drop") + "</button></td>" +
-      '<td class="rt-loc" data-rtcol="0">' + locCombo(oid, field, st.location_id, suggest) +
-        (locTyped(oid, field, st.location_id) != null ? '<div class="rt-addr rt-unsaved">Not set: pick it from the list, or + Add New Location</div>' : "") + "</td>" +
-      '<td class="rt-loc" data-rtcol="1"' + (l && routeAddr(l) ? ' title="' + esc(routeAddr(l)) + '"' : "") + ">" + locCombo(oid, field, st.location_id, null, "address") + "</td>" +
+      // Place: the name (a box: click it and type to search the Pick/Drop List or add a place), its street and "City, ST ZIP",
+      // then what the list says about appointments there.
+      '<td class="rt-loc rt-place" data-rtcol="0"' + (l ? ' data-rtfull="' + esc([l.name, routeAddr(l)].filter(Boolean).join(", ")) + '"' : "") + ">" + locCombo(oid, field, l ? l.id : null, suggest) +
+        (locTyped(oid, field, st.location_id) != null ? '<div class="rt-addr rt-unsaved">Not on the Pick/Drop List yet. Click the name to add it.</div>' : "") +
+        (l && locAddrLinesHtml(l) ? '<div class="rt-addr rt-lines">' + locAddrLinesHtml(l) + "</div>" : "") +
+        (fb ? '<div class="rt-addr">The customer\'s own address</div>' : "") +
+        locApptHtml(l, !!st.appt) + "</td>" +
       // Phone: with a place set it is that place's phone (typing saves it to the Pick/Drop List); with none it searches by phone.
-      '<td class="rt-phone" data-rtcol="2">' + (l ? '<input class="cell-i" type="text" maxlength="40" data-stopphone="' + i + '" data-locid="' + esc(st.location_id) +
-        '" placeholder="Phone" value="' + esc(stopPhone(o, st.location_id)) + '" title="Saves to ' + esc(l.name) + ' on the Pick/Drop List">'
+      '<td class="rt-phone" data-rtcol="1">' + (l ? '<input class="cell-i" type="text" maxlength="40" data-stopphone="' + i + '" data-locid="' + esc(l.id) +
+        '" placeholder="Phone" value="' + esc(stopPhone(o, l.id)) + '" title="Saves to ' + esc(l.name) + ' on the Pick/Drop List">'
         : locCombo(oid, field, null, null, "phone")) + "</td>" +
-      '<td class="rt-appt" data-rtcol="3"><input class="cell-i" type="text" maxlength="120" data-stopappt="' + i + '" value="' + esc(st.appt || "") + '">' +
+      '<td class="rt-appt" data-rtcol="2"><input class="cell-i' + (needAppt && !st.appt ? " appt-need" : "") + '" type="text" maxlength="120" data-stopappt="' + i + '" value="' + esc(st.appt || "") + '"' +
+        (needAppt ? ' placeholder="Required" title="' + esc(l.name + ": " + locApptNote(l)) + '"' : "") + ">" +
         "</td></tr>";
   });
   h += "</tbody></table></div>";
+  if (opts.simple) return h;
   if (!locked) {
     h += '<div class="rt-tools"><button class="btn sm" data-stop-add="1">+ Add Stop</button>' +
       '<span class="rt-hint">' + (sel != null ? "Row " + (sel + 1) + " selected: press Delete to remove it" : "Drag a row number to reorder, or click it and press Delete") + "</span></div>";
@@ -192,7 +226,169 @@ function routeSaveNow(oid, stops) {
   return api("order/route", { order_id: oid, stops: clean, route_mode: simple ? "simple" : "custom" })
     .then(function () { return simple ? api("order/update", { id: oid, pick_appt_text: stops[0].appt || "", drop_appt_text: stops[1].appt || "" }) : null; });
 }
+/* ── Chip names ───────────────────────────────────────────────────────────────────────────────────────────
+   The short name a load chip shows for a place ("SPI Eugene"), dashboard only (drivers never get it). It is the Chip Name
+   typed for the place (Pick/Drop List column, locations.custom.c_chip_name) or, with none typed, a guess:
+   1. a tag the name ends with after a dash ("Sierra Pacific Eugene - SPI") + the city: "SPI Eugene";
+   2. what was typed for another place of the same company: once one Roseburg place is "RFP Dillard", every other place whose
+      name starts the same way is "RFP " + its city;
+   3. otherwise the start of the name up to its first filler word (Lumber, Products, Co, a number...) + the city.
+   The place search matches chip names too, so typing "RFP" lists every Roseburg place. */
+var CHIP_FILLER = /^(lumber|forest|products?|company|co|inc|llc|corp|corporation|ltd|industries|industrial|trading|group|the|of|and|&|#?\d[\w-]*)$/i;
+function locChipTyped(l) { return l ? String((l.custom || {}).c_chip_name || "").trim() : ""; }
+function chipWords(s) { return String(s || "").replace(/[,.()]/g, " ").split(/\s+/).filter(Boolean); }
+// The company part of a name: its words up to the first filler word, without the city ("Hampton Lumber 12 Randle" -> "Hampton").
+function locChipBase(l) {
+  var name = String(l.name || "").replace(/\s+-\s+\S.*$/, ""), city = String(l.city || "").trim().toLowerCase();
+  var cw = chipWords(city), w = chipWords(name), out = [];
+  for (var i = 0; i < w.length; i++) {
+    if (CHIP_FILLER.test(w[i])) { if (out.length) break; continue; }
+    if (cw.length && w.slice(i, i + cw.length).join(" ").toLowerCase() === cw.join(" ")) { if (out.length) break; i += cw.length - 1; continue; }
+    out.push(w[i]);
+    if (out.join(" ").length >= 16) break;
+  }
+  return out.join(" ") || w[0] || "";
+}
+var CHIP_LEARN = { src: null, map: {} };
+// company part (lower case) -> the short form typed for one of its places ("roseburg" -> "RFP")
+function chipLearned() {
+  if (CHIP_LEARN.src === DB.locations) return CHIP_LEARN.map;
+  var map = {};
+  (DB.locations || []).forEach(function (l) {
+    var t = locChipTyped(l); if (!t) return;
+    var city = String(l.city || "").trim(), short = t;
+    if (city && t.toLowerCase().slice(-city.length) === city.toLowerCase()) short = t.slice(0, t.length - city.length).replace(/[\s,]+$/, "");
+    var key = locChipBase(l).toLowerCase();
+    if (short && key && !map[key]) map[key] = short;
+  });
+  CHIP_LEARN = { src: DB.locations, map: map };
+  return map;
+}
+function chipLearnReset() { CHIP_LEARN.src = null; }
+function locChipGuess(l) {
+  if (!l) return "";
+  var name = String(l.name || "").trim(), city = String(l.city || "").trim();
+  var tag = /\s+-\s+([A-Za-z0-9&]{2,8})\s*$/.exec(name), base = locChipBase(l);
+  var short = tag ? tag[1] : (chipLearned()[base.toLowerCase()] || base);
+  if (!city) return short;
+  // the name already says the city, or its last word ("Hydro Dalles" in The Dalles): no city added
+  var last = chipWords(city).pop().toLowerCase();
+  if (!tag && short.toLowerCase().indexOf(last) >= 0) return short;
+  return short ? short + " " + city : city;
+}
+function locChipName(l) { return locChipTyped(l) || locChipGuess(l); }
+// Saves a place's Chip Name (empty = back to the guess). The place is updated at once so chips and guesses follow.
+function locChipSave(locId, text) {
+  var l = locById(locId); if (!l) return Promise.resolve();
+  var v = String(text || "").trim();
+  if (v === locChipTyped(l)) return Promise.resolve();
+  return api("row/custom", { table: "locations", id: locId, key: "c_chip_name", value: v }).then(function () {
+    l.custom = Object.assign({}, l.custom || {}); if (v) l.custom.c_chip_name = v; else delete l.custom.c_chip_name;
+    chipLearnReset();
+  });
+}
+/* Chip Names window (Database -> Pick/Drop List -> Chip Names): the places loads actually go to, busiest first (or the companies
+   with the most places first), each with its Chip Name box. Gray text is the guess; typing one company's short form once
+   ("RFP Dillard") changes the guess for its other places as you go. Each box saves when you leave it. */
+var CHIPWIN = { sort: "loads" };
+function chipNamesRows() {
+  var n = {};
+  orders().forEach(function (o) {
+    if (!isExt(o) || o.is_transfer) return;
+    var ids = o.route_mode === "custom" ? orderStops(o.id).map(function (x) { return x.location_id; }) : [o.pickup_location_id, o.delivery_location_id];
+    ids.forEach(function (id) { if (id) n[id] = (n[id] || 0) + 1; });
+  });
+  var co = {};
+  (DB.locations || []).forEach(function (l) { if (l.party_id) return; var k = locChipBase(l).toLowerCase(); co[k] = (co[k] || 0) + 1; });
+  var rows = (DB.locations || []).filter(function (l) { return !l.party_id || n[l.id]; }).map(function (l) {
+    return { l: l, loads: n[l.id] || 0, co: co[locChipBase(l).toLowerCase()] || 1 };
+  });
+  rows.sort(CHIPWIN.sort === "company"
+    ? function (a, b) { return b.co - a.co || locChipBase(a.l).localeCompare(locChipBase(b.l)) || b.loads - a.loads; }
+    : function (a, b) { return b.loads - a.loads || String(a.l.name).localeCompare(String(b.l.name)); });
+  return rows;
+}
+function chipNamesBodyHtml() {
+  var rows = chipNamesRows(), named = rows.filter(function (r) { return locChipTyped(r.l); }).length;
+  return '<p class="cn-note">' + named + " of " + rows.length + " places have a name typed. The rest show the guess in gray until you type one. Only you see these: drivers still get the city.</p>" +
+    '<div class="grid-wrap cn-wrap"><table class="data cn-tbl"><thead><tr><th>Place</th><th style="width:150px">City</th><th style="width:64px">Loads</th><th style="width:190px">Chip Name</th></tr></thead><tbody>' +
+    rows.slice(0, 400).map(function (r) {
+      var l = r.l;
+      return "<tr><td>" + esc(l.name) + "</td><td>" + esc([l.city, l.state].filter(Boolean).join(", ")) + '</td><td class="cn-n">' + (r.loads || "") + "</td>" +
+        '<td class="cn-in"><input class="cell-i" type="text" maxlength="24" data-chipname="' + esc(l.id) + '" value="' + esc(locChipTyped(l)) + '" placeholder="' + esc(locChipGuess(l)) + '"></td></tr>';
+    }).join("") + "</tbody></table></div>";
+}
+function chipNamesModal() {
+  openModal('<div class="modal-hd"><h2>Chip Names</h2><span style="flex:1"></span><div class="rt-seg nxo-tabs" id="cn-sort">' +
+    '<button type="button" data-cnsort="loads"' + (CHIPWIN.sort === "loads" ? ' class="on"' : "") + '>Most Loads</button>' +
+    '<button type="button" data-cnsort="company"' + (CHIPWIN.sort === "company" ? ' class="on"' : "") + ">Biggest Companies</button></div></div>" +
+    '<div class="modal-body" id="cn-body">' + chipNamesBodyHtml() + "</div>" +
+    '<div class="modal-ft"><button class="btn" id="modal-cancel">Close</button></div>');
+  var m = $("#modal"); if (m) m.classList.add("wide-modal");
+}
+document.addEventListener("click", function (e) {
+  var t = e.target.closest && e.target.closest("#chip-names-open,[data-cnsort]"); if (!t) return;
+  if (t.id === "chip-names-open") { chipNamesModal(); return; }
+  CHIPWIN.sort = t.dataset.cnsort; chipNamesModal();
+});
+/* Right-click a stop's place (side window or the new-order window): copy its name, address or phone, paste a name in to
+   search, or edit its chip name. */
+function locChipEditModal(locId) {
+  var l = locById(locId); if (!l) return;
+  openModal('<div class="modal-hd"><h2>Chip Name</h2></div><div class="modal-body">' +
+    '<p class="cn-note">The short name the load chip shows for <b>' + esc(l.name) + "</b>. Only you see it; drivers still get the city. Leave it empty to use the guess.</p>" +
+    '<label class="mf"><span>Chip Name</span><input id="chip-edit-in" type="text" maxlength="24" autocomplete="off" value="' + esc(locChipTyped(l)) + '" placeholder="' + esc(locChipGuess(l)) + '"></label></div>' +
+    '<div class="modal-ft"><button class="btn" id="modal-cancel">Cancel</button><button class="btn pri" id="chip-edit-save" data-loc="' + esc(locId) + '">Save</button></div>');
+  setTimeout(function () { var i = $("#chip-edit-in"); if (i) { i.focus(); i.select(); } }, 0);
+}
+function locChipEditSave() {
+  var b = $("#chip-edit-save"), i = $("#chip-edit-in"); if (!b || !i) return;
+  locChipSave(b.dataset.loc, i.value).then(function () {
+    closeModal(); render(); if (DRAWER_OID && $("#drawer.on")) refreshDrawerChipPreview(); toast("Chip name saved");
+  }).catch(function (err) { toast(err.message, true); });
+}
+document.addEventListener("click", function (e) { if (e.target.closest && e.target.closest("#chip-edit-save")) locChipEditSave(); });
+document.addEventListener("keydown", function (e) { if (e.key === "Enter" && e.target && e.target.id === "chip-edit-in") { e.preventDefault(); e.stopPropagation(); locChipEditSave(); } }, true);
+document.addEventListener("contextmenu", function (e) {
+  var td = e.target.closest && e.target.closest(".route-tbl td.rt-place"); if (!td) return;
+  var box = td.querySelector("input[data-locid]"), l = box && box.dataset.locid ? locById(box.dataset.locid) : null;
+  e.preventDefault(); e.stopPropagation();
+  var copy = function (text, what) {
+    (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () { toast("Copied " + what); }, function () { toast("Couldn't copy here.", true); });
+  };
+  var items = [];
+  if (l) {
+    items.push({ label: "Copy name", run: function () { copy(l.name || "", "the name"); } });
+    if (routeAddr(l)) items.push({ label: "Copy address", run: function () { copy(routeAddr(l), "the address"); } });
+    if (routeAddr(l)) items.push({ label: "Copy name and address", run: function () { copy([l.name, routeAddr(l)].filter(Boolean).join(", "), "the name and address"); } });
+    if (l.phone) items.push({ label: "Copy phone", run: function () { copy(String(l.phone).trim(), "the phone"); } });
+  }
+  if (box && !box.disabled) items.push({ label: "Paste and search", run: function () {
+    (navigator.clipboard && navigator.clipboard.readText ? navigator.clipboard.readText() : Promise.reject()).then(function (t) {
+      t = String(t || "").replace(/\s+/g, " ").trim(); if (!t) { toast("Nothing to paste.", true); return; }
+      box.focus(); box.value = t; box.dispatchEvent(new Event("input", { bubbles: true }));
+    }, function () { toast("Couldn't read the clipboard. Click the box and press Cmd+V.", true); });
+  } });
+  if (l) items.push({ label: "Edit chip name…", run: function () { locChipEditModal(l.id); } });
+  if (items.length) openMenu(e.clientX, e.clientY, items);
+}, true);
+/* A Chip Name box in the Chip Names window: saves when you leave it, then every other box's gray guess and the chips follow. */
+document.addEventListener("change", function (e) {
+  var inp = e.target.closest && e.target.closest("[data-chipname]"); if (!inp) return;
+  locChipSave(inp.getAttribute("data-chipname"), inp.value).then(function () {
+    [].forEach.call(document.querySelectorAll("[data-chipname]"), function (b) { var l = locById(b.getAttribute("data-chipname")); if (l) { b.placeholder = locChipGuess(l); if (b !== document.activeElement) b.value = locChipTyped(l); } });
+    render();
+  }).catch(function (err) { toast(err.message, true); });
+});
+// The route line of an external chip: "Pick -> Drop" on one line, the Drop on a second line only when the two don't fit.
+function chipRouteHtml(a, b, more) {
+  return '<span class="route-line"><span class="rl-part">' + esc(a) + '</span> <span class="rl-part">→ ' + esc(b) + (more ? " · " + esc(more) : "") + "</span></span>";
+}
 // A location picked in one of the stop boxes ("stop:<index>").
+// A place marked Appointment = Yes on the Pick/Drop List. The order's stop list and the new-order review window say so the
+// moment that place is the pick or the drop, with its dock hours.
+function locNeedsAppt(l) { return !!l && /^\s*y/i.test(String((l.custom || {}).c_appointment || "")); }
+function locApptNote(l) { return "Appointment required" + (l.appointment_note ? " · Dock hours " + l.appointment_note : ""); }
 function drawerStopPick(oid, field, locId, focusSel) {
   var o = order(oid); if (!o) return;
   var i = +field.split(":")[1], w = drawerRouteStops(o); if (!w[i]) return;
@@ -240,6 +436,7 @@ function rtPaintRange() {
 }
 function rtCellText(r, c) {
   var td = document.querySelector('#drawer .route-tbl tr[data-rtrow="' + r + '"] td[data-rtcol="' + c + '"]');
+  if (td && td.getAttribute("data-rtfull")) return td.getAttribute("data-rtfull");
   var inp = td && td.querySelector("input"); return inp ? inp.value.trim() : "";
 }
 document.addEventListener("mousedown", function (e) {
@@ -265,7 +462,7 @@ document.addEventListener("keydown", function (e) {
     r0 = Math.min(RT_RANGE.a.r, RT_RANGE.b.r); r1 = Math.max(RT_RANGE.a.r, RT_RANGE.b.r);
     c0 = Math.min(RT_RANGE.a.c, RT_RANGE.b.c); c1 = Math.max(RT_RANGE.a.c, RT_RANGE.b.c);
   } else if (!typing && ROUTE_SEL && ROUTE_SEL.oid === DRAWER_OID && document.querySelector("#drawer .route-tbl")) {
-    r0 = r1 = ROUTE_SEL.i; c0 = 0; c1 = 3;
+    r0 = r1 = ROUTE_SEL.i; c0 = 0; c1 = 2;
   } else return;   // a cell's own selected text: the browser copies it
   var lines = [];
   for (var r = r0; r <= r1; r++) { var cells = []; for (var c = c0; c <= c1; c++) cells.push(rtCellText(r, c)); lines.push(cells.join("\t")); }
@@ -644,13 +841,15 @@ function addLocationModal(typedText, target) {
   var dock = mfield("appointment_note", fieldLabel("pickdrop", "appointment_note", "Dock Hours"), "text");
   // Search (name or address) fills the boxes below; opened from a load, it starts with what was typed there.
   var find = '<label class="mf mf-find"><span>Search</span><input data-addrfind type="text" placeholder="Business name or address"></label>';
+  // Chip Name: the short name the load chip shows. Left empty it is guessed (the gray text, which follows the name and city as you type).
   var body = find + mfield("name", "Company Name", "text", { value: f.name }) +
+    mfield("c_chip_name", "Chip Name", "text", { placeholder: locChipGuess({ name: f.name, city: f.city }) }) +
     mfield("address", "Address", "text", { value: f.address }) +
     '<div class="mf-row csz">' + mfield("city", "City", "text", { value: f.city }) + mfield("state", "State", "text", { value: f.state }) +
     mfield("postal_code", "ZIP", "text", { value: f.zip }) + "</div>" +
     mfield("phone", "Phone", "text") +
     (apptHtml ? '<div class="mf-row">' + dock + apptHtml + "</div>" : dock) +
-    mfield("notes", "Notes", "text") + customFieldsHtml("pickdrop", ["c_appointment"]);
+    mfield("notes", "Notes", "text") + customFieldsHtml("pickdrop", ["c_appointment", "c_chip_name"]);
   openModal('<div class="modal-hd"><h2>Add Pick/Drop Location</h2></div>' +
     '<div class="modal-body">' + body + "</div>" +
     '<div class="modal-ft"><button class="btn" id="modal-cancel">Cancel</button>' +
@@ -660,6 +859,14 @@ function addLocationModal(typedText, target) {
   // first box still empty. Search is there to save typing, but nothing pops up unless you type in it (Nate).
   var first = ["name", "address", "city", "state", "postal_code"].filter(function (k) { return !f[k === "postal_code" ? "zip" : k]; })[0] || "phone";
   setTimeout(function () {
+    var chipBox = document.querySelector('#modal [data-cf="c_chip_name"]');
+    if (chipBox) { chipBox.maxLength = 24; chipBox.title = "The short name on the load chip (only you see it). Leave it empty to use the guess."; }
+    ["name", "city"].forEach(function (k) {
+      var el = document.querySelector('#modal [data-cf="' + k + '"]'); if (!el || !chipBox) return;
+      el.addEventListener("input", function () {
+        chipBox.placeholder = locChipGuess({ name: (document.querySelector('#modal [data-cf="name"]') || {}).value, city: (document.querySelector('#modal [data-cf="city"]') || {}).value });
+      });
+    });
     addrAutofill();
     var el = document.querySelector('#modal [data-cf="' + first + '"]');
     if (el) el.focus();

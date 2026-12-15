@@ -531,7 +531,7 @@ function apptHas(oid) {
 var NOTEPAD_ICON = '<svg class="notepad" width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 2h9v12h-9zM6 5.5h4M6 8h4M6 10.5h2.5"/></svg> ';
 /* ── Chip construction — built, never stored ─────────────────────────────── */
 function buildChip(o) {
-  var flags = [], notes = [], pnote = "", win = "anytime", title, line, route, nums;
+  var flags = [], notes = [], pnote = "", win = "anytime", title, line, route, nums, routeA = "", routeB = "", routeMore = "";
   /* Backfilled sheet rows (D65, extended D220) carry the raw sheet lane text
      and no broker/order number — show the lane text plainly, the way the old
      sheet read, instead of "(no broker) / NO ORDER #". */
@@ -553,9 +553,11 @@ function buildChip(o) {
        squeezed onto a single joined string (chipHtml's meta-2line-route
        branch below renders route/nums as two real lines). */
     var origin = locById(o.pickup_location_id), drop = locById(o.delivery_location_id);
-    var originTxt = origin && origin.city ? origin.city + (origin.state ? ", " + origin.state : "") : "?";
-    var dropTxt = drop && drop.city ? drop.city + (drop.state ? ", " + drop.state : "") : "?";
+    // The place's chip name ("SPI Eugene"): typed on the Pick/Drop List, or guessed (locChipName). Dashboard only.
+    var originTxt = (origin && locChipName(origin)) || "?";
+    var dropTxt = (drop && locChipName(drop)) || "?";
     route = originTxt + " → " + dropTxt;
+    routeA = originTxt; routeB = dropTxt; routeMore = o.route_mode === "custom" ? routeCompactLabel(o) : "";
     if (o.route_mode === "custom") route += " · " + routeCompactLabel(o);
     nums = (o.broker_load_no || "no load #") + " / " + (o.rexius_order_no || "no order #");
     line = route + " · " + nums;
@@ -586,7 +588,7 @@ function buildChip(o) {
     }
     pnote = o.notes || ""; // this dispatch's own private note, from the drawer — D34
   }
-  return { title: title, line: line, route: route, nums: nums, win: win, flags: flags, pnote: pnote,
+  return { title: title, line: line, route: route, routeA: routeA, routeB: routeB, routeMore: routeMore, nums: nums, win: win, flags: flags, pnote: pnote,
            note: notes.join(" · "), needsNumber: !o.rexius_order_no && !o.is_transfer };
 }
 function chipHtml(o, drag, extra, catColor, fmt, pushColor, pushed) {
@@ -662,7 +664,7 @@ function chipHtml(o, drag, extra, catColor, fmt, pushColor, pushed) {
         (o.pallet_count ? "<span>" + esc(o.pallet_count) + " PAL</span>" : "") +
         '<span class="nowrap">' + esc(o.rexius_order_no || "no order #") + "</span></div>"
     : (isExt(o) && !o.is_transfer)
-    ? '<div class="meta meta-2line meta-route"><span class="route-line">' + esc(ch.route) + "</span>" +
+    ? '<div class="meta meta-2line meta-route">' + chipRouteHtml(ch.routeA, ch.routeB, ch.routeMore) +
         // Rexius Order # first: it matters most (2026-12-10)
         '<span class="numln"><i>Rexius Order:</i> <b class="nowrap">' + esc(o.rexius_order_no || "none") + "</b></span>" +
         '<span class="numln"><i>Load #:</i> <b class="nowrap">' + esc(o.broker_load_no || "none") + "</b></span></div>"

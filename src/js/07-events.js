@@ -146,12 +146,15 @@ document.addEventListener("pointerdown", function (e) {
   var startX = e.clientX, oldW = fld && fld.width || Math.round(th.getBoundingClientRect().width);
   var startW = th.getBoundingClientRect().width, tblW = tbl ? tbl.getBoundingClientRect().width : 0, w = startW;
   document.body.style.cursor = "col-resize";
-  function mv(ev) {
-    var d = ev.clientX - startX; w = Math.max(48, Math.round(startW + d));
+  // near the side of the grid the grid slides along (colDragScroll, 18-trackers.js), so the last column can go past the screen
+  var drag = colDragScroll(th, startX, function (d) {
+    w = Math.max(48, Math.round(startW + d));
     th.style.width = w + "px";
     if (tbl) tbl.style.width = Math.round(tblW + (w - startW)) + "px";   // grow the table, not the neighbours
-  }
+  });
+  var mv = drag.move;
   function up() {
+    drag.stop();
     document.removeEventListener("pointermove", mv); document.removeEventListener("pointerup", up);
     document.body.style.cursor = "";
     if (Math.round(oldW) === w) { render(); return; }
@@ -663,18 +666,24 @@ document.addEventListener("click", function (e) {
     });
     if (!ld.name || !ld.name.trim()) { toast("Company Name is required", true); return; }
     if (ld.state && /^\s*[a-z]{2}\s*$/i.test(ld.state)) ld.state = ld.state.trim().toUpperCase();   // "or" -> "OR"
-    var locTarget = MODAL_LOC_TARGET, stopTarget = null, newLocId = null; MODAL_LOC_TARGET = null;
+    var locTarget = MODAL_LOC_TARGET, stopTarget = null, cbTarget = null, newLocId = null; MODAL_LOC_TARGET = null;
+    // Opened from the New External Order window: the new place is handed back to its stop row (no order exists yet).
+    if (locTarget && locTarget.cb) { cbTarget = locTarget; locTarget = null; }
     // A drawer stop box ("stop:…") finishes through the route save instead.
     if (locTarget && /^stop:/.test(locTarget.field)) { stopTarget = locTarget; locTarget = null; }
     var lkey = function (v) { return String(v || "").trim().toLowerCase().replace(/\s+/g, " "); };
     var ldup = (DB.locations || []).filter(function (l) {
       return lkey(l.name) === lkey(ld.name) && lkey(l.address) === lkey(ld.address) && lkey(l.city) === lkey(ld.city) && lkey(l.state) === lkey(ld.state);
     })[0];
-    if (ldup) { MODAL_LOC_TARGET = locTarget || stopTarget; toast("\u201c" + ldup.name + "\u201d is already on the Pick/Drop List with that address.", true); return; }
+    if (ldup) { MODAL_LOC_TARGET = locTarget || stopTarget || cbTarget; toast("\u201c" + ldup.name + "\u201d is already on the Pick/Drop List with that address.", true); return; }
     if (t.disabled) return; t.disabled = true;
     api("location", ld).then(function (loc) {
       newLocId = loc.id;
       return saveCustomFields("pickdrop", "locations", loc.id, ld).then(function () {
+        // Chip Name: saved here too while the Pick/Drop List has no Chip Name column yet (it is one of the place's extra values)
+        var chip = String(ld.c_chip_name || "").trim();
+        return chip && !gridCols("pickdrop").some(function (c) { return c.key === "c_chip_name"; }) ? api("row/custom", { table: "locations", id: loc.id, key: "c_chip_name", value: chip }) : null;
+      }).then(function () {
         // Opened from a drawer/tracker combo's "+Create" — finish the pick
         // too, so confirming this popup is the whole action (Nate: "add
         // locations to my pick and drop list right then and there").
@@ -683,7 +692,8 @@ document.addEventListener("click", function (e) {
         return api("order/update", body);
       });
     }).then(reload).then(function () {
-      closeModal(); toast(locTarget || stopTarget ? "Location added and set" : "Location added");
+      closeModal(); toast(locTarget || stopTarget || cbTarget ? "Location added and set" : "Location added");
+      if (cbTarget) { cbTarget.cb(newLocId); return; }
       var tgt = locTarget || stopTarget;
       if (tgt) delete LOC_TYPED[tgt.oid + "|" + tgt.field];
       // Carry on in that row's Appointment, like picking a place from the list does.
@@ -995,15 +1005,16 @@ document.addEventListener("click", function (e) {
   }
   if (t.dataset.copyOrder) { copyOrderRun(t.dataset.copyOrder); return; }
 });
-// Copy an order (side window, trackers, the Staging right-click menu): a new order with the same details, then open it.
+// Copy an order (side window, trackers, the Staging right-click menu): a new order with the same customer, picks and drops
+// and nothing else (no numbers, rate, notes: supabase/sql/2026-12-15_02), then open it.
 function copyOrderRun(oid) {
   if (typeof PLACE_INTO !== "undefined") PLACE_INTO = null;   // a copy is never the order a cell's New order was waiting for
   api("order/copy", { order_id: oid }).then(function (o) {
     return reload().then(function () {
       openOrder(o.id);
       toast(o.is_transfer ? "Copied as " + ((order(o.id) || o).transfer_no || "a new IF #") + "." :
-        (o.kind === "internal" ? "Copied — fill in the new order #." :
-          "Copied — fill in the new load # and order # when the rate comes in."));
+        (o.kind === "internal" ? "Copied the customer. Fill in the order # and pallets." :
+          "Copied the customer, picks and drops. Fill in the numbers and rate."));
     });
   }).catch(function (err) { toast(err.message, true); });
 }

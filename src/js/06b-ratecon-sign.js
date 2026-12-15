@@ -6,109 +6,144 @@
 function afFindExisting(p) {
   return orders().filter(function (o) { return isExt(o) && !o.is_transfer && ((p.solomon && o.rexius_order_no === p.solomon) || (p.load_no && o.broker_load_no === p.load_no)); })[0] || null;
 }
-function afStopVal(p, which, k) { var s = p[which]; return s && s[k] ? s[k] : ""; }
-/* The boxes of the review, shared by the small window (pasted text) and the wide window beside the PDF. */
+/* The boxes of a new external order, the same in every way of making one (rate con beside its PDF, pasted text, blank):
+   the order's own boxes, then the same Pickup / Drop block as the side window (afStopsHtml). */
 function afFormHtml(p) {
   var conf = (p.rc && p.rc.conf) || {};
   function row(label, key, val, opts) {
     opts = opts || {};
     var low = opts.low || (val === "" || val == null ? false : conf[key] === "check");
-    return "<label>" + esc(label) + '</label><div><input data-afr="' + key + '" value="' + esc(val == null ? "" : val) + '" placeholder="' + (opts.ph || (p._blank ? "" : "Not found")) + '"' +
+    return "<label>" + esc(label) + '</label><div' + (opts.full ? ' class="afr-full"' : "") + '><input data-afr="' + key + '"' + (opts.type ? ' type="' + opts.type + '"' : "") + ' value="' + esc(val == null ? "" : val) +
+      '" placeholder="' + (opts.ph != null ? opts.ph : (p._blank ? "" : "Not found")) + '"' +
       (opts.list ? ' list="' + opts.list + '"' : "") + (low ? ' class="afr-check" title="The reader was not sure of this one. Check it."' : "") + ' autocomplete="off">' +
       (opts.hint ? '<div class="afr-hint" id="afr-hint-' + opts.hint + '"></div>' : "") + "</div>";
   }
-  /* Pickup / Drop: the same Pick/Drop List search as the side window (name, street or city; arrows / Enter / Tab, or click).
-     A place that matches what was read is picked already. "+ Add New Location" opens the boxes for a new place, filled from
-     the rate con; it's added to the list when the order is created. The read address shows under the box for reference. */
-  function stop(which, label) {
-    var s = p[which] || {}, mt = (s.name || s.address) ? afMatchLocation(s) : null, loc = mt ? locById(mt.id) : null;
-    var read = [s.name, s.address, [s.city, s.state].filter(Boolean).join(" "), s.zip, s.phone].filter(Boolean).join(", ");
-    var nb = function (k, ph, extra) { return '<input data-afr="' + which + "." + k + '" value="' + esc(afStopVal(p, which, k)) + '" placeholder="' + ph + '"' + (extra || "") + ' autocomplete="off">'; };
-    return '<div class="afr-stop" data-afstop="' + which + '"><div class="sec-h">' + label + "</div>" +
-      '<div class="afr-loc-wrap"><input class="afr-loc" data-afloc="' + which + '" data-locid="' + (loc ? loc.id : "") + '" value="' + esc(loc ? loc.name : (s.name || "")) +
-        '" placeholder="Search Picks and Drops" autocomplete="off"><div class="addr-sug afr-sug" hidden></div></div>' +
-      (read ? '<div class="afr-read">Read: ' + esc(read) + "</div>" : "") +
-      '<div class="afr-new"' + (loc || !read ? " hidden" : "") + '><div class="afr-grid">' + nb("name", "Name") + nb("address", "Address") + nb("city", "City") +
-        '<div class="afr-row2">' + nb("state", "State", ' maxlength="2"') + nb("zip", "ZIP") + nb("phone", "Phone", ' inputmode="tel"') + "</div></div></div>" +
-      '<div class="afr-appt">' + nb("appt", "Appointment") + "</div>" +
-      '<div class="afr-hint" id="afr-hint-' + which + '"></div></div>';
+  function tick(key, label, title) {
+    return '<label class="afr-tick"' + (title ? ' title="' + esc(title) + '"' : "") + '><input type="checkbox" data-afr="' + key + '"' + (p[key] ? " checked" : "") + "> " + label + "</label>";
   }
   var brokers = brokerList().map(function (b) { return '<option value="' + esc(b.name) + '">'; }).join("");
   return '<datalist id="afr-brokers">' + brokers + "</datalist>" +
-    '<div class="fields">' + row("Broker", "broker", p.broker || "", { list: "afr-brokers", hint: "broker" }) + row("Rexius Order #", "solomon", p.solomon || "", { ph: "12-xxxx-xxxx" }) +
+    '<div class="sec-h">Order</div><div class="fields">' + row("Broker / Customer", "broker", p.broker || "", { list: "afr-brokers", hint: "broker", full: true }) +
+    row("Rexius Order #", "solomon", p.solomon || "", { ph: "12-xxxx-xxxx" }) +
     row("Load #", "load_no", p.load_no || "") + row("PU / PO", "po", p.po || "") + row("Delivery #", "delivery_number", p.delivery_number || "") +
-    row("Rate", "rate", p.rate == null ? "" : fmtMoney(p.rate), { low: p.rate != null && (p.rate > 3000 || p.rate < 150) || (p.rate != null && conf.rate === "check") }) + "</div>" +
-    stop("pickup", "Pickup") + stop("delivery", "Drop");
+    row("Rate", "rate", p.rate == null ? "" : fmtMoney(p.rate), { low: p.rate != null && (p.rate > 3000 || p.rate < 150) || (p.rate != null && conf.rate === "check") }) +
+    row("Ordered", "order_date", p.order_date || pacificToday(), { type: "date", ph: "" }) +
+    row("Private Notes", "notes", p.notes || "", { full: true, ph: "Only you can see this" }) +
+    '<span></span><div class="afr-full afr-ticks">' + tick("tarp", "Tarp load") + tick("curtain_van", "Curtain van") + tick("backhaul", "Backhaul", "Only you see this. It never goes to drivers or the bag plant.") + "</div>" +
+    row("Dispatch Note", "driver_note", p.driver_note || "", { full: true, ph: "Note to driver" }) + "</div>" +
+    '<div class="sec-h">Pickup / Drop</div><div class="afr-stops" data-afstops></div>';
 }
-// Wires the boxes inside `root`: the hints under them, and collect() which returns the (possibly edited) values as the reader's own shape.
+/* One stop of a new order, from what the reader found (or what was already picked): a place on the Pick/Drop List when it
+   matches one, otherwise the name as typed, with the read address kept to show and to start Add Location from. */
+function afStopInit(s, type) {
+  s = s || {};
+  var mt = !s.location_id && (s.name || s.address) ? afMatchLocation(s) : null, id = s.location_id || (mt ? mt.id : "");
+  if (id && !locById(id)) id = "";
+  var read = !id && (s.name || s.address) ? { name: s.name || "", address: s.address || "", city: s.city || "", state: s.state || "", zip: s.zip || "", phone: s.phone || "" } : null;
+  return { t: type, locId: id, typed: read ? read.name : "", read: read, appt: s.appt || "" };
+}
+// The Pickup / Drop block of a new order: the side window's stop list (same table, same Place cell), for an order not saved yet.
+function afStopsHtml(stops) {
+  var h = '<div class="grid-wrap route-wrap"><table class="data route-tbl afr-tbl"><thead><tr><th class="rowgut-h" style="width:26px">#</th>' +
+    '<th style="width:54px">Type</th><th>Place</th><th class="rt-phone-h" style="width:112px">Phone</th><th style="width:21%">Appt</th></tr></thead><tbody>';
+  stops.forEach(function (st, i) {
+    var l = st.locId ? locById(st.locId) : null, isP = st.t === "pickup", need = locNeedsAppt(l), r = st.read;
+    var readLines = !l && r ? [r.address, [[r.city, r.state].filter(Boolean).join(", "), r.zip].filter(Boolean).join(" ")].filter(Boolean).map(esc).join("<br>") : "";
+    h += '<tr class="rt-row"><td class="rowgut">' + (i + 1) + "</td>" +
+      '<td class="rt-type"><button type="button" tabindex="-1" class="rt-tog ' + (isP ? "pick" : "drop") + '" data-aftype="' + i + '"' +
+        (i === 0 ? " disabled" : ' title="Click to make it a ' + (isP ? "Drop" : "Pick") + '"') + ">" + (isP ? "Pick" : "Drop") + "</button></td>" +
+      '<td class="rt-loc rt-place"><div class="loccombo afr-loc-wrap"><input class="cell-i loc-in afr-loc' + (!l && st.typed ? " loc-unsaved" : "") + '" data-afloc="' + i + '" data-locid="' + (l ? l.id : "") +
+        '" value="' + esc(l ? l.name : st.typed) + '" placeholder="Search Picks and Drops" autocomplete="off"><div class="addr-sug afr-sug" hidden></div></div>' +
+        (l ? (locAddrLinesHtml(l) ? '<div class="rt-addr rt-lines">' + locAddrLinesHtml(l) + "</div>" : "") + locApptHtml(l, !!st.appt)
+          : st.typed ? (readLines ? '<div class="rt-addr rt-lines">' + readLines + "</div>" : "") + '<div class="rt-addr rt-unsaved">Not on the Pick/Drop List yet. Click the name to add it.</div>' : "") + "</td>" +
+      '<td class="rt-phone"><div class="afr-phone">' + esc(l && l.phone ? String(l.phone).trim() : "") + "</div></td>" +
+      '<td class="rt-appt"><input class="cell-i' + (need && !st.appt ? " appt-need" : "") + '" type="text" maxlength="120" data-afappt="' + i + '" value="' + esc(st.appt) + '"' + (need ? ' placeholder="Required"' : "") + "></td></tr>";
+  });
+  return h + '</tbody></table></div><div class="rt-tools"><button class="btn sm" type="button" data-afadd="1">+ Add Stop</button>' +
+    (stops.length > 2 ? '<button class="btn sm" type="button" data-afdel="1">Remove Last Stop</button>' : "") +
+    '<span class="rt-hint">The first row is always the Pick.</span></div>';
+}
+// Wires the boxes inside `root`: the hints under them, the stop list, and collect() which returns the (possibly edited) values as the reader's own shape.
 function afFormBind(root, p) {
-  var q = function (k) { var e = root.querySelector('[data-afr="' + k + '"]'); return e ? e.value.trim() : ""; };
+  var q = function (k) { var e = root.querySelector('[data-afr="' + k + '"]'); return e ? (e.type === "checkbox" ? e.checked : e.value.trim()) : ""; };
   function brokerHit(name) {
     var lc = String(name).toLowerCase(), exact = brokerList().filter(function (b) { return String(b.name).toLowerCase() === lc; })[0];
     if (exact) return { b: exact, how: "exact" };
     var f = name ? findBroker(name) : null; return f && f.broker ? { b: f.broker, how: "close" } : null;
   }
-  function locBox(which) { return root.querySelector('[data-afloc="' + which + '"]'); }
-  function stopObj(which) {
-    var lb = locBox(which), lid = lb && lb.dataset.locid, appt = q(which + ".appt");
-    if (lid) { var l = locById(lid) || {}; return { location_id: lid, name: l.name || "", address: l.address || "", city: l.city || "", state: l.state || "", zip: l.postal_code || "", appt: appt, conf: "ok" }; }
-    var st = q(which + ".state").trim();
-    var s = { name: q(which + ".name") || (lb ? lb.value.trim() : ""), address: q(which + ".address"), city: q(which + ".city"), state: /^[a-z]{2}$/i.test(st) ? st.toUpperCase() : st,
-      zip: q(which + ".zip"), phone: q(which + ".phone"), appt: appt, conf: "ok", isNew: true };
-    return s.name || s.address || s.city || s.appt ? s : null;
+  var stops = p.stops && p.stops.length >= 2 ? p.stops.map(function (s) { return afStopInit(s, s.stop_type === "pickup" ? "pickup" : "delivery"); })
+    : [afStopInit(p.pickup, "pickup"), afStopInit(p.delivery, "delivery")];
+  stops[0].t = "pickup";
+  var host = root.querySelector("[data-afstops]");
+  function paint(focusSel) { if (!host) return; host.innerHTML = afStopsHtml(stops); if (focusSel) { var f = host.querySelector(focusSel); if (f) f.focus(); } }
+  paint();
+  function locBox(i) { return root.querySelector('[data-afloc="' + i + '"]'); }
+  function stopOut(st) {
+    if (st.locId) { var l = locById(st.locId) || {}; return { stop_type: st.t, location_id: st.locId, name: l.name || "", address: l.address || "", city: l.city || "", state: l.state || "", zip: l.postal_code || "", appt: st.appt, conf: "ok" }; }
+    // a name that was never picked or added: the stop is left for the side window (its read address is kept to offer there)
+    return st.appt || st.typed ? Object.assign({ stop_type: st.t, appt: st.appt, unset: true }, st.read || { name: st.typed }) : { stop_type: st.t, unset: true };
   }
   function hints() {
     var bh = root.querySelector("#afr-hint-broker"), name = q("broker"), hit = name ? brokerHit(name) : null;
     if (bh) bh.textContent = !name ? "" : hit ? (hit.how === "exact" ? "Existing customer" : "Closest match: " + hit.b.name + ". It will be used.") : "A new customer will be added";
-    ["pickup", "delivery"].forEach(function (w) {
-      var el = root.querySelector("#afr-hint-" + w), s = stopObj(w); if (!el) return;
-      if (s && s.location_id) { var pl = locById(s.location_id) || {}; el.textContent = "On the Pick/Drop List: " + (pl.name || "") + (pl.city ? ", " + pl.city : ""); return; }
-      var nwBox = el.closest(".afr-stop") && el.closest(".afr-stop").querySelector(".afr-new");
-      if (s && s.isNew && nwBox && nwBox.hidden) { el.textContent = s.name ? "Not set: pick a place from the list, or + Add New Location" : ""; return; }
-      if (s && s.isNew) { el.textContent = s.name && s.city ? "A new location will be added to the Pick/Drop List" : s.name ? "Add its city to add it to the Pick/Drop List" : ""; return; }
-      var mt = s && (s.name || s.address) ? afMatchLocation(s) : null, loc = mt && locById(mt.id);
-      el.textContent = !s ? "" : mt && loc ? "On the Pick/Drop List: " + (loc.name || "") + (loc.city ? ", " + loc.city : "") : s.name && s.city ? "A new location will be added to the Pick/Drop List" : "Needs a name and a city to be added; it will be left blank";
-    });
   }
   hints();
-  // The Pick/Drop List search on each stop: what's typed matches names, streets and cities; "+ Add New Location" opens the
-  // boxes for a new place. Only one list is open at a time.
-  var SUG = { box: null, list: [], on: -1, which: "" };
+  // The Pick/Drop List search on a stop's name: what's typed matches names, streets, cities, ZIPs and phones; "+ Add New
+  // Location" opens the Add Location window (with what was typed or read), and the new place fills the row. One list at a time.
+  var SUG = { box: null, list: [], on: -1, i: -1 };
   function sugHide() { if (SUG.box) SUG.box.hidden = true; SUG.box = null; SUG.list = []; SUG.on = -1; }
   function sugPaint() {
     if (!SUG.box) return;
     SUG.box.hidden = !SUG.list.length;
     SUG.box.innerHTML = SUG.list.map(function (x, i) {
       return x.add ? '<div class="loc-opt create' + (i === SUG.on ? " on" : "") + '" data-afpick="' + i + '">+ Add New Location<span class="c">' + esc(x.text) + "</span></div>"
-        : '<div class="loc-opt' + (i === SUG.on ? " on" : "") + '" data-afpick="' + i + '"><b>' + esc(x.l.name) + '</b><span class="c">' + esc(routeAddr(x.l)) + "</span></div>";
+        : '<div class="loc-opt' + (i === SUG.on ? " on" : "") + '" data-afpick="' + i + '"><b>' + esc(x.l.name) + "</b>" + (locNeedsAppt(x.l) ? '<i class="afr-apt">Appt required</i>' : "") +
+          '<span class="c">' + esc(routeAddr(x.l)) + "</span></div>";
     }).join("");
   }
   function sugOpen(inp) {
-    var which = inp.dataset.afloc, qv = inp.value.trim().toLowerCase();
-    SUG.box = inp.parentNode.querySelector(".afr-sug"); SUG.which = which;
+    var qv = inp.value.trim().toLowerCase(), qd = /\d/.test(qv) ? qv.replace(/[\s\-.()\/]+/g, "") : "";
+    if (qd.length < 3) qd = "";
+    SUG.box = inp.parentNode.querySelector(".afr-sug"); SUG.i = +inp.dataset.afloc;
     var hits = !qv ? [] : (DB.locations || []).filter(function (l) {
-      return [l.name, l.address, l.city, l.state].filter(Boolean).join(" ").toLowerCase().indexOf(qv) >= 0;
+      var hay = [l.name, l.address, l.city, l.state, l.postal_code, l.phone, locChipName(l)].filter(Boolean).join(" ").toLowerCase();
+      return hay.indexOf(qv) >= 0 || (qd && hay.replace(/[\s\-.()\/]+/g, "").indexOf(qd) >= 0);
     }).slice(0, 8).map(function (l) { return { l: l }; });
     SUG.list = (qv ? [{ add: true, text: inp.value.trim() }] : []).concat(hits);
     var exact = hits.filter(function (x) { return String(x.l.name || "").trim().toLowerCase() === qv; })[0];
     SUG.on = exact ? SUG.list.indexOf(exact) : -1;
     sugPaint();
   }
-  function sugPick(i) {
-    var x = SUG.list[i], inp = locBox(SUG.which); if (!x || !inp) return;
-    var wrap = inp.closest(".afr-stop"), nw = wrap.querySelector(".afr-new");
-    if (x.add) {
-      inp.dataset.locid = ""; nw.hidden = false;
-      var nm = wrap.querySelector('[data-afr="' + SUG.which + '.name"]'); if (nm && !nm.value.trim()) nm.value = x.text;
-      sugHide(); hints(); if (nm) nm.focus(); return;
-    }
-    inp.dataset.locid = x.l.id; inp.value = x.l.name || ""; nw.hidden = true;
-    sugHide(); hints();
-    var ap = wrap.querySelector('[data-afr="' + SUG.which + '.appt"]'); if (ap) ap.focus();
+  function setPlace(i, locId) { var st = stops[i]; if (!st) return; st.locId = locId; st.typed = ""; st.read = null; sugHide(); paint('[data-afappt="' + i + '"]'); }
+  function sugPick(k) {
+    var x = SUG.list[k], i = SUG.i, st = stops[i]; if (!x || !st) return;
+    if (!x.add) { setPlace(i, x.l.id); return; }
+    // Add Location opens over this window, starting from the typed name (and the address the reader found, if any).
+    var r = st.read, text = r && String(r.name || "").trim().toLowerCase() === x.text.toLowerCase()
+      ? [r.name, r.address, [r.city, r.state, r.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ") : x.text;
+    sugHide();
+    addLocationModal(text, { cb: function (locId) { setPlace(i, locId); } });
   }
   root.addEventListener("input", function (e) {
-    var inp = e.target.closest && e.target.closest("[data-afloc]"); if (!inp) return;
-    inp.dataset.locid = ""; sugOpen(inp); hints();
+    var t = e.target; if (!t || !t.dataset) return;
+    if (t.dataset.afappt != null) {
+      var st = stops[+t.dataset.afappt]; if (!st) return; var had = !!st.appt; st.appt = t.value.trim();
+      if (had !== !!st.appt) {                          // the "Appointment required" line and the box's outline follow what's typed
+        var l = st.locId ? locById(st.locId) : null; t.classList.toggle("appt-need", locNeedsAppt(l) && !st.appt);
+        var line = t.closest("tr").querySelector(".rt-apptreq"); if (line && locNeedsAppt(l)) line.classList.toggle("set", !!st.appt);
+      }
+      return;
+    }
+    if (t.dataset.afloc != null) {
+      var s2 = stops[+t.dataset.afloc]; if (!s2) return;
+      s2.locId = ""; s2.typed = t.value; t.dataset.locid = ""; t.classList.toggle("loc-unsaved", !!t.value.trim());
+      sugOpen(t); return;
+    }
+    if (t.dataset.afr) { t.classList.remove("afr-check"); hints(); }
+  });
+  root.addEventListener("focusin", function (e) {
+    var t = e.target; if (!t || !t.dataset || t.dataset.afloc == null) return;
+    if (!t.dataset.locid && t.value.trim() && !(SUG.box && !SUG.box.hidden && SUG.i === +t.dataset.afloc)) sugOpen(t);   // a name not on the list yet: the list (with + Add New Location) opens on the click
   });
   root.addEventListener("keydown", function (e) {
     var inp = e.target.closest && e.target.closest("[data-afloc]"); if (!inp) return;
@@ -118,41 +153,34 @@ function afFormBind(root, p) {
     }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); SUG.on = (SUG.on + (e.key === "ArrowDown" ? 1 : SUG.list.length - 1)) % SUG.list.length; sugPaint(); }
     else if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); if (SUG.on >= 0) sugPick(SUG.on); else sugHide(); }
-    else if (e.key === "Tab") { if (SUG.on >= 0) sugPick(SUG.on); else sugHide(); }
+    else if (e.key === "Tab") { if (SUG.on >= 0) { e.preventDefault(); sugPick(SUG.on); } else sugHide(); }
     else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); sugHide(); }
   }, true);
   root.addEventListener("mousedown", function (e) {
     var o = e.target.closest && e.target.closest("[data-afpick]"); if (!o) return;
     e.preventDefault(); sugPick(+o.getAttribute("data-afpick"));
   });
-  root.addEventListener("focusout", function (e) { if (e.target.closest && e.target.closest("[data-afloc]")) setTimeout(function () { if (SUG.box && !SUG.box.contains(document.activeElement)) sugHide(); }, 150); });
-  root.oninput = function (e) { if (e.target && e.target.dataset && e.target.dataset.afr) { e.target.classList.remove("afr-check"); hints(); } };
+  root.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-aftype],[data-afadd],[data-afdel]"); if (!b || b.disabled) return;
+    if (b.dataset.aftype != null) { var st = stops[+b.dataset.aftype]; if (st) { st.t = st.t === "pickup" ? "delivery" : "pickup"; paint(); } return; }
+    if (b.dataset.afadd) { stops.push({ t: "delivery", locId: "", typed: "", read: null, appt: "" }); paint('[data-afloc="' + (stops.length - 1) + '"]'); return; }
+    if (b.dataset.afdel && stops.length > 2) { stops.pop(); paint(); }
+  });
+  root.addEventListener("focusout", function (e) { if (e.target.closest && e.target.closest("[data-afloc]")) setTimeout(function () { if (SUG.box && !SUG.box.contains(document.activeElement) && !(document.activeElement && document.activeElement.dataset && document.activeElement.dataset.afloc != null && +document.activeElement.dataset.afloc === SUG.i)) sugHide(); }, 150); });
   return { hints: hints, collect: function () {
     var out = Object.assign({}, p), name = q("broker"), hit = name ? brokerHit(name) : null;
     out.broker = hit ? hit.b.name : name; out.broker_id = hit ? hit.b.id : undefined;
     out.solomon = fmtOrderNo(q("solomon"), "external"); out.load_no = q("load_no"); out.po = q("po"); out.delivery_number = q("delivery_number");
-    var rt = q("rate").replace(/[^0-9.]/g, ""); out.rate = rt === "" || isNaN(Number(rt)) ? null : Number(rt);
-    out.pickup = stopObj("pickup"); out.delivery = stopObj("delivery");
+    var rt = String(q("rate")).replace(/[^0-9.]/g, ""); out.rate = rt === "" || isNaN(Number(rt)) ? null : Number(rt);
+    out.order_date = q("order_date") || ""; out.notes = q("notes"); out.driver_note = q("driver_note");
+    out.tarp = !!q("tarp"); out.curtain_van = !!q("curtain_van"); out.backhaul = !!q("backhaul");
+    // Pickup = the first stop; Drop = the last Drop. More than one Pick and one Drop goes on as a full stop list (afApply).
+    var all = stops.map(stopOut), drops = all.filter(function (s, i) { return i > 0 && s.stop_type === "delivery"; });
+    var clean = function (s) { return s && (s.location_id || s.appt || s.name) ? s : null; };
+    out.pickup = clean(all[0]); out.delivery = clean(drops[drops.length - 1] || null);
+    out.stops = all.length === 2 && all[1].stop_type === "delivery" ? null : all;
     return out;
   } };
-}
-function afReview(p, source) {
-  return new Promise(function (resolve) {
-    var ex = afFindExisting(p);
-    // One window for every new external order: blank, pasted text, or a PDF (the PDF one is the same boxes beside the PDF, sgnOpen).
-    var h = '<div class="modal-hd"><h2>New External Order</h2></div><div class="modal-body af-review">' +
-      (ex ? '<div class="note-bar" style="margin:0 0 10px">This matches order <b>' + esc(ex.rexius_order_no || ex.broker_load_no || "") + "</b>. Only its blank boxes will be filled in; nothing already on it is changed.</div>" :
-        '<p class="afr-intro">' + (source === "blank" ? "Fill in what you have; anything else can be added later in the side window." : "Read from the pasted text. Check every box and fix anything.") +
-        " Nothing is saved until you create the order.</p>") +
-      afFormHtml(p) +
-      '</div><div class="modal-ft"><button class="btn" id="afr-cancel" type="button">Cancel</button>' +
-      '<button class="btn pri" id="afr-go" type="button">' + (ex ? "Fill In Order" : "Create Order") + "</button></div>";
-    openModal(h); var m = $("#modal"); if (m) m.classList.add("wide-modal");
-    var form = afFormBind(m, p);
-    $("#afr-cancel").onclick = function () { closeModal(); resolve(null); };
-    $("#afr-go").onclick = function () { var out = form.collect(); closeModal(); resolve(out); };
-    setTimeout(function () { var f = $('#modal [data-afr="broker"]'); if (f) f.focus(); }, 0);
-  });
 }
 /* ── Sign window: a rate con (or any PDF on an order) beside the boxes, with initials, date and text written into a copy ─────────
    Opens when a rate con is dragged in (instead of the small review window) and from the Sign button on a document. The PDF is on the
@@ -180,7 +208,7 @@ function sgnOpen(opts) {
     SGN = { fontSize: 12, ghost: null, el: el, kind: opts.kind, oid: opts.oid || null, doc: opts.doc || null, bytes: opts.bytes, name: opts.name, resolve: resolve, done: false, pdf: null, pages: [], scale: 1, fit: 1, tool: null,
       stamps: [], sel: null, words: [], parsed: null, form: null, nextId: 1, blobUrl: "", signedBytes: null, scanned: false, readDone: false, keep: true, timer: null, discard: false, reading: false, failed: "" };
     var intake = opts.kind === "intake";
-    el.innerHTML = '<div class="sgn-win"><div class="sgn-hd"><div><h2>' + (intake ? "New External Order" : "Sign " + esc(({ rate_con: "Rate Con", pod: "POD / BOL", invoice: "Invoice", delivery_receipt: "Delivery Receipt" })[opts.doc.doc_type] || "Document")) + '</h2><div class="sub">' + esc(opts.name) + "</div></div>" +
+    el.innerHTML = '<div class="sgn-win"><div class="sgn-hd"><div><h2>' + (intake ? "New External Order" : "Sign " + esc(({ rate_con: "Rate Con", pod: "POD / BOL", invoice: "Invoice", delivery_receipt: "Delivery Receipt" })[opts.doc.doc_type] || "Document")) + '</h2><div class="sub">' + esc(opts.name) + "</div></div>" + (intake ? extWayTabsHtml("ratecon") : "") +
       '<span style="flex:1"></span><button class="btn" id="sgn-setup" type="button" title="Type or draw your initials once; they are remembered on this computer">Set Up Initials</button><button class="btn" id="sgn-close" type="button">Close</button></div>' +
       '<div class="sgn-body"><div class="sgn-view"><div class="sgn-tools">' +
       '<button class="btn sm" data-sgntool="initials" type="button">Initials</button>' +

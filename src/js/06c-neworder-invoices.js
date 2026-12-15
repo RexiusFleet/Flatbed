@@ -33,31 +33,115 @@ function newOrderModal(placeKey) {
     '<button class="no-pick" id="no-xfer" type="button"><b>Internal Freight</b><span>A one-off transfer to a department</span></button>' +
     '</div></div><div class="modal-ft"><button class="btn" id="modal-cancel">Cancel</button></div>');
 }
-function newExternalModal() {
-  openModal('<div class="modal-hd"><h2>New External Order</h2></div><div class="modal-body"><div class="no-grid">' +
-    '<button class="no-pick no-drop" id="no-ext-upload" type="button"><b>Upload a Rate Con</b><span>Drag the PDF here (from Outlook or a folder), or click to choose it</span></button>' +
-    '<button class="no-pick" id="no-ext-paste" type="button"><b>Paste Text</b><span>An email or any text with the load</span></button>' +
-    '<button class="no-pick" id="no-ext-blank" type="button"><b>Blank Order</b><span>Start empty and fill it in</span></button>' +
-    '</div></div><div class="modal-ft"><button class="btn" id="no-back" type="button">Back</button><button class="btn" id="modal-cancel">Cancel</button></div>');
+/* ── New External Order: one window, three ways in ────────────────────────────────────────────────────────
+   Rate Con, Paste Text and Blank are tabs on the same window with the same boxes and the same Pickup / Drop block
+   (afFormHtml). Paste Text keeps the pasted text on the left (Read Text fills the empty boxes from it); Rate Con is a drop
+   box until a PDF is given, then the PDF opens beside the same boxes (the Sign window, sgnOpen, which carries the same tabs).
+   Switching tabs keeps what is already typed. Nothing is saved until Create Order. */
+var NXO = null;
+function extWayTabsHtml(on) {
+  return '<div class="rt-seg nxo-tabs">' + [["ratecon", "Rate Con"], ["paste", "Paste Text"], ["blank", "Blank"]].map(function (w) {
+    return '<button type="button" data-extway="' + w[0] + '"' + (w[0] === on ? ' class="on"' : "") + ">" + w[1] + "</button>";
+  }).join("") + "</div>";
 }
-/* New Order -> External Order: "Upload a Rate Con" is a drop box. Drag a PDF onto it (an Outlook attachment, a file from a
-   folder) and it's read at once; the file chooser only opens when you click the box. */
-document.addEventListener("dragover", function (e) {
-  var z = e.target.closest && e.target.closest("#no-ext-upload"); if (!z) return;
-  e.preventDefault(); e.stopPropagation(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; z.classList.add("over");
-}, true);
-document.addEventListener("dragleave", function (e) {
-  var z = e.target.closest && e.target.closest("#no-ext-upload"); if (z && !z.contains(e.relatedTarget)) z.classList.remove("over");
-}, true);
-document.addEventListener("drop", function (e) {
-  var z = e.target.closest && e.target.closest("#no-ext-upload"); if (!z) return;
-  e.preventDefault(); e.stopPropagation(); z.classList.remove("over");
-  var files = [].slice.call((e.dataTransfer && e.dataTransfer.files) || []);
-  var pdf = files.filter(function (f) { return f.type === "application/pdf" || /\.pdf$/i.test(f.name || ""); })[0];
-  if (pdf) { closeModal(); ingestRateCon(pdf); return; }
-  toast(files.length ? "That isn't a PDF. Drop the rate con PDF." :
-    "Nothing came through. If Outlook won't drag it here, save the attachment first and drag it from the folder.", true);
-}, true);
+function nxoClose(result) {
+  var N = NXO; if (!N) return; NXO = null;
+  N.el.remove(); N.resolve(result || null);
+}
+function nxoKeep() { var N = NXO; if (N && N.form) { N.p = N.form.collect(); N.p._blank = true; } var ta = N && N.el.querySelector("#nxo-text"); if (ta) N.text = ta.value; }
+function nxoPaint(focusFirst) {
+  var N = NXO; if (!N) return;
+  var win = N.el.querySelector(".nxo-win"), body = N.el.querySelector("#nxo-body");
+  win.classList.toggle("solo", N.way === "blank");
+  [].forEach.call(N.el.querySelectorAll("[data-extway]"), function (b) { b.classList.toggle("on", b.dataset.extway === N.way); });
+  var src = N.way === "paste" ? '<div class="nxo-src"><div class="nxo-src-hd"><b>' + (N.noteKey ? "The note" : "Pasted text") + '</b><span style="flex:1"></span>' +
+      '<button class="btn sm" id="nxo-read" type="button" title="Fills the empty boxes on the right from this text">Read Text</button></div>' +
+      '<textarea id="nxo-text" placeholder="Paste the email or text for the load here, then press Read Text">' + esc(N.text || "") + "</textarea></div>"
+    : N.way === "ratecon" ? '<div class="nxo-src"><div class="nxo-src-hd"><b>Rate con</b></div><div class="nxo-dropwrap">' +
+      '<button class="no-pick no-drop" id="nxo-drop" type="button"><b>Upload a Rate Con</b><span>Drag the PDF here (from Outlook or a folder), or click to choose it. It opens beside these boxes and fills them in.</span></button></div></div>' : "";
+  body.innerHTML = src + '<div class="sgn-side"><div class="scroll af-review' + (N.way === "blank" ? " afr-wide" : "") + '" id="nxo-form">' + afFormHtml(N.p) + "</div>" +
+    '<div class="sgn-ft"><div class="row"><span class="nxo-sum">Nothing is saved until you create the order.</span><span style="flex:1"></span>' +
+    '<button class="btn" id="nxo-cancel" type="button">Cancel</button><button class="btn pri" id="nxo-go" type="button">Create Order</button></div></div></div>';
+  N.form = afFormBind(body.querySelector("#nxo-form"), N.p);
+  if (focusFirst) setTimeout(function () { if (NXO !== N) return; var f = N.el.querySelector(N.way === "paste" && !N.text ? "#nxo-text" : '[data-afr="broker"]'); if (f) f.focus(); }, 0);
+}
+// Read Text: what the reader finds goes into the boxes that are still empty (never over something typed).
+function nxoRead() {
+  var N = NXO; if (!N) return; nxoKeep();
+  if (String(N.text || "").replace(/\s/g, "").length < 20) { toast("Paste the load info first.", true); return; }
+  var p = parseRateCon(N.text, ""), cur = N.p;
+  if (!(p.load_no || p.po || p.rate != null || p.pickup || p.delivery)) { toast("Could not find any load info in that text.", true); return; }
+  ["broker", "solomon", "load_no", "po", "delivery_number"].forEach(function (k) { if (!cur[k] && p[k]) cur[k] = p[k]; });
+  if (cur.rate == null && p.rate != null) cur.rate = p.rate;
+  // Pasted text guessed the wrong Pickup / Drop too often (2026-12-09): only the appointment times are taken; pick the places yourself.
+  var st = cur.stops || [cur.pickup || { stop_type: "pickup" }, cur.delivery || { stop_type: "delivery" }];
+  [["pickup", 0], ["delivery", st.length - 1]].forEach(function (k) { var rs = p[k[0]]; if (rs && rs.appt && st[k[1]] && !st[k[1]].appt) st[k[1]] = Object.assign({}, st[k[1]], { appt: rs.appt }); });
+  cur.stops = st.map(function (x, i) { return Object.assign({ stop_type: i === 0 ? "pickup" : "delivery" }, x); });
+  N.p = cur; nxoPaint();
+  toast("Read. Check every box, then pick the Pickup and Drop.");
+}
+/* way: "ratecon" | "paste" | "blank". opts: { p (boxes to start with), text (pasted text / a note), noteKey (a Scheduler note
+   being turned into a load: no tabs) }. Resolves to { p, way } on Create Order, null on Cancel. */
+function nxoOpen(way, opts) {
+  opts = opts || {};
+  return new Promise(function (resolve) {
+    if (NXO) nxoClose(null);
+    closeModal();
+    var el = document.createElement("div"); el.className = "sgn nxo"; el.id = "nxo";
+    NXO = { el: el, way: way, p: Object.assign({ _blank: true }, opts.p || {}), text: opts.text || "", noteKey: opts.noteKey || "", resolve: resolve, form: null };
+    el.innerHTML = '<div class="sgn-win nxo-win"><div class="sgn-hd"><div><h2>' + (opts.noteKey ? "Turn Note Into Load" : "New External Order") + "</h2></div>" +
+      (opts.noteKey ? "" : extWayTabsHtml(way)) + '<span style="flex:1"></span><button class="btn" id="nxo-close" type="button">Close</button></div>' +
+      '<div class="nxo-body" id="nxo-body"></div></div>';
+    document.body.appendChild(el);
+    el.tabIndex = -1;
+    // Keys stay in the window (the dashboard's own shortcuts behind it never see them). Escape closes it unless a list is open.
+    el.addEventListener("keydown", function (e) { e.stopPropagation(); if (e.key === "Escape" && NXO && NXO.el === el) nxoClose(null); });
+    ["keyup", "keypress"].forEach(function (t) { el.addEventListener(t, function (e) { e.stopPropagation(); }); });
+    el.addEventListener("click", function (e) {
+      var t = e.target.closest("button"); if (!t || !NXO) return;
+      if (t.id === "nxo-close" || t.id === "nxo-cancel") { nxoClose(null); return; }
+      if (t.id === "nxo-go") { var out = NXO.form.collect(); nxoClose({ p: out, way: NXO.way }); return; }
+      if (t.id === "nxo-read") { nxoRead(); return; }
+      if (t.id === "nxo-drop") { $("#file-ratecon").click(); return; }
+    });
+    el.addEventListener("dragover", function (e) { var z = e.target.closest("#nxo-drop"); if (!z) return; e.preventDefault(); e.stopPropagation(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; z.classList.add("over"); });
+    el.addEventListener("dragleave", function (e) { var z = e.target.closest("#nxo-drop"); if (z && !z.contains(e.relatedTarget)) z.classList.remove("over"); });
+    el.addEventListener("drop", function (e) {
+      var z = e.target.closest("#nxo-drop"); if (!z) return;
+      e.preventDefault(); e.stopPropagation(); z.classList.remove("over");
+      var files = [].slice.call((e.dataTransfer && e.dataTransfer.files) || []);
+      var pdf = files.filter(function (f) { return f.type === "application/pdf" || /\.pdf$/i.test(f.name || ""); })[0];
+      if (pdf) { nxoClose(null); ingestRateCon(pdf); return; }
+      toast(files.length ? "That isn't a PDF. Drop the rate con PDF." :
+        "Nothing came through. If Outlook won't drag it here, save the attachment first and drag it from the folder.", true);
+    });
+    nxoPaint(true);
+  });
+}
+// A PDF chosen with the file chooser from the Rate Con tab: this window gives way to the one with the PDF beside the boxes.
+document.addEventListener("change", function (e) { if (e.target && e.target.id === "file-ratecon" && e.target.files && e.target.files[0] && NXO) nxoClose(null); }, true);
+/* The tabs. In this window they switch the left side and keep the boxes; in the rate con (PDF) window they leave the PDF and
+   carry the boxes over. */
+document.addEventListener("click", function (e) {
+  var b = e.target.closest && e.target.closest("[data-extway]"); if (!b) return;
+  var way = b.dataset.extway;
+  if (NXO && NXO.el.contains(b)) { if (way !== NXO.way) { nxoKeep(); NXO.way = way; nxoPaint(true); } return; }
+  if (SGN && SGN.el.contains(b) && way !== "ratecon") {
+    var keep = SGN.form ? SGN.form.collect() : null;
+    sgnCancel(); if (SGN) return;                       // it asked "Discard Changes?" first: press the tab again to go
+    newExternalWindow(way, { p: keep });
+  }
+});
+// Opens the window and, on Create Order, saves the order the one way every new external order is saved.
+function newExternalWindow(way, opts) {
+  opts = opts || {};
+  return nxoOpen(way, opts).then(function (res) {
+    if (!res) return null;
+    return newExternalSave(res.p, opts.noteKey ? "Order created from the note." : res.way === "paste" ? "Order created from the pasted text." : "Order created.",
+      opts.noteKey ? function (o) { return noteToLoadPlace(opts.noteKey, o); } : null);
+  });
+}
+function newExternalModal() { newExternalWindow("ratecon"); }
 /* New Bag Order: one row per order (Order #, Customer, PAL). The first row starts at the next free number; + Add Another adds
    the number after the last one; pasting several numbers, or rows copied from Excel (number, customer, PAL separated by tabs),
    into an Order # box makes one row each. One row with only a number works as before: an existing number opens that order.
@@ -241,9 +325,6 @@ document.addEventListener("click", function (e) {
   if (t.id === "no-bag") { newBagPanel(); return; }
   if (t.id === "no-back") { newOrderModal(); return; }
   if (t.id === "no-xfer") { closeModal(); addTransferOrder(); return; }
-  if (t.id === "no-ext-upload") { closeModal(); $("#file-ratecon").click(); return; }
-  if (t.id === "no-ext-paste") { closeModal(); pasteLoadModal(); return; }
-  if (t.id === "no-ext-blank") { closeModal(); newExternalBlank(); return; }
   if (t.id === "no-bag-go") newBagGo();
 });
 // Enter in a New Bag Order box adds the orders (in a Customer box with its list open, the browser picks the name first).
@@ -313,13 +394,7 @@ document.addEventListener("pointercancel", billDragEnd, true);
 // noteKey: a scheduler cell holding a typed note (right-click > Turn Into Load). The note's text is in the box to edit or add to,
 // and the new order is put in that cell in place of the note.
 function pasteLoadModal(noteKey, noteText) {
-  openModal('<div class="modal-hd"><h2>' + (noteKey ? "Turn Note Into Load" : "Paste Load Info") + '</h2></div><div class="modal-body">' +
-    '<p style="font-size:var(--fs-label);color:var(--ink-3);margin-bottom:8px">' + (noteKey ? "The note is below. Add or paste anything else for the load. The review window opens next, and the order goes in this cell in place of the note." :
-      "Paste the email or text for the load. It opens a review window so you can check every box before the order is made.") + '</p>' +
-    '<textarea id="paste-load-text" rows="12" style="width:100%" placeholder="Paste here">' + esc(noteText || "") + '</textarea></div>' +
-    '<div class="modal-ft"><button class="btn" id="modal-cancel">Cancel</button>' +
-    '<button class="btn pri" id="paste-load-go"' + (noteKey ? ' data-notekey="' + esc(noteKey) + '"' : "") + '>Read It</button></div>');
-  setTimeout(function () { var t = $("#paste-load-text"); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }, 0);
+  newExternalWindow("paste", { text: noteText || "", noteKey: noteKey || "" });
 }
 /* Numbers on a Scheduler note (right-click > Add numbers): a PO / PU # and a Delivery # for the driver, kept on the note
    (fmt.pu, fmt.del) and shown on the driver's tab like a load's. Undo puts the old numbers back. */
@@ -345,21 +420,6 @@ function noteNumbersSave() {
 }
 document.addEventListener("click", function (e) { if (e.target.closest("#nn-save")) noteNumbersSave(); });
 document.addEventListener("keydown", function (e) { if (e.key === "Enter" && e.target && (e.target.id === "nn-pu" || e.target.id === "nn-del")) { e.preventDefault(); noteNumbersSave(); } });
-function runPasteLoad() {
-  var ta = $("#paste-load-text"), text = ta ? ta.value : "", go = $("#paste-load-go"), noteKey = go && go.dataset.notekey;
-  if (!noteKey && text.replace(/\s/g, "").length < 20) { toast("Paste the load info first.", true); return; }
-  var p = parseRateCon(text, "");
-  var found = p.load_no || p.po || p.rate != null || p.pickup || p.delivery;
-  if (!found && !noteKey) { toast("Could not find any load info in that text.", true); return; }
-  // Pasted text guessed the wrong Pickup / Drop too often (2026-12-09): it fills only the numbers, rate and appointment times,
-  // and Pickup and Drop are left empty to pick by hand (in the review, or the side window). Uploaded rate cons still match them.
-  ["pickup", "delivery"].forEach(function (k) { var st = p[k]; p[k] = st && st.appt ? { appt: st.appt } : null; });
-  if (!found) p._blank = true;   // a short note with nothing to read: the same review window, empty, to fill in
-  closeModal();
-  afReview(p, found ? "text" : "blank").then(function (p2) {
-    return newExternalSave(p2, "Order created from the pasted text.", noteKey ? function (o) { return noteToLoadPlace(noteKey, o); } : null);
-  });
-}
 // Puts the order made from a note into the note's cell (the note goes away; Undo brings it back and stages the order).
 function noteToLoadPlace(key, o) {
   var cv = CELLS[key], text = cv && !cv.oid ? (cv.text || "") : "";
@@ -375,16 +435,14 @@ function noteToLoadPlace(key, o) {
   }).catch(function (e) { toStage(); toast("The order was made but couldn't go in that cell, so it is in Staging: " + e.message, true); });
 }
 /* New external order, typed in: the same window as pasted text and a rate con, with empty boxes. */
-function newExternalBlank() {
-  afReview({ _blank: true }, "blank").then(function (p2) { return newExternalSave(p2, "Order created."); });
-}
+function newExternalBlank() { newExternalWindow("blank"); }
 // The one save step for a new external order from the review window (blank or pasted text; the PDF one also attaches the file, ingestRateCon).
 function newExternalSave(p2, doneMsg, after) {
   if (!p2) return null;                                // cancelled: nothing was created
   busyStart("Saving order…");
   // With a broker or a number it goes through the same match-or-create as a rate con (a load already on file is filled in, not doubled).
   var made = (p2.broker || p2.load_no || p2.solomon || p2.po) ? ingestParsed(p2, "") :
-    api("order", { kind: "external" }).then(function (o) { return afApply(o, p2); });
+    api("order", { kind: "external" }).then(function (o) { o._match = "created"; return afApply(o, p2); });
   return made.then(function (r) {
     // into a note's cell: the new order goes straight there, never through Staging (the two saves raced and left it in both)
     if (after) AUTOSTAGE_OFF = true;
@@ -398,7 +456,6 @@ function newExternalSave(p2, doneMsg, after) {
   }).catch(function (e) { busyEnd(); toast("Couldn't save the order: " + e.message, true); });
 }
 document.addEventListener("click", function (e) {
-  if (e.target.closest("#paste-load-go")) runPasteLoad();
 });
 
 /* A loose document (POD, BOL, single invoice, etc.) — extract just enough to
