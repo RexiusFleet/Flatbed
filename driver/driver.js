@@ -498,7 +498,14 @@
     // The days one driver's tab shows: its own (set when that driver alone was published for other days), else everyone's.
     function tabWin(d) {
         var p = S.payload;
-        return d && d.dates && d.dates.length ? { dates: d.dates, slots_per_day: d.slots_per_day || p.slots_per_day, day_slots: d.day_slots || null } : p;
+        var w = d && d.dates && d.dates.length ? { dates: d.dates, slots_per_day: d.slots_per_day || p.slots_per_day, day_slots: d.day_slots || null } : p;
+        // Loads that go out early (d.ahead): days past the published ones that hold a load this truck has already picked up.
+        // Their rows come after the normal ones in d.rows, so the days are added at the end.
+        if (!d || !d.ahead || !d.ahead.length) return w;
+        return {
+            dates: w.dates.concat(d.ahead), slots_per_day: w.slots_per_day,
+            day_slots: (w.day_slots || w.dates.map(function () { return w.slots_per_day; })).concat(d.ahead.map(function () { return w.slots_per_day; }))
+        };
     }
     function daySlots(p, di) { var n = p.day_slots && +p.day_slots[di]; return n > 0 && n <= p.slots_per_day ? n : p.slots_per_day; }
     function todayIso() { var d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
@@ -807,7 +814,8 @@
             for (var s = 0, nS = daySlots(p, di); s < nS; s++) {
                 h += '<tr class="slotrow' + (ds === today ? " today" : "") + (ds < today ? " past" : "") + (s === 0 ? " dstart" : "") + '">';
                 if (s === 0) h += '<td class="rowhd" rowspan="' + nS + '"><span class="dwk">' + dp.dow.toUpperCase() +
-                    '</span><br><span class="dnum">' + (+ds.slice(5, 7)) + "/" + ds.slice(8, 10) + "</span></td>";
+                    '</span><br><span class="dnum">' + (+ds.slice(5, 7)) + "/" + ds.slice(8, 10) + "</span>" +
+                    (ds === today ? '<br><span class="today-tag">Today</span>' : "") + dayNoteHtml(ds) + "</td>";
                 cw.forEach(function (t) {
                     var r = t.rows[di * p.slots_per_day + s] || {}, open = allowedTab(String(t.truck));
                     if (r.off) { h += '<td class="offday">' + (s === Math.ceil(nS / 2) - 1 ? '<div class="off-label">OFF</div>' : "") + "</td>"; return; }
@@ -1225,11 +1233,16 @@
         });
     }
     /* The driver's own tab: each day is a rounded box with a big date; the loads inside it are hard-edged boxes. A line divides one day from the next. */
+    // Dispatch's note for everyone on a date (the Scheduler's date note "For Drivers"), sent with the schedule.
+    function dayNoteHtml(ds) {
+        var n = S.payload && S.payload.day_notes && S.payload.day_notes[ds];
+        return n ? '<div class="day-note">' + esc(n) + "</div>" : "";
+    }
     function dayHeadHtml(ds, today, cls, loadCount) {
         var dp = dParts(ds);
         return '<div class="' + cls + '" id="d-' + ds + '"><span class="dwk">' + dp.dow.toUpperCase() +
             '</span><span class="dnum">' + dp.md + "</span>" + (ds === today ? '<span class="today-tag">Today</span>' : "") +
-            "</div>";
+            dayNoteHtml(ds) + "</div>";
     }
     // Real loads on this truck-day (a typed cell like "Load SPI NOTI" is a note, not a load).
     function dayLoadKeys(d, ds, rows) {

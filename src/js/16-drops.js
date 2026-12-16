@@ -167,3 +167,46 @@ window.dept12DropOrders = function (ids) {
     };
   }).filter(Boolean);
 };
+/* Loads that go out early (2026-12-16). A load whose Load half (its pickup) is in the published days but which itself sits on a
+   later day goes out anyway, on its own day, on that truck's tab only: once it is on the truck, the driver needs to know where it
+   delivers and when. It is found by the order: the half holds the load's order id (fmt.pick), and the load is wherever that same
+   order sits on the Scheduler. `oids` = the orders with a Load half in the days being published, `dates` = those days. */
+function aheadLoads(oids, dates) {
+  var inWin = {}, last = "", at = placement(), seen = {}, out = [];
+  (dates || []).forEach(function (d) { d = String(d).slice(0, 10); inWin[d] = 1; if (d > last) last = d; });
+  (oids || []).forEach(function (oid) {
+    if (seen[oid] || !at[oid]) return; seen[oid] = 1;
+    var p = String(at[oid]).split("|"), o = order(oid);
+    if (!o || p[0] === CARRIER_TID || inWin[p[1]] || p[1] < last) return;   // on an outside carrier, already in these days, or before them
+    var l = (DB.loads || []).filter(function (x) { return (x.order_ids || []).indexOf(oid) >= 0 && String(x.scheduled_date).slice(0, 10) === p[1]; })[0];
+    if (l) out.push({ oid: oid, load_id: l.id, truck_id: p[0], date: p[1], slot: +p[2] });
+  });
+  return out;
+}
+// The same, for the days the dashboard shows drivers now: { truck id: { date: { slot: 1 } } } (Driver Tabs draws it).
+function aheadForWindow(dates) {
+  var inWin = {}, oids = [], out = {};
+  dates.forEach(function (d) { inWin[d] = 1; });
+  Object.keys(CELLS || {}).forEach(function (k) {
+    var cv = CELLS[k], oid = cv && !cv.oid && cv.fmt && !cv.fmt.drop && cv.fmt.pick;
+    if (oid && inWin[k.split("|")[1]]) oids.push(oid);
+  });
+  aheadLoads(oids, dates).forEach(function (a) { var t = out[a.truck_id] = out[a.truck_id] || {}; (t[a.date] = t[a.date] || {})[a.slot] = 1; });
+  return out;
+}
+window.dept12AheadLoads = function (oids, dates) {
+  return aheadLoads(oids, dates).map(function (a) {
+    var o = window.dept12DropOrders([a.oid])[0]; if (!o) return null;
+    // a multi-stop load goes out with every stop, in order (all shown on the load's day)
+    var oo = order(a.oid), stops = (oo && oo.route_mode === "custom" ? orderStops(a.oid) : []).map(function (st) {
+      var l = locById(st.location_id) || {}, at = st.scheduled_at ? new Date(st.scheduled_at) : null;
+      return { id: st.id, load_id: a.load_id, order_id: a.oid, sequence: st.sequence, stop_type: st.stop_type, location_id: st.location_id || null,
+        reference_number: st.reference_number || null, pallet_count: st.pallet_count == null ? null : st.pallet_count, notes: st.notes || null,
+        scheduled_at: st.scheduled_at || null,
+        scheduled_at_label: at && !isNaN(at) ? at.toLocaleString("en-US", { timeZone: "America/Los_Angeles", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: true }).replace(",", "") : null,
+        name: l.name || "", address: l.address || "", city: l.city || "", state: l.state || "", phone: l.phone || "", map_url: l.map_url || "", chip: (l.id && locChipName(l)) || null };
+    });
+    if (stops.length) o.route_mode = "custom";
+    return { load: { id: a.load_id, truck_id: a.truck_id, scheduled_date: a.date, slot: a.slot, order_ids: [a.oid] }, order: o, stops: stops };
+  }).filter(Boolean);
+};

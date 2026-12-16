@@ -3415,10 +3415,11 @@ function schedMonthHtml(mStart) {
       h += '<tr class="' + (ds === TODAY ? "today " : "") + (ds < TODAY ? "past " : "") +
         (collapsed ? "weekend-collapsed" : "slotrow") + (s === 1 ? " dstart" : "") + '">';
       if (s === 1) { var dn = dayNote(ds); h += '<td class="rowhd' + (dn ? " has-daynote" : "") +
-        '" rowspan="' + slots + '" id="row-' + ds + '"' + (dn ? ' title="' + esc(dn.text) + '"' : "") +
+        '" rowspan="' + slots + '" id="row-' + ds + '"' + (dn ? ' title="' + esc([dn.text, dn.driver_text ? "For drivers: " + dn.driver_text : ""].filter(Boolean).join("\n")) + '"' : "") +
         '><span class="dwk">' + DOW[dow] + '</span><br><span class="dnum">' + ds.slice(8) +
         '</span><br><span class="trk">' + isoToMdy(ds) + "</span>" + holidayHtml(ds) +
-        (dn ? '<div class="daynote-txt">' + esc(dn.text) + '</div>' : "") + "</td>"; }
+        (dn && dn.text ? '<div class="daynote-txt">' + esc(dn.text) + '</div>' : "") +
+        (dn && dn.driver_text ? '<div class="daynote-txt daynote-drv"><span>Drivers</span>' + esc(dn.driver_text) + '</div>' : "") + "</td>"; }
       DB.trucks.forEach(function (t) {
         var key = cellKey(t.id, ds, s), off = OFFDAYS[t.id + "|" + ds];
         h += schedCellHtml(key, off);
@@ -3772,25 +3773,26 @@ function pubItems(p, raw) {
     });
   }
   (p.drivers || []).forEach(function (t) { out.trucks[t.truck_id] = [t.driver, t.truck, t.equipment_type, t.driver_color].join("|"); add(t, t.rows); });
+  Object.keys(p.day_notes || {}).forEach(function (d) { out.cells["daynote|" + d] = p.day_notes[d]; });   // a date's note for drivers
   if (p.outside) add({ truck_id: null }, p.outside.rows);
   Object.keys(p.docs || {}).forEach(function (id) { out.docs[id] = (p.docs[id] || []).map(function (x) { return x.id; }).sort().join(","); });
   return out;
 }
 function pubDiff(pub, now) {
   var a = pubItems(pub && pub.payload, pub && pub.raw), b = pubItems(now && now.payload, now && now.raw);
-  var orders = {}, n = { loads: 0, cells: 0, offs: 0, trucks: 0, docs: 0, days: 0 };
+  var orders = {}, n = { loads: 0, cells: 0, offs: 0, trucks: 0, docs: 0, days: 0, notes: 0 };
   function each(x, y, fn) { var k = {}; Object.keys(x).forEach(function (i) { k[i] = 1; }); Object.keys(y).forEach(function (i) { k[i] = 1; }); Object.keys(k).forEach(function (i) { if (x[i] !== y[i]) fn(i); }); }
   each(a.loads, b.loads, function (id) { n.loads++; orders[id] = 1; });
   var cells = {}, same = {};
-  each(a.cells, b.cells, function (k) { if (k.indexOf("off|") === 0) n.offs++; else { n.cells++; cells[k] = 1; } });
+  each(a.cells, b.cells, function (k) { if (k.indexOf("off|") === 0) n.offs++; else if (k.indexOf("daynote|") === 0) n.notes++; else { n.cells++; cells[k] = 1; } });
   Object.keys(a.cells).forEach(function (k) { if (a.cells[k] === b.cells[k]) same[k] = 1; });   // drivers have this cell exactly as it is now
   each(a.trucks, b.trucks, function () { n.trucks++; });
   each(a.docs, b.docs, function (id) { n.docs++; orders[id] = 1; });
   if (a.days !== b.days) n.days = 1;
   var parts = [], say = function (c, one, many) { if (c) parts.push(c + " " + (c === 1 ? one : many)); };
   say(n.loads, "load", "loads"); say(n.cells, "cell", "cells"); say(n.offs, "day off", "days off"); say(n.trucks, "truck", "trucks");
-  say(n.docs, "paperwork change", "paperwork changes"); if (n.days) parts.push("the days shown");
-  return { n: n.loads + n.cells + n.offs + n.trucks + n.docs + n.days, detail: parts.join(", "), orders: Object.keys(orders), cells: cells, same: same };
+  say(n.docs, "paperwork change", "paperwork changes"); say(n.notes, "date note", "date notes"); if (n.days) parts.push("the days shown");
+  return { n: n.loads + n.cells + n.offs + n.trucks + n.docs + n.days + n.notes, detail: parts.join(", "), orders: Object.keys(orders), cells: cells, same: same };
 }
 function pubRefresh(force) {
   if (!lastPushMs()) { PUB.base = 0; PUB.n = null; pubPaint(); return; }
@@ -3977,7 +3979,8 @@ function vCurrentWeek() {
     for (var s = 1; s <= slots; s++) {
       h += '<tr class="' + (ds === TODAY ? "today " : "") + (isWeekend ? "weekend-active " : "") + 'slotrow">';
       if (s === 1) h += '<td class="rowhd" rowspan="' + slots + '"><span class="dwk">' + DOW[dow] +
-        '</span><br><span class="dnum">' + ds.slice(8) + "</span>" + holidayHtml(ds) + "</td>";
+        '</span><br><span class="dnum">' + ds.slice(8) + "</span>" + holidayHtml(ds) +
+        (dayNote(ds) && dayNote(ds).driver_text ? '<div class="daynote-txt daynote-drv">' + esc(dayNote(ds).driver_text) + "</div>" : "") + "</td>";
       cwTrucks.forEach(function (t) {
         var key = cellKey(t.id, ds, s);
         h += schedCellHtml(key, OFFDAYS[t.id + "|" + ds], false, "", true);
@@ -4293,11 +4296,20 @@ function vDriverView() {
   for (var i = 0; i < dates.length; i++) {
     var day = dates[i], ds = iso(day);
     h += '<div class="day-bar' + (ds === TODAY ? " today" : "") + '" id="d-' + ds + '"><span class="dwk">' + DOW[day.getUTCDay()] +
-      '</span><span class="dnum">' + isoToMdy(ds) + "</span>" + (holidayOf(ds) ? '<span class="holiday-tag">' + esc(holidayOf(ds)) + "</span>" : "") + (ds === TODAY ? '<span class="today-tag">Today</span>' : "") + "</div>";
+      '</span><span class="dnum">' + isoToMdy(ds) + "</span>" + (holidayOf(ds) ? '<span class="holiday-tag">' + esc(holidayOf(ds)) + "</span>" : "") + (ds === TODAY ? '<span class="today-tag">Today</span>' : "") +
+      (dayNote(ds) && dayNote(ds).driver_text ? '<div class="day-note">' + esc(dayNote(ds).driver_text) + "</div>" : "") + "</div>";
     if (OFFDAYS[dvTruck.id + "|" + ds]) { h += '<div class="off-cell off-hatch"><div class="off-label">OFF</div></div>'; continue; }
     // 3 rows, or as many as the day has on the Scheduler (a 4th row shows here and on the driver's own page).
     for (var s = 1, nS = Math.max(3, DAYSLOT[ds] || 0); s <= nS; s++) h += dvSlotCellsHtml(cellKey(dvTruck.id, ds, s));
   }
+  // Loads that go out early: picked up (a Load half) in these days, sitting on a later day. That day shows with only that load.
+  var ahead = aheadForWindow(dates.map(function (x) { return iso(x); }))[dvTruck.id] || {};
+  Object.keys(ahead).sort().forEach(function (ads) {
+    var ad = new Date(ads + "T00:00:00Z");
+    h += '<div class="day-bar" id="d-' + ads + '"><span class="dwk">' + DOW[ad.getUTCDay()] + '</span><span class="dnum">' + isoToMdy(ads) +
+      '</span><span class="holiday-tag" title="This day is past what drivers see, but this load is picked up before then, so it goes out with Publish">Goes out with its pickup</span></div>';
+    Object.keys(ahead[ads]).sort(function (a, b) { return a - b; }).forEach(function (sl) { h += dvSlotCellsHtml(cellKey(dvTruck.id, ads, +sl)); });
+  });
   h += "</div></div></div>";
   return h;
 }
@@ -8519,22 +8531,31 @@ function saveDatabaseOrder(grid) {
    order lands on the same date (docs/decisions.md D230/D245). */
 function dayNoteModal(ds) {
   var existing = dayNote(ds);
-  openModal('<div class="modal-hd"><h2>Day note · ' + esc(ds) + '</h2></div>' +
-    '<div class="modal-body"><p class="modal-note">Dispatcher-only — never shown to drivers or pushed to Sheets. Included in the full "Export entire app" data export.</p>' +
-    '<label class="mf"><span>Note</span><textarea id="daynote-text" rows="4">' + esc(existing ? existing.text : "") + '</textarea></label></div>' +
+  // Two notes on a date (2026-12-16): a private one (only the dashboard), and one for drivers that goes out with Publish Schedule.
+  openModal('<div class="modal-hd"><h2>Notes for ' + esc(isoToMdy(ds)) + '</h2></div>' +
+    '<div class="modal-body">' +
+    '<label class="mf"><span>Private Note</span><textarea id="daynote-text" rows="3">' + esc(existing ? existing.text || "" : "") + '</textarea></label>' +
+    '<p class="modal-note">Only on the dashboard. Drivers never see it.</p>' +
+    '<label class="mf"><span>Note For Drivers</span><textarea id="daynote-drv" rows="3" maxlength="200">' + esc(existing ? existing.driver_text || "" : "") + '</textarea></label>' +
+    '<p class="modal-note">Shows under this date on the drivers\' and bag plant pages after the next Publish Schedule.</p></div>' +
     '<div class="modal-ft">' +
-    (existing ? '<button class="btn del" id="daynote-clear" style="margin-right:auto">Delete Note</button>' : "") +
+    (existing ? '<button class="btn del" id="daynote-clear" style="margin-right:auto">Delete Both</button>' : "") +
     '<button class="btn" id="modal-cancel">Cancel</button>' +
     '<button class="btn pri" id="daynote-save">Save</button></div>');
-  function submit(text) {
-    api("day-note", { note_date: ds, text: text }).then(function () {
+  function submit(text, drv) {
+    var lost = false;
+    api("day-note", { note_date: ds, text: text, driver_text: drv }).then(function (r) {
+      lost = !!drv.trim() && !(r && "driver_text" in r);   // the database hasn't had its update yet: it kept only the private note
       closeModal(); return reload();
-    }).then(function () { toast(text.trim() ? "Day note saved" : "Day note cleared"); })
-      .catch(function (err) { toast(err.message, true); });
+    }).then(function () {
+      if (lost) toast("The private note is saved. The note for drivers needs the database update first (2026-12-16_01).", true);
+      else toast(text.trim() || drv.trim() ? (drv.trim() ? "Saved. Drivers see their note after Publish." : "Note saved") : "Notes cleared");
+      pubRefresh();
+    }).catch(function (err) { toast(err.message, true); });
   }
-  $("#daynote-save").addEventListener("click", function () { submit($("#daynote-text").value); });
+  $("#daynote-save").addEventListener("click", function () { submit($("#daynote-text").value, $("#daynote-drv").value); });
   var clearBtn = $("#daynote-clear");
-  if (clearBtn) clearBtn.addEventListener("click", function () { submit(""); });
+  if (clearBtn) clearBtn.addEventListener("click", function () { submit("", ""); });
 }
 /* In-app confirm dialog (D77) — replaces the browser's confirm() so destructive
    actions get a styled modal. onYes runs after the user confirms. */
@@ -13443,7 +13464,7 @@ function openDayMenu(x, y, rowhd) {
       (wkOpen ? "Collapse weekend" : "Activate weekend") + '</button>' : "") +
     '<button data-day-add="' + ds + '"' + (past ? " disabled" : "") + '>Add row to this day</button>' +
     '<button data-day-remove="' + ds + '"' + (removable && !past ? "" : " disabled") + '>Remove row</button>' +
-    '<button data-day-note="' + ds + '">' + (hasNote ? "Edit day note…" : "Add day note…") + '</button>';
+    '<button data-day-note="' + ds + '">' + (hasNote ? "Edit date notes…" : "Add date note…") + '</button>';
   document.body.appendChild(m);
   var r = m.getBoundingClientRect();
   m.style.left = Math.min(x, window.innerWidth - r.width - 8) + "px";
@@ -17086,6 +17107,49 @@ window.dept12DropOrders = function (ids) {
       delivery_phone: dp.phone || null, delivery_map_url: dp.map_url || null,
       cust_city: il.city || null, cust_state: il.state || null, cust_forklift: il.forklift || null, cust_timing: il.timing_window || null, cust_umatilla: !!il.is_umatilla
     };
+  }).filter(Boolean);
+};
+/* Loads that go out early (2026-12-16). A load whose Load half (its pickup) is in the published days but which itself sits on a
+   later day goes out anyway, on its own day, on that truck's tab only: once it is on the truck, the driver needs to know where it
+   delivers and when. It is found by the order: the half holds the load's order id (fmt.pick), and the load is wherever that same
+   order sits on the Scheduler. `oids` = the orders with a Load half in the days being published, `dates` = those days. */
+function aheadLoads(oids, dates) {
+  var inWin = {}, last = "", at = placement(), seen = {}, out = [];
+  (dates || []).forEach(function (d) { d = String(d).slice(0, 10); inWin[d] = 1; if (d > last) last = d; });
+  (oids || []).forEach(function (oid) {
+    if (seen[oid] || !at[oid]) return; seen[oid] = 1;
+    var p = String(at[oid]).split("|"), o = order(oid);
+    if (!o || p[0] === CARRIER_TID || inWin[p[1]] || p[1] < last) return;   // on an outside carrier, already in these days, or before them
+    var l = (DB.loads || []).filter(function (x) { return (x.order_ids || []).indexOf(oid) >= 0 && String(x.scheduled_date).slice(0, 10) === p[1]; })[0];
+    if (l) out.push({ oid: oid, load_id: l.id, truck_id: p[0], date: p[1], slot: +p[2] });
+  });
+  return out;
+}
+// The same, for the days the dashboard shows drivers now: { truck id: { date: { slot: 1 } } } (Driver Tabs draws it).
+function aheadForWindow(dates) {
+  var inWin = {}, oids = [], out = {};
+  dates.forEach(function (d) { inWin[d] = 1; });
+  Object.keys(CELLS || {}).forEach(function (k) {
+    var cv = CELLS[k], oid = cv && !cv.oid && cv.fmt && !cv.fmt.drop && cv.fmt.pick;
+    if (oid && inWin[k.split("|")[1]]) oids.push(oid);
+  });
+  aheadLoads(oids, dates).forEach(function (a) { var t = out[a.truck_id] = out[a.truck_id] || {}; (t[a.date] = t[a.date] || {})[a.slot] = 1; });
+  return out;
+}
+window.dept12AheadLoads = function (oids, dates) {
+  return aheadLoads(oids, dates).map(function (a) {
+    var o = window.dept12DropOrders([a.oid])[0]; if (!o) return null;
+    // a multi-stop load goes out with every stop, in order (all shown on the load's day)
+    var oo = order(a.oid), stops = (oo && oo.route_mode === "custom" ? orderStops(a.oid) : []).map(function (st) {
+      var l = locById(st.location_id) || {}, at = st.scheduled_at ? new Date(st.scheduled_at) : null;
+      return { id: st.id, load_id: a.load_id, order_id: a.oid, sequence: st.sequence, stop_type: st.stop_type, location_id: st.location_id || null,
+        reference_number: st.reference_number || null, pallet_count: st.pallet_count == null ? null : st.pallet_count, notes: st.notes || null,
+        scheduled_at: st.scheduled_at || null,
+        scheduled_at_label: at && !isNaN(at) ? at.toLocaleString("en-US", { timeZone: "America/Los_Angeles", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: true }).replace(",", "") : null,
+        name: l.name || "", address: l.address || "", city: l.city || "", state: l.state || "", phone: l.phone || "", map_url: l.map_url || "", chip: (l.id && locChipName(l)) || null };
+    });
+    if (stops.length) o.route_mode = "custom";
+    return { load: { id: a.load_id, truck_id: a.truck_id, scheduled_date: a.date, slot: a.slot, order_ids: [a.oid] }, order: o, stops: stops };
   }).filter(Boolean);
 };
 

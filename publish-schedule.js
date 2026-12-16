@@ -154,13 +154,22 @@ function buildPayload(dates, data) {
   for (const l of data.loads) bumpDay(l.scheduled_date, l.slot);
   for (const n of data.notes) if (n.body || (n.fmt && (n.fmt.off || n.fmt.fill || n.fmt.drop || n.fmt.pick)) || n.cat_color) bumpDay(n.scheduled_date, n.slot);
   const daySlots = dates.map((dt) => dayMax.get(dt) || 3);
-  const perDay = Math.max(3, ...daySlots);
-  const truckRows = (t, compact = false) => {
+  // Loads that go out early (2026-12-16): a load whose Load half (its pickup) is in these days but which itself sits on a later
+  // day. That day is added to the end of its truck's own tab with only that load on it (drivers[..].ahead = the extra days, and
+  // their rows after the normal ones), so a driver who has loaded knows where and when it delivers before that day is published.
+  const aheadBy = /* @__PURE__ */ new Map();
+  for (const a of data.ahead || []) {
+    if (!a.truck_id || inRange.has(a.date)) continue;
+    if (!aheadBy.has(a.truck_id)) aheadBy.set(a.truck_id, /* @__PURE__ */ new Set());
+    aheadBy.get(a.truck_id).add(a.date);
+  }
+  const perDay = Math.max(3, ...daySlots, ...(data.ahead || []).map((a) => (a.slot > 0 && a.slot <= 24 ? a.slot : 0)));
+  const truckRows = (t, compact = false, only = null) => {
     var _a;
     const truckLoads = byTruck.get(t.truck_id) || /* @__PURE__ */ new Map();
     const out = [];
-    for (const dt of dates) {
-      if (!inRange.has(dt)) continue;
+    for (const dt of only || dates) {
+      if (!only && !inRange.has(dt)) continue;
       const dayLoads = truckLoads.get(dt) || /* @__PURE__ */ new Map();
       for (let slot = 1; slot <= perDay; slot++) {
         const ld = dayLoads.get(slot);
@@ -232,14 +241,19 @@ function buildPayload(dates, data) {
     }
     return out;
   };
-  const drivers = data.trucks.map((t) => ({
-    driver: t.driver_name,
-    truck: t.number,
-    equipment_type: t.eq,
-    driver_color: t.driver_color,
-    truck_id: t.truck_id,
-    rows: truckRows(t)
-  }));
+  const drivers = data.trucks.map((t) => {
+    const ahead = [...(aheadBy.get(t.truck_id) || [])].sort();
+    const out = {
+      driver: t.driver_name,
+      truck: t.number,
+      equipment_type: t.eq,
+      driver_color: t.driver_color,
+      truck_id: t.truck_id,
+      rows: truckRows(t)
+    };
+    if (ahead.length) { out.rows = out.rows.concat(truckRows(t, false, ahead)); out.ahead = ahead; }
+    return out;
+  });
   // A truck with no driver assigned is not on Current Week (assign a driver to put it back). The drivers' own tabs are unchanged.
   const currentWeek = data.trucks.filter((t) => t.driver_name).map((t) => ({
     header: [t.driver_name, t.number, t.eq].filter(Boolean).join(" "),
@@ -288,6 +302,26 @@ async function push(d, rpc) {
     var have = {}; data.orders.forEach(function (o) { have[o.id] = 1; });
     var need = data.notes.map(function (n) { return n.fmt && (n.fmt.drop || n.fmt.pick); }).filter(function (id) { return id && !have[id]; });
     if (need.length) data.orders = data.orders.concat(window.dept12DropOrders(need.filter(function (id, i) { return need.indexOf(id) === i; })));
+  }
+  // A load that is picked up in these days (a Load half) but sits on a later day: the dashboard says where, and it goes out too.
+  if (window.dept12AheadLoads && data && data.notes && data.loads && data.orders) {
+    var picks = data.notes.map(function (n) { return n.fmt && !n.fmt.drop && n.fmt.pick; }).filter(Boolean);
+    var ahead = picks.length ? window.dept12AheadLoads(picks, dates) : [];
+    if (ahead.length) {
+      var haveL = {}, haveO = {};
+      data.loads.forEach(function (l) { haveL[l.id] = 1; }); data.orders.forEach(function (o) { haveO[o.id] = 1; });
+      data.ahead = [];
+      ahead.forEach(function (a) {
+        if (haveL[a.load.id]) return;
+        haveL[a.load.id] = 1; data.loads.push(a.load);
+        if (!haveO[a.order.id]) { haveO[a.order.id] = 1; data.orders.push(a.order); }
+        if (a.stops && a.stops.length) {   // multi-stop: every stop goes with it
+          data.orders.forEach(function (o) { if (o.id === a.order.id) o.route_mode = "custom"; });
+          data.stops = (data.stops || []).concat(a.stops);
+        }
+        data.ahead.push({ truck_id: a.load.truck_id, date: a.load.scheduled_date, slot: a.load.slot });
+      });
+    }
   }
   return cleanPayload(buildPayload(dates, data));
 }

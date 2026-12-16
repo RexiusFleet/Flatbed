@@ -372,7 +372,7 @@ function openDayMenu(x, y, rowhd) {
       (wkOpen ? "Collapse weekend" : "Activate weekend") + '</button>' : "") +
     '<button data-day-add="' + ds + '"' + (past ? " disabled" : "") + '>Add row to this day</button>' +
     '<button data-day-remove="' + ds + '"' + (removable && !past ? "" : " disabled") + '>Remove row</button>' +
-    '<button data-day-note="' + ds + '">' + (hasNote ? "Edit day note…" : "Add day note…") + '</button>';
+    '<button data-day-note="' + ds + '">' + (hasNote ? "Edit date notes…" : "Add date note…") + '</button>';
   document.body.appendChild(m);
   var r = m.getBoundingClientRect();
   m.style.left = Math.min(x, window.innerWidth - r.width - 8) + "px";

@@ -241,10 +241,11 @@ function schedMonthHtml(mStart) {
       h += '<tr class="' + (ds === TODAY ? "today " : "") + (ds < TODAY ? "past " : "") +
         (collapsed ? "weekend-collapsed" : "slotrow") + (s === 1 ? " dstart" : "") + '">';
       if (s === 1) { var dn = dayNote(ds); h += '<td class="rowhd' + (dn ? " has-daynote" : "") +
-        '" rowspan="' + slots + '" id="row-' + ds + '"' + (dn ? ' title="' + esc(dn.text) + '"' : "") +
+        '" rowspan="' + slots + '" id="row-' + ds + '"' + (dn ? ' title="' + esc([dn.text, dn.driver_text ? "For drivers: " + dn.driver_text : ""].filter(Boolean).join("\n")) + '"' : "") +
         '><span class="dwk">' + DOW[dow] + '</span><br><span class="dnum">' + ds.slice(8) +
         '</span><br><span class="trk">' + isoToMdy(ds) + "</span>" + holidayHtml(ds) +
-        (dn ? '<div class="daynote-txt">' + esc(dn.text) + '</div>' : "") + "</td>"; }
+        (dn && dn.text ? '<div class="daynote-txt">' + esc(dn.text) + '</div>' : "") +
+        (dn && dn.driver_text ? '<div class="daynote-txt daynote-drv"><span>Drivers</span>' + esc(dn.driver_text) + '</div>' : "") + "</td>"; }
       DB.trucks.forEach(function (t) {
         var key = cellKey(t.id, ds, s), off = OFFDAYS[t.id + "|" + ds];
         h += schedCellHtml(key, off);
@@ -598,25 +599,26 @@ function pubItems(p, raw) {
     });
   }
   (p.drivers || []).forEach(function (t) { out.trucks[t.truck_id] = [t.driver, t.truck, t.equipment_type, t.driver_color].join("|"); add(t, t.rows); });
+  Object.keys(p.day_notes || {}).forEach(function (d) { out.cells["daynote|" + d] = p.day_notes[d]; });   // a date's note for drivers
   if (p.outside) add({ truck_id: null }, p.outside.rows);
   Object.keys(p.docs || {}).forEach(function (id) { out.docs[id] = (p.docs[id] || []).map(function (x) { return x.id; }).sort().join(","); });
   return out;
 }
 function pubDiff(pub, now) {
   var a = pubItems(pub && pub.payload, pub && pub.raw), b = pubItems(now && now.payload, now && now.raw);
-  var orders = {}, n = { loads: 0, cells: 0, offs: 0, trucks: 0, docs: 0, days: 0 };
+  var orders = {}, n = { loads: 0, cells: 0, offs: 0, trucks: 0, docs: 0, days: 0, notes: 0 };
   function each(x, y, fn) { var k = {}; Object.keys(x).forEach(function (i) { k[i] = 1; }); Object.keys(y).forEach(function (i) { k[i] = 1; }); Object.keys(k).forEach(function (i) { if (x[i] !== y[i]) fn(i); }); }
   each(a.loads, b.loads, function (id) { n.loads++; orders[id] = 1; });
   var cells = {}, same = {};
-  each(a.cells, b.cells, function (k) { if (k.indexOf("off|") === 0) n.offs++; else { n.cells++; cells[k] = 1; } });
+  each(a.cells, b.cells, function (k) { if (k.indexOf("off|") === 0) n.offs++; else if (k.indexOf("daynote|") === 0) n.notes++; else { n.cells++; cells[k] = 1; } });
   Object.keys(a.cells).forEach(function (k) { if (a.cells[k] === b.cells[k]) same[k] = 1; });   // drivers have this cell exactly as it is now
   each(a.trucks, b.trucks, function () { n.trucks++; });
   each(a.docs, b.docs, function (id) { n.docs++; orders[id] = 1; });
   if (a.days !== b.days) n.days = 1;
   var parts = [], say = function (c, one, many) { if (c) parts.push(c + " " + (c === 1 ? one : many)); };
   say(n.loads, "load", "loads"); say(n.cells, "cell", "cells"); say(n.offs, "day off", "days off"); say(n.trucks, "truck", "trucks");
-  say(n.docs, "paperwork change", "paperwork changes"); if (n.days) parts.push("the days shown");
-  return { n: n.loads + n.cells + n.offs + n.trucks + n.docs + n.days, detail: parts.join(", "), orders: Object.keys(orders), cells: cells, same: same };
+  say(n.docs, "paperwork change", "paperwork changes"); say(n.notes, "date note", "date notes"); if (n.days) parts.push("the days shown");
+  return { n: n.loads + n.cells + n.offs + n.trucks + n.docs + n.days + n.notes, detail: parts.join(", "), orders: Object.keys(orders), cells: cells, same: same };
 }
 function pubRefresh(force) {
   if (!lastPushMs()) { PUB.base = 0; PUB.n = null; pubPaint(); return; }
@@ -803,7 +805,8 @@ function vCurrentWeek() {
     for (var s = 1; s <= slots; s++) {
       h += '<tr class="' + (ds === TODAY ? "today " : "") + (isWeekend ? "weekend-active " : "") + 'slotrow">';
       if (s === 1) h += '<td class="rowhd" rowspan="' + slots + '"><span class="dwk">' + DOW[dow] +
-        '</span><br><span class="dnum">' + ds.slice(8) + "</span>" + holidayHtml(ds) + "</td>";
+        '</span><br><span class="dnum">' + ds.slice(8) + "</span>" + holidayHtml(ds) +
+        (dayNote(ds) && dayNote(ds).driver_text ? '<div class="daynote-txt daynote-drv">' + esc(dayNote(ds).driver_text) + "</div>" : "") + "</td>";
       cwTrucks.forEach(function (t) {
         var key = cellKey(t.id, ds, s);
         h += schedCellHtml(key, OFFDAYS[t.id + "|" + ds], false, "", true);
@@ -1119,11 +1122,20 @@ function vDriverView() {
   for (var i = 0; i < dates.length; i++) {
     var day = dates[i], ds = iso(day);
     h += '<div class="day-bar' + (ds === TODAY ? " today" : "") + '" id="d-' + ds + '"><span class="dwk">' + DOW[day.getUTCDay()] +
-      '</span><span class="dnum">' + isoToMdy(ds) + "</span>" + (holidayOf(ds) ? '<span class="holiday-tag">' + esc(holidayOf(ds)) + "</span>" : "") + (ds === TODAY ? '<span class="today-tag">Today</span>' : "") + "</div>";
+      '</span><span class="dnum">' + isoToMdy(ds) + "</span>" + (holidayOf(ds) ? '<span class="holiday-tag">' + esc(holidayOf(ds)) + "</span>" : "") + (ds === TODAY ? '<span class="today-tag">Today</span>' : "") +
+      (dayNote(ds) && dayNote(ds).driver_text ? '<div class="day-note">' + esc(dayNote(ds).driver_text) + "</div>" : "") + "</div>";
     if (OFFDAYS[dvTruck.id + "|" + ds]) { h += '<div class="off-cell off-hatch"><div class="off-label">OFF</div></div>'; continue; }
     // 3 rows, or as many as the day has on the Scheduler (a 4th row shows here and on the driver's own page).
     for (var s = 1, nS = Math.max(3, DAYSLOT[ds] || 0); s <= nS; s++) h += dvSlotCellsHtml(cellKey(dvTruck.id, ds, s));
   }
+  // Loads that go out early: picked up (a Load half) in these days, sitting on a later day. That day shows with only that load.
+  var ahead = aheadForWindow(dates.map(function (x) { return iso(x); }))[dvTruck.id] || {};
+  Object.keys(ahead).sort().forEach(function (ads) {
+    var ad = new Date(ads + "T00:00:00Z");
+    h += '<div class="day-bar" id="d-' + ads + '"><span class="dwk">' + DOW[ad.getUTCDay()] + '</span><span class="dnum">' + isoToMdy(ads) +
+      '</span><span class="holiday-tag" title="This day is past what drivers see, but this load is picked up before then, so it goes out with Publish">Goes out with its pickup</span></div>';
+    Object.keys(ahead[ads]).sort(function (a, b) { return a - b; }).forEach(function (sl) { h += dvSlotCellsHtml(cellKey(dvTruck.id, ads, +sl)); });
+  });
   h += "</div></div></div>";
   return h;
 }

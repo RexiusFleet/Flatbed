@@ -626,6 +626,17 @@ function loadWithColumns() {
       if (!c.always && orders.every(c.has)) return null;
       return early ? early[i] : extraRows(c.q);
     })).then(function (res) { res.forEach(function (rows, i) { if (rows) EXTRA_COLS[i].apply(orders, rows); }); return d; });
+  }).then(function (d) {
+    // A date's note for drivers (day_notes.driver_text, 2026-12-16_01): the first load only sends the private note, so this is
+    // read beside it. Before that SQL is run the column isn't there and nothing is added.
+    if (!d || !Array.isArray(d.day_notes)) return d;
+    return extraRows("day_notes?select=id,note_date,driver_text&driver_text=not.is.null").then(function (rows) {
+      if (!rows) return d;
+      var by = {}; rows.forEach(function (r) { by[String(r.note_date).slice(0, 10)] = r; });
+      d.day_notes.forEach(function (n) { var k = String(n.note_date).slice(0, 10); n.driver_text = by[k] ? by[k].driver_text : null; delete by[k]; });
+      Object.keys(by).forEach(function (k) { d.day_notes.push({ id: by[k].id, note_date: k, text: "", driver_text: by[k].driver_text }); });
+      return d;
+    });
   });
 }
 /* What Publish Schedule sends, for a start date and a number of days: { payload, raw }. Also used by Publish one driver. */
@@ -735,6 +746,13 @@ function buildPublish(start, days) {
     (dbNow().orders || []).forEach(function (o) {
       if (!pubIds[o.id] || !(o.tarp || o.curtain_van)) return;
       payload.order_flags[o.id] = { tarp: !!o.tarp, curtain_van: !!o.curtain_van };
+    });
+    // A date's note for drivers ({ date: text }), for the days being published. The private date note never goes out.
+    payload.day_notes = {};
+    var inDays = {}; (payload.dates || []).forEach(function (x) { inDays[String(x).slice(0, 10)] = 1; });
+    (dbNow().day_notes || []).forEach(function (n) {
+      var k = String(n.note_date).slice(0, 10), t = String(n.driver_text || "").trim();
+      if (t && inDays[k]) payload.day_notes[k] = t;
     });
     // The Drivers See From date and Days this was published with, so every dispatcher's dashboard can show the same window.
     payload.dash_window = { start_date: start || null, days: days == null ? null : days };

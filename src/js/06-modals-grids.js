@@ -569,22 +569,31 @@ function saveDatabaseOrder(grid) {
    order lands on the same date (docs/decisions.md D230/D245). */
 function dayNoteModal(ds) {
   var existing = dayNote(ds);
-  openModal('<div class="modal-hd"><h2>Day note · ' + esc(ds) + '</h2></div>' +
-    '<div class="modal-body"><p class="modal-note">Dispatcher-only — never shown to drivers or pushed to Sheets. Included in the full "Export entire app" data export.</p>' +
-    '<label class="mf"><span>Note</span><textarea id="daynote-text" rows="4">' + esc(existing ? existing.text : "") + '</textarea></label></div>' +
+  // Two notes on a date (2026-12-16): a private one (only the dashboard), and one for drivers that goes out with Publish Schedule.
+  openModal('<div class="modal-hd"><h2>Notes for ' + esc(isoToMdy(ds)) + '</h2></div>' +
+    '<div class="modal-body">' +
+    '<label class="mf"><span>Private Note</span><textarea id="daynote-text" rows="3">' + esc(existing ? existing.text || "" : "") + '</textarea></label>' +
+    '<p class="modal-note">Only on the dashboard. Drivers never see it.</p>' +
+    '<label class="mf"><span>Note For Drivers</span><textarea id="daynote-drv" rows="3" maxlength="200">' + esc(existing ? existing.driver_text || "" : "") + '</textarea></label>' +
+    '<p class="modal-note">Shows under this date on the drivers\' and bag plant pages after the next Publish Schedule.</p></div>' +
     '<div class="modal-ft">' +
-    (existing ? '<button class="btn del" id="daynote-clear" style="margin-right:auto">Delete Note</button>' : "") +
+    (existing ? '<button class="btn del" id="daynote-clear" style="margin-right:auto">Delete Both</button>' : "") +
     '<button class="btn" id="modal-cancel">Cancel</button>' +
     '<button class="btn pri" id="daynote-save">Save</button></div>');
-  function submit(text) {
-    api("day-note", { note_date: ds, text: text }).then(function () {
+  function submit(text, drv) {
+    var lost = false;
+    api("day-note", { note_date: ds, text: text, driver_text: drv }).then(function (r) {
+      lost = !!drv.trim() && !(r && "driver_text" in r);   // the database hasn't had its update yet: it kept only the private note
       closeModal(); return reload();
-    }).then(function () { toast(text.trim() ? "Day note saved" : "Day note cleared"); })
-      .catch(function (err) { toast(err.message, true); });
+    }).then(function () {
+      if (lost) toast("The private note is saved. The note for drivers needs the database update first (2026-12-16_01).", true);
+      else toast(text.trim() || drv.trim() ? (drv.trim() ? "Saved. Drivers see their note after Publish." : "Note saved") : "Notes cleared");
+      pubRefresh();
+    }).catch(function (err) { toast(err.message, true); });
   }
-  $("#daynote-save").addEventListener("click", function () { submit($("#daynote-text").value); });
+  $("#daynote-save").addEventListener("click", function () { submit($("#daynote-text").value, $("#daynote-drv").value); });
   var clearBtn = $("#daynote-clear");
-  if (clearBtn) clearBtn.addEventListener("click", function () { submit(""); });
+  if (clearBtn) clearBtn.addEventListener("click", function () { submit("", ""); });
 }
 /* In-app confirm dialog (D77) — replaces the browser's confirm() so destructive
    actions get a styled modal. onYes runs after the user confirms. */
