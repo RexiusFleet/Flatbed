@@ -336,14 +336,49 @@ function railSorter() {
   }
   return railCompare;
 }
+/* Compact view (2026-12-17): a button right of the sort menu. Small chips, about three across, each with the short name
+   (a bag order: its store's chip name, "Bi-Mart 644 Florence"), so more loads fit. Remembered on this computer (railCompact).
+   The chips are the same loads: click, drag, right-click and the filter all work the same. */
+var RAIL_COMPACT = (function () { try { return localStorage.getItem("railCompact") === "1"; } catch (e) { return false; } })();
+var RAIL_VIEW_ICON = '<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M1 2h4v5H1zM6 2h4v5H6zM11 2h4v5h-4zM1 9h4v5H1zM6 9h4v5H6zM11 9h4v5h-4z"/></svg>';
+function railMiniHtml(o) {
+  var ch = buildChip(o), noSt = function (t) { return String(t || "").replace(/,\s*[A-Za-z]{2}$/, ""); }, cls = "chip rail-mini", st, who, whoCity = "", mid = "", meta = "";
+  if (o.is_transfer) {
+    var tf = transferChipColor(o); cls += " xfer" + (isHex(tf) ? " filled" : "");
+    st = isHex(tf) ? "--edge:" + tf + ";background:" + tf + ";color:" + textOn(tf) : "--edge:var(--rule-2)";
+    who = ch.title;
+  } else if (isExt(o)) {
+    cls += " xchip"; st = "--edge:" + ((WIN[ch.win] || WIN.anytime).c);
+    who = ch.title; mid = noSt(ch.routeA) + " \u2192 " + noSt(ch.routeB);
+    meta = o.rexius_order_no || o.broker_load_no || "no order #";
+  } else {
+    var df = designationColor(o), loc = o.customer_party_id ? locFor(o.customer_party_id) : null; cls += isHex(df) ? " filled" : "";
+    st = isHex(df) ? "--edge:" + df + ";background:" + df + ";color:" + textOn(df) : "--edge:" + ((WIN[ch.win] || WIN.anytime).c);
+    // the store in capitals and bold (like the customer name in the normal view), its city after it in regular weight and normal case
+    var full = (loc && noSt(locChipName(loc))) || ch.title, cty = loc ? chipCase(String(loc.city || "").trim(), true) : "";
+    if (cty && full.length > cty.length && full.toLowerCase().slice(-cty.length) === cty.toLowerCase()) { who = full.slice(0, full.length - cty.length).trim().toUpperCase(); whoCity = cty; }
+    else who = full.toUpperCase();
+    meta = o.rexius_order_no || "no order #"; mid = o.pallet_count ? o.pallet_count + " PAL" : "";
+  }
+  // a note on the order (private or dispatch): a small boxed notepad in the corner, so it is not missed; the text is in the tooltip
+  var hasNote = !!(o.is_transfer ? (o.notes && o.driver_note) : (o.notes || o.driver_note));
+  if (hasNote) cls += " has-note";
+  var tip = [ch.title, ch.line].concat(ch.flags || []).concat(ch.pnote ? [ch.pnote] : []).concat(o.driver_note ? [o.driver_note] : []).filter(Boolean).join(" \u00b7 ");
+  return '<div class="' + cls + '" style="' + st + '" draggable="true" data-oid="' + o.id + '" data-from="STAGE" title="' + esc(tip) + '">' +
+    (hasNote ? '<span class="mini-note" aria-label="Has a note">' + NOTEPAD_ICON + "</span>" : "") +
+    '<div class="who">' + esc(who) + (whoCity ? ' <span class="mini-city">' + esc(whoCity) + "</span>" : "") + "</div>" + (mid ? '<div class="mini-rt">' + esc(mid) + "</div>" : "") +
+    (meta ? '<div class="meta"><span>' + esc(meta) + "</span></div>" : "") + "</div>";
+}
 function railSortSelectHtml() {
-  return '<select id="rail-sort" title="Sort the staged loads" aria-label="Sort staged loads">' + RAIL_SORTS.map(function (x) {
+  return '<button id="rail-compact" type="button" class="rail-view' + (RAIL_COMPACT ? " on" : "") + '" aria-pressed="' + RAIL_COMPACT + '" title="' +
+    (RAIL_COMPACT ? "Back to the normal view" : "Compact view: more loads on screen") + '" aria-label="Compact view">' + RAIL_VIEW_ICON + "</button>" + '<select id="rail-sort" title="Sort the staged loads" aria-label="Sort staged loads">' + RAIL_SORTS.map(function (x) {
     return '<option value="' + x[0] + '"' + (x[0] === RAIL_SORT ? " selected" : "") + ">" + x[1] + "</option>";
   }).join("") + "</select>";
 }
 function renderRail() {
   var sortHost = $("#rail-sort-host");
-  if (sortHost && (!$("#rail-sort") || $("#rail-sort").value !== RAIL_SORT)) sortHost.innerHTML = railSortSelectHtml();
+  if (sortHost && (!$("#rail-sort") || $("#rail-sort").value !== RAIL_SORT || !$("#rail-compact") || $("#rail-compact").classList.contains("on") !== RAIL_COMPACT)) sortHost.innerHTML = railSortSelectHtml();
+  $("#rail").classList.toggle("compact", RAIL_COMPACT);
   var pmR = placement();
   var list = STAGED.filter(function (id) {
     var o = order(id); if (!o || stageStale(o, pmR)) return false;   // cancelled or on the board: never shown in Staging
@@ -366,7 +401,7 @@ function renderRail() {
     return '<div class="rail-div' + (shut ? " shut" : "") + '" data-railgrp="' + esc(g[0]) + '" role="button" tabindex="0" aria-expanded="' + !shut +
       '" title="' + (shut ? "Show" : "Hide") + " " + esc(g[0]) + '"><span>' + esc(g[0]) + "</span>" + (shut ? '<b class="rail-ct">' + g[1].length + "</b>" : "") +
       '<i class="rail-arr">' + (shut ? "&darr;" : "&uarr;") + "</i></div>" +
-      (shut ? "" : g[1].map(function (id) { var c = chipHtml(order(id), true, 'data-from="STAGE"'); return g[0] === "On Hold" ? '<div class="rail-held">' + c + "</div>" : c; }).join(""));
+      (shut ? "" : g[1].map(function (id) { var c = RAIL_COMPACT ? railMiniHtml(order(id)) : chipHtml(order(id), true, 'data-from="STAGE"'); return g[0] === "On Hold" ? '<div class="rail-held">' + c + "</div>" : c; }).join(""));
   }).join("") : emptyStateHtml(Q ? "No matches for “" + Q + "”" : "Nothing staged");
   $("#stage-ct").textContent = STAGED.filter(function (id) { return order(id); }).length;
   if ($("#rail-fab-n")) $("#rail-fab-n").textContent = $("#stage-ct").textContent;
@@ -399,6 +434,12 @@ function reorderStagedRow(draggedId, targetId, after) {
   railSaveSort();
   renderRail();
 }
+document.addEventListener("click", function (e) {
+  if (!e.target.closest || !e.target.closest("#rail-compact")) return;
+  RAIL_COMPACT = !RAIL_COMPACT;
+  try { localStorage.setItem("railCompact", RAIL_COMPACT ? "1" : "0"); } catch (err) { /* not saved on this device */ }
+  renderRail();
+});
 document.addEventListener("change", function (e) {
   if (!e.target || e.target.id !== "rail-sort") return;
   RAIL_SORT = e.target.value;

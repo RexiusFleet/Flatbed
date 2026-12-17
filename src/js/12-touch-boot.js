@@ -233,13 +233,14 @@ document.addEventListener("click", function (e) {
 /* Resizable staging rail (D44) — drag its left edge; width persists. */
 (function () {
   var saved = parseInt(localStorage.getItem("railW"), 10);
-  if (saved) document.documentElement.style.setProperty("--rail-w", Math.max(120, Math.min(640, saved)) + "px");
+  if (saved) document.documentElement.style.setProperty("--rail-w", Math.max(120, Math.min(1280, saved)) + "px");
   var h = $("#rail-resize"), dragging = false;
   h.addEventListener("mousedown", function (e) { dragging = true; h.classList.add("dragging");
     document.body.style.userSelect = "none"; e.preventDefault(); });
   document.addEventListener("mousemove", function (e) {
     if (!dragging) return;
-    var w = Math.max(120, Math.min(640, window.innerWidth - e.clientX));
+    // up to 1280 wide (twice the old limit), always leaving 400px for the menu and the board on a smaller screen
+    var w = Math.max(120, Math.min(1280, Math.max(640, window.innerWidth - 400), window.innerWidth - e.clientX));
     document.documentElement.style.setProperty("--rail-w", w + "px");
   });
   document.addEventListener("mouseup", function () {

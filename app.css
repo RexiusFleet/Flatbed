@@ -1949,6 +1949,24 @@ tr.row-flash>td{animation:rowflash 1.6s ease-out}
 /* Staging rail: when it is dragged wider, the chips lay out in columns instead of one long stack. */
 .rail-body{display:grid;grid-template-columns:repeat(auto-fill,minmax(236px,1fr));align-content:start;align-items:start}
 .rail-body>.empty-state,.rail-body>.rail-div{grid-column:1/-1}
+/* Staging compact view (the grid button right of the sort menu): small chips, about three across */
+#rail-sort-host{display:flex;gap:6px;align-items:center;flex:none}
+.rail-view{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;flex:none;cursor:pointer;
+  background:var(--paper);border:1px solid var(--rule-2);border-radius:var(--r-sm);color:var(--ink-2)}
+.rail-view:hover{color:var(--ink)}
+.rail-view.on{border-color:var(--brand);color:var(--brand)}
+.rail-body.compact,.body>#rail-wrap .rail-body.compact,.body.rail-collapsed>#rail-wrap .rail-body.compact{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:4px}
+.chip.rail-mini{padding:3px 5px 3px 9px;min-width:0;gap:1px}
+.chip.rail-mini.filled{padding-left:6px}
+.chip.rail-mini .who{white-space:normal;line-height:1.15;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.chip.rail-mini .mini-rt{font-size:var(--fs-caption);font-weight:600;line-height:1.2;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
+.chip.rail-mini .meta{white-space:nowrap;overflow:hidden;letter-spacing:-.02em}
+.chip.rail-mini.filled .mini-rt{color:inherit}
+.chip.rail-mini .mini-note{position:absolute;top:2px;right:2px;display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;
+  background:var(--panel);color:var(--ink);border:1.5px solid var(--ink);box-sizing:border-box}
+.chip.rail-mini .mini-note .notepad{vertical-align:0}
+.chip.rail-mini.has-note .who{padding-right:14px}
+.chip.rail-mini .who .mini-city{font-weight:400}
 
 /* The private note on a load chip: the same small red note line as before, with bold text (the icon stays as it was). Dashboard only. */
 /* The private note: a solid black box only as wide as the note (never wider than the chip), on the page color so it reads the same on any chip color */
