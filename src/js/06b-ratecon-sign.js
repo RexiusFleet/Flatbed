@@ -63,12 +63,24 @@ function afStopsHtml(stops) {
     (stops.length > 2 ? '<button class="btn sm" type="button" data-afdel="1">Remove Last Stop</button>' : "") +
     '<span class="rt-hint">The first row is always the Pick.</span></div>';
 }
+// The typed name is a bagger customer that is not on the External Customers list: an external order can't be made for it.
+function afBagOnly(name) {
+  var lc = String(name || "").trim().toLowerCase(); if (!lc) return false;
+  var same = function (c) { return String(c.name || "").trim().toLowerCase() === lc; };
+  return partySubsetFor("customer_party_id").some(same) && !brokerList().some(same);
+}
+function afBagOnlyStop(p) {
+  if (!p || !afBagOnly(p.broker)) return false;
+  toast("“" + p.broker + "” is a bagger customer. Pick an external customer, or add it to External Customers first.", true);
+  return true;
+}
 // Wires the boxes inside `root`: the hints under them, the stop list, and collect() which returns the (possibly edited) values as the reader's own shape.
 function afFormBind(root, p) {
   var q = function (k) { var e = root.querySelector('[data-afr="' + k + '"]'); return e ? (e.type === "checkbox" ? e.checked : e.value.trim()) : ""; };
   function brokerHit(name) {
     var lc = String(name).toLowerCase(), exact = brokerList().filter(function (b) { return String(b.name).toLowerCase() === lc; })[0];
     if (exact) return { b: exact, how: "exact" };
+    if (afBagOnly(name)) return null;   // a bagger customer's exact name is never swapped for a look-alike external one
     var f = name ? findBroker(name) : null; return f && f.broker ? { b: f.broker, how: "close" } : null;
   }
   var stops = p.stops && p.stops.length >= 2 ? p.stops.map(function (s) { return afStopInit(s, s.stop_type === "pickup" ? "pickup" : "delivery"); })
@@ -85,7 +97,7 @@ function afFormBind(root, p) {
   }
   function hints() {
     var bh = root.querySelector("#afr-hint-broker"), name = q("broker"), hit = name ? brokerHit(name) : null;
-    if (bh) bh.textContent = !name ? "" : hit ? (hit.how === "exact" ? "Existing customer" : "Closest match: " + hit.b.name + ". It will be used.") : "A new customer will be added";
+    if (bh) bh.textContent = !name ? "" : hit ? (hit.how === "exact" ? "Existing customer" : "Closest match: " + hit.b.name + ". It will be used.") : afBagOnly(name) ? "That is a bagger customer. Pick an external customer." : "A new customer will be added";
   }
   hints();
   // The Pick/Drop List search on a stop's name: what's typed matches names, streets, cities, ZIPs and phones; "+ Add New
@@ -615,6 +627,7 @@ function sgnFooter() {
 function sgnGo() {
   var S = SGN; if (!S || !S.form || !S.readDone) return;
   var p2 = S.form.collect();
+  if (afBagOnlyStop(p2)) return;
   var wantSigned = S.keep && S.stamps.length;
   var finish = function (bytes) { var res = { p: p2, signed: bytes || null, signedName: sgnFileName(), scanned: !!S.thin }; S.done = true; sgnClose(); S.resolve(res); };
   if (!wantSigned) { finish(null); return; }
@@ -623,6 +636,7 @@ function sgnGo() {
 function sgnFill() {
   var S = SGN; if (!S || !S.form) return; var o = order(S.oid); if (!o) { toast("That order is gone.", true); return; }
   var p2 = S.form.collect(), oid = S.oid;
+  if (afBagOnlyStop(p2)) return;
   busyStart("Filling in the order…");
   afApply(o, p2).then(reload).then(function () { busyEnd(); sgnClose(); openOrder(oid); toast("Blank boxes filled in from the rate con."); })
     .catch(function (e) { busyEnd(); toast(e.message, true); });

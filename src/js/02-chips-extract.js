@@ -808,15 +808,10 @@ function normBroker(s) {
   return (s || "").toUpperCase().replace(/\+\+.*$/, "").replace(/[^A-Z0-9\s]/g, " ")
     .replace(/\b\d+\b/g, " ").replace(STRIP_WORDS, " ").replace(/\s+/g, " ").trim();
 }
-/* The legacy app matched against the whole "outside customer list" tab, which is
-   the AP-billing directory — it holds mills and direct customers, not just
-   brokers. Rate con filenames are often the MILL ("Rosboro 884895"), so
-   filtering to is_broker only would miss them. Match the same population. */
+/* The customers an external order can be for: the External Customers list only (2026-12-17). Bagger customers are never
+   offered or matched here; a mill that is also a bag customer is on both lists and still matches. */
 function brokerList() {
-  return DB.parties.filter(function (p) {
-    return (p.is_broker && !p.broker_archived_at) ||
-      (p.is_customer && !p.customer_archived_at);
-  });
+  return DB.parties.filter(function (p) { return p.is_broker && !p.broker_archived_at; });
 }
 function findBroker(raw) {                       // Jaccard, threshold 0.45
   var inv = normBroker(raw); if (!inv) return null;

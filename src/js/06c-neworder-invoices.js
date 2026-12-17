@@ -100,7 +100,7 @@ function nxoOpen(way, opts) {
     el.addEventListener("click", function (e) {
       var t = e.target.closest("button"); if (!t || !NXO) return;
       if (t.id === "nxo-close" || t.id === "nxo-cancel") { nxoClose(null); return; }
-      if (t.id === "nxo-go") { var out = NXO.form.collect(); nxoClose({ p: out, way: NXO.way }); return; }
+      if (t.id === "nxo-go") { var out = NXO.form.collect(); if (afBagOnlyStop(out)) return; nxoClose({ p: out, way: NXO.way }); return; }
       if (t.id === "nxo-read") { nxoRead(); return; }
       if (t.id === "nxo-drop") { $("#file-ratecon").click(); return; }
     });
