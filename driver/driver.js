@@ -635,7 +635,9 @@
         return '<div class="leg-card">' + (r && r.drop_note ? '<div class="drop-note">' + esc(r.drop_note) + "</div>" : "") +
             '<div class="drop-tag-row"><span class="drop-tag">' + (which === "pick" ? "LOAD" : "DELIVER") + "</span>" + esc(legWho(o) + (which === "pick" && bagCity(o) ? " \u00b7 " + bagCity(o) : "")) + "</div>" +
             // its own appointment (the pickup's on a Load, the drop's on a Deliver) and TARP / CURTAIN VAN, spaced so no box touches another
-            lsHtml(["<b>" + (which === "pick" ? "PICK:" : "DROP:") + "</b> " + esc(stopLine(p.name, p.address, p.city, p.state)) + placePhone(p.id, p.phone) + apptTag(apptLabel(o, which, day))]) +
+            // a bag (07) order loads at the plant: its order number in bold instead of a PICK line
+            lsHtml([which === "pick" && o.kind === "internal" && !o.is_transfer ? "<b>" + esc(ordNo(o) || "no order #") + "</b>" :
+                "<b>" + (which === "pick" ? "PICK:" : "DROP:") + "</b> " + esc(stopLine(p.name, p.address, p.city, p.state)) + placePhone(p.id, p.phone) + apptTag(apptLabel(o, which, day))]) +
             flagsHtml(loadFlags(o)) + "</div>";
     }
     function ordNo(o) { return o && o.rexius_order_no || ""; }
@@ -859,6 +861,7 @@
                             '<div class="leg-l1"><span class="drop-tag leg-tag">' + (dwh === "pick" ? "LOAD" : "DELIVER") + "</span>" +
                             '<span class="leg-who">' + esc(legWho(ord)) + "</span></div>" +
                             (dplace ? '<div class="leg-place">' + esc(dplace) + "</div>" : "") +
+                            (dbag && dwh === "pick" ? '<div class="leg-place"><b>' + esc(ordNo(ord) || "no order #") + "</b></div>" : "") +   // a bag order's Load: its number in bold
                             (bp ? "" : flagsHtml((apptLabel(ord, dwh, ds) ? ["APPT"] : []).concat(loadFlags(ord)))) + "</div></div></td>";
                         return;
                     }

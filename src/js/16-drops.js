@@ -94,7 +94,7 @@ function dropChipHtml(o, note, key) {
     '<div class="leg-l1"><span class="drop-tag leg-tag">' + legTag(which) + "</span>" + (arrow ? '<span class="leg-arrow" aria-hidden="true">' + arrow + "</span>" : "") +
       '<span class="leg-who">' + esc(dropWho(o)) + "</span></div>" +
     (place ? '<div class="leg-place">' + esc(place) + "</div>" : "") +
-    (nums ? '<div class="meta leg-nums">' + esc(nums) + "</div>" : "") + "</div>";
+    (nums ? '<div class="meta leg-nums">' + (which === "pick" && o.kind === "internal" && !o.is_transfer ? "<b>" + esc(nums) + "</b>" : esc(nums)) + "</div>" : "") + "</div>";   // a bag order's Load: its number in bold
 }
 function dropCellFree(key) {
   var p = key.split("|"), cv = CELLS[key];

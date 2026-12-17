@@ -1951,7 +1951,8 @@ tr.row-flash>td{animation:rowflash 1.6s ease-out}
 .rail-body>.empty-state,.rail-body>.rail-div{grid-column:1/-1}
 
 /* The private note on a load chip: the same small red note line as before, with bold text (the icon stays as it was). Dashboard only. */
-.chip .pnote{font-weight:800}
+/* The private note: a solid black box the full width of the chip, on the page color so it reads the same on any chip color */
+.chip .note.pnote,.chip.filled .note.pnote{font-weight:700;color:var(--ink);background:var(--panel);border:1.5px solid var(--ink);padding:1px 4px;margin-top:3px;box-sizing:border-box}
 
 /* Staging rail group labels: a name with a line running out to the edge. */
 .rail-div{display:flex;align-items:center;gap:8px;margin:4px 0 0;font:700 var(--fs-caption)/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3)}
@@ -2377,6 +2378,8 @@ body.shop-on main{display:none}
 .drop-tag{display:inline-block;font-family:var(--mono);font-size:var(--fs-caption);font-weight:700;line-height:1.35;padding:0 4px;margin-right:5px;
   border:1.5px solid var(--ink);border-radius:0;background:var(--ink);color:var(--panel);white-space:nowrap;vertical-align:1px}
 .drop-tag-row{font-weight:650;margin-bottom:5px}
+/* On a driver's tab (and Driver Tabs) the black LOAD / DELIVER tag is larger, so a half is not missed */
+.load-txt .drop-tag{font-size:var(--fs-body-sm);line-height:1.4;padding:1px 7px;margin-right:7px;vertical-align:1px}
 /* A Deliver sits on the bottom half of its cell, under whatever is typed there (the typed text is the note for the driver). */
 .drop-half{margin-top:4px}
 .drop-note{white-space:pre-line;font-weight:600;margin-bottom:5px}

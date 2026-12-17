@@ -60,6 +60,7 @@ function dropChipText(o, compact, which) {
   const who = o.is_transfer ? (o.notes || "Internal Freight") : o.kind === "external" ? (o.broker_name || "") : (o.customer_name || "");
   const tag = pick ? "LOAD" : "DELIVER", lbl = pick ? "PICK: " : "DROP: ";
   if (compact) return [tag + " \u00B7 " + (who || name || "load"), [s(name), [s(city), s(st)].filter(Boolean).join(", ")].filter(Boolean).join(" \u00B7 ")].filter(Boolean).join("\n");
+  if (bag && pick) return [o.rexius_order_no || "(no order #)", who ? "Load: " + who : ""].filter(Boolean).join("\n\n");   // a bag order loads at the plant: its number, no PICK line
   return [lbl + (fmtLocation(name, addr, city, st, phone) || "(not set on the load)"), who ? "Load: " + who : ""].filter(Boolean).join("\n\n");
 }
 function driverChipText(o, pallets, stops) {
