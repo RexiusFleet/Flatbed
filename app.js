@@ -1623,9 +1623,15 @@ function apptHas(oid) {
 }
 /* Little notepad for the note line on external chips. */
 var NOTEPAD_ICON = '<svg class="notepad" width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 2h9v12h-9zM6 5.5h4M6 8h4M6 10.5h2.5"/></svg> ';
+// A bag (07) order's store city, "Florence, OR": shown on its chip and on its Load / Deliver halves, since many stores share a name.
+function bagCity(o) {
+  if (!o || o.kind !== "internal" || o.is_transfer) return "";
+  var l = o.customer_party_id ? locFor(o.customer_party_id) : null, city = l ? chipCase(String(l.city || "").trim(), true) : "";
+  return city ? city + (l.state ? ", " + String(l.state).trim().toUpperCase() : "") : "";
+}
 /* ── Chip construction — built, never stored ─────────────────────────────── */
 function buildChip(o) {
-  var flags = [], notes = [], pnote = "", win = "anytime", title, line, route, nums, routeA = "", routeB = "", routeMore = "";
+  var flags = [], notes = [], pnote = "", win = "anytime", title, line, route, nums, routeA = "", routeB = "", routeMore = "", city = "";
   /* Backfilled sheet rows (D65, extended D220) carry the raw sheet lane text
      and no broker/order number — show the lane text plainly, the way the old
      sheet read, instead of "(no broker) / NO ORDER #". */
@@ -1661,7 +1667,8 @@ function buildChip(o) {
     pnote = o.notes || "";   // the private note: boxed on the chip so it can't be missed
   } else {
     title = o.customer_name || "(no customer)";
-    line = (o.pallet_count ? o.pallet_count + " PAL · " : "") + (o.rexius_order_no || "no order #");
+    city = bagCity(o);
+    line = (city ? city + " · " : "") + (o.pallet_count ? o.pallet_count + " PAL · " : "") + (o.rexius_order_no || "no order #");
     var loc = o.customer_party_id ? locFor(o.customer_party_id) : null;
     if (loc) {
       // EAST/Umatilla is a separate is_umatilla boolean (D36), NOT a timing_window
@@ -1682,7 +1689,7 @@ function buildChip(o) {
     }
     pnote = o.notes || ""; // this dispatch's own private note, from the drawer — D34
   }
-  return { title: title, line: line, route: route, routeA: routeA, routeB: routeB, routeMore: routeMore, nums: nums, win: win, flags: flags, pnote: pnote,
+  return { title: title, line: line, route: route, routeA: routeA, routeB: routeB, routeMore: routeMore, nums: nums, city: city, win: win, flags: flags, pnote: pnote,
            note: notes.join(" · "), needsNumber: !o.rexius_order_no && !o.is_transfer };
 }
 function chipHtml(o, drag, extra, catColor, fmt, pushColor, pushed) {
@@ -1769,7 +1776,9 @@ function chipHtml(o, drag, extra, catColor, fmt, pushColor, pushed) {
   return '<div class="chip' + (filled ? " filled" : "") + (plainExt ? " xchip" : "") + (o.is_transfer ? " xfer" : "") + (tinted ? " tinted" : "") + (hasAppt ? " has-appt" : "") + '" style="--edge:' + edge + bg + '" draggable="' + (drag ? "true" : "false") +
     '" data-oid="' + o.id + '" title="' + esc(chipTitle) + '" ' + (extra || "") + ">" +
     (hasAppt ? '<span class="appt-ind" title="This load has an appointment">APPT</span>' : "") +
-    '<div class="who"' + (ws ? ' style="' + ws + '"' : "") + ">" + esc(ch.title) + "</div>" +
+    // a bag order: the store's city right of its name; a long name is cut short, the city never is
+    (ch.city ? '<div class="who has-city"' + (ws ? ' style="' + ws + '"' : "") + '><span class="nm">' + esc(ch.title) + '</span><span class="bag-city">' + esc(ch.city) + "</span></div>"
+      : '<div class="who"' + (ws ? ' style="' + ws + '"' : "") + ">" + esc(ch.title) + "</div>") +
     metaHtml +
     (f ? '<div class="flags">' + f + "</div>" : "") +
     (ch.pnote ? '<div class="note pnote" title="Private note: only you see this">' + NOTEPAD_ICON + esc(ch.pnote) + "</div>" : "") +
@@ -4176,7 +4185,7 @@ function dvSlotCellsHtml(key) {
   if (dro) {   // a drop day: the drop card the driver gets, and the load's numbers (edited on the load)
     var dwh = legWhich(key), dp = legPlace(dro, dwh), dsc = [dp.city, dp.state].filter(Boolean).join(", "), dap = apptGet(dro.id, dwh);
     return '<div class="dv-cell" data-key="' + key + '"><div class="load-txt unfilled">' + (String(CELLS[key].text || "").trim() ? '<div class="drop-note">' + esc(CELLS[key].text) + "</div>" : "") +
-      '<span class="drop-tag">' + legTag(legWhich(key)) + "</span>" + esc(dropWho(dro)) + "<br><b>" + (legWhich(key) === "pick" ? "PICK:" : "DROP:") + "</b> " + esc([dp.name, dp.address, dsc].filter(Boolean).join(", ") || "(not set on the load)") +
+      '<span class="drop-tag">' + legTag(legWhich(key)) + "</span>" + esc(dropWho(dro) + (dwh === "pick" && bagCity(dro) ? " \u00b7 " + bagCity(dro) : "")) + "<br><b>" + (legWhich(key) === "pick" ? "PICK:" : "DROP:") + "</b> " + esc([dp.name, dp.address, dsc].filter(Boolean).join(", ") || "(not set on the load)") +
       dvPhone(dro, dp.id) + (dap ? ' <span class="appt">APPT ' + esc(dap) + "</span>" : "") +
       '<div class="chip-scan"><button class="btn sm dv-dead" tabindex="-1" title="Drivers use this on their own page">Scan POD</button>' + dvScanStatusHtml(dro.id) + "</div></div></div>" +
       dvNum(dro, dro.rexius_order_no) + '<div class="dv-cell">' + esc(dro.driver_note || "") + "</div>" +
@@ -17014,7 +17023,10 @@ function legArrow(oid, key) {
    Freight: its whole load name, wrapped); line 2 the place: where it loads, or where it delivers; line 3 (dashboard only) the numbers.
    Compact: only as tall as its text. Until the publish compare confirms drivers have this exact half it is plain with a dashed
    outline (any kind of load); then its color: external the driver color tint, bag orders and Internal Freight their own color. */
-function legPlaceName(o, which) { var p = legPlace(o, which); return p.name || [p.city, p.state].filter(Boolean).join(", "); }
+function legPlaceName(o, which) {
+  var bc = bagCity(o); if (bc) return bc;   // a bag order: the store's city (its name is already on line 1), on a Load half too
+  var p = legPlace(o, which); return p.name || [p.city, p.state].filter(Boolean).join(", ");
+}
 function dropChipHtml(o, note, key) {
   var which = key ? legWhich(key) : "drop", st, cls = "dropchip leg2" + (o.is_transfer ? " leg-xfer" : "");
   var t = key ? truckById(String(key).split("|")[0]) : null, dc = t && isHex(t.driver_color) ? t.driver_color : "";

@@ -72,7 +72,10 @@ function legArrow(oid, key) {
    Freight: its whole load name, wrapped); line 2 the place: where it loads, or where it delivers; line 3 (dashboard only) the numbers.
    Compact: only as tall as its text. Until the publish compare confirms drivers have this exact half it is plain with a dashed
    outline (any kind of load); then its color: external the driver color tint, bag orders and Internal Freight their own color. */
-function legPlaceName(o, which) { var p = legPlace(o, which); return p.name || [p.city, p.state].filter(Boolean).join(", "); }
+function legPlaceName(o, which) {
+  var bc = bagCity(o); if (bc) return bc;   // a bag order: the store's city (its name is already on line 1), on a Load half too
+  var p = legPlace(o, which); return p.name || [p.city, p.state].filter(Boolean).join(", ");
+}
 function dropChipHtml(o, note, key) {
   var which = key ? legWhich(key) : "drop", st, cls = "dropchip leg2" + (o.is_transfer ? " leg-xfer" : "");
   var t = key ? truckById(String(key).split("|")[0]) : null, dc = t && isHex(t.driver_color) ? t.driver_color : "";

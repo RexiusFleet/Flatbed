@@ -529,9 +529,15 @@ function apptHas(oid) {
 }
 /* Little notepad for the note line on external chips. */
 var NOTEPAD_ICON = '<svg class="notepad" width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 2h9v12h-9zM6 5.5h4M6 8h4M6 10.5h2.5"/></svg> ';
+// A bag (07) order's store city, "Florence, OR": shown on its chip and on its Load / Deliver halves, since many stores share a name.
+function bagCity(o) {
+  if (!o || o.kind !== "internal" || o.is_transfer) return "";
+  var l = o.customer_party_id ? locFor(o.customer_party_id) : null, city = l ? chipCase(String(l.city || "").trim(), true) : "";
+  return city ? city + (l.state ? ", " + String(l.state).trim().toUpperCase() : "") : "";
+}
 /* ── Chip construction — built, never stored ─────────────────────────────── */
 function buildChip(o) {
-  var flags = [], notes = [], pnote = "", win = "anytime", title, line, route, nums, routeA = "", routeB = "", routeMore = "";
+  var flags = [], notes = [], pnote = "", win = "anytime", title, line, route, nums, routeA = "", routeB = "", routeMore = "", city = "";
   /* Backfilled sheet rows (D65, extended D220) carry the raw sheet lane text
      and no broker/order number — show the lane text plainly, the way the old
      sheet read, instead of "(no broker) / NO ORDER #". */
@@ -567,7 +573,8 @@ function buildChip(o) {
     pnote = o.notes || "";   // the private note: boxed on the chip so it can't be missed
   } else {
     title = o.customer_name || "(no customer)";
-    line = (o.pallet_count ? o.pallet_count + " PAL · " : "") + (o.rexius_order_no || "no order #");
+    city = bagCity(o);
+    line = (city ? city + " · " : "") + (o.pallet_count ? o.pallet_count + " PAL · " : "") + (o.rexius_order_no || "no order #");
     var loc = o.customer_party_id ? locFor(o.customer_party_id) : null;
     if (loc) {
       // EAST/Umatilla is a separate is_umatilla boolean (D36), NOT a timing_window
@@ -588,7 +595,7 @@ function buildChip(o) {
     }
     pnote = o.notes || ""; // this dispatch's own private note, from the drawer — D34
   }
-  return { title: title, line: line, route: route, routeA: routeA, routeB: routeB, routeMore: routeMore, nums: nums, win: win, flags: flags, pnote: pnote,
+  return { title: title, line: line, route: route, routeA: routeA, routeB: routeB, routeMore: routeMore, nums: nums, city: city, win: win, flags: flags, pnote: pnote,
            note: notes.join(" · "), needsNumber: !o.rexius_order_no && !o.is_transfer };
 }
 function chipHtml(o, drag, extra, catColor, fmt, pushColor, pushed) {
@@ -675,7 +682,9 @@ function chipHtml(o, drag, extra, catColor, fmt, pushColor, pushed) {
   return '<div class="chip' + (filled ? " filled" : "") + (plainExt ? " xchip" : "") + (o.is_transfer ? " xfer" : "") + (tinted ? " tinted" : "") + (hasAppt ? " has-appt" : "") + '" style="--edge:' + edge + bg + '" draggable="' + (drag ? "true" : "false") +
     '" data-oid="' + o.id + '" title="' + esc(chipTitle) + '" ' + (extra || "") + ">" +
     (hasAppt ? '<span class="appt-ind" title="This load has an appointment">APPT</span>' : "") +
-    '<div class="who"' + (ws ? ' style="' + ws + '"' : "") + ">" + esc(ch.title) + "</div>" +
+    // a bag order: the store's city right of its name; a long name is cut short, the city never is
+    (ch.city ? '<div class="who has-city"' + (ws ? ' style="' + ws + '"' : "") + '><span class="nm">' + esc(ch.title) + '</span><span class="bag-city">' + esc(ch.city) + "</span></div>"
+      : '<div class="who"' + (ws ? ' style="' + ws + '"' : "") + ">" + esc(ch.title) + "</div>") +
     metaHtml +
     (f ? '<div class="flags">' + f + "</div>" : "") +
     (ch.pnote ? '<div class="note pnote" title="Private note: only you see this">' + NOTEPAD_ICON + esc(ch.pnote) + "</div>" : "") +

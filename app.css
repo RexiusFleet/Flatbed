@@ -343,6 +343,10 @@ aside{border-left:1px solid var(--rule-2);background:var(--panel);display:flex;f
 /* Internal chips only — PAL and Solomon # stacked, not joined (see chipHtml). */
 .chip .meta.meta-2line{flex-direction:column;gap:1px}
 .chip .meta .nowrap{white-space:nowrap}
+.chip .meta .bag-city{font-family:var(--font);font-weight:700;color:inherit}
+.chip .who.has-city{display:flex;align-items:baseline;gap:6px}
+.chip .who.has-city .nm{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.chip .who.has-city .bag-city{flex:none;font-weight:500}
 /* External (non-transfer) chips only — city/state route is the most-scanned
    field on the chip (Nate), so it gets its own bold, slightly-larger line
    above the load#/order# pair, in normal (non-mono) type so the arrow and

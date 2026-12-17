@@ -623,11 +623,17 @@
         return { name: o.delivery_name || (bag ? o.customer_name : "") || "", address: o.delivery_address, city: o.delivery_city || (bag ? o.cust_city : ""),
             state: o.delivery_state || (bag ? o.cust_state : ""), phone: o.delivery_phone, id: o.delivery_location_id };
     }
+    // A bag (07) order's store city, "Florence, OR" (many stores share a name).
+    function bagCity(o) {
+        if (!o || o.kind !== "internal" || o.is_transfer || !o.cust_city) return "";
+        var city = String(o.cust_city).trim().toLowerCase().replace(/(^|[-\s])([a-z])/g, function (m, a, b) { return a + b.toUpperCase(); });
+        return city + (o.cust_state ? ", " + String(o.cust_state).trim().toUpperCase() : "");
+    }
     function legWho(o) { return o.is_transfer ? (o.notes || "Internal Freight") : o.kind === "internal" ? (o.customer_name || "") : (o.broker_name || ""); }
     function dropCardHtml(o, key, r) {
         var which = S.dropKeys[key] === "pick" ? "pick" : "drop", day = key.split("|")[1], p = legInfo(o, which);
         return '<div class="leg-card">' + (r && r.drop_note ? '<div class="drop-note">' + esc(r.drop_note) + "</div>" : "") +
-            '<div class="drop-tag-row"><span class="drop-tag">' + (which === "pick" ? "LOAD" : "DELIVER") + "</span>" + esc(legWho(o)) + "</div>" +
+            '<div class="drop-tag-row"><span class="drop-tag">' + (which === "pick" ? "LOAD" : "DELIVER") + "</span>" + esc(legWho(o) + (which === "pick" && bagCity(o) ? " \u00b7 " + bagCity(o) : "")) + "</div>" +
             // its own appointment (the pickup's on a Load, the drop's on a Deliver) and TARP / CURTAIN VAN, spaced so no box touches another
             lsHtml(["<b>" + (which === "pick" ? "PICK:" : "DROP:") + "</b> " + esc(stopLine(p.name, p.address, p.city, p.state)) + placePhone(p.id, p.phone) + apptTag(apptLabel(o, which, day))]) +
             flagsHtml(loadFlags(o)) + "</div>";
@@ -847,7 +853,7 @@
                         // No numbers and no arrow here. Drivers also get dispatch's note on top and the APPT / TARP / CURTAIN VAN boxes;
                         // the bag plant page gets neither.
                         var dwh = S.dropKeys[key] === "pick" ? "pick" : "drop", dli = legInfo(ord, dwh), bp = isBagPlant();
-                        var dplace = dli.name || [dli.city, dli.state].filter(Boolean).join(", ");
+                        var dplace = bagCity(ord) || dli.name || [dli.city, dli.state].filter(Boolean).join(", ");
                         h += '<td><div class="cell"><div class="chip dropchip leg2' + (dext ? " xchip" : "") + (ord.is_transfer ? " leg-xfer" : "") + '"' + go + ' style="' + dst + '">' +
                             (r.drop_note && !bp ? '<div class="drop-note">' + esc(r.drop_note) + "</div>" : "") +
                             '<div class="leg-l1"><span class="drop-tag leg-tag">' + (dwh === "pick" ? "LOAD" : "DELIVER") + "</span>" +
@@ -916,7 +922,7 @@
             meta = '<div class="meta meta-2line meta-route"><span class="route-line">' + esc(routeTxt) + "</span></div>";
         } else {
             title = o.customer_name || "(no customer)";
-            meta = '<div class="meta meta-2line">' + (o.pallet_count ? "<span>" + esc(o.pallet_count) + " PAL</span>" : "") +
+            meta = '<div class="meta meta-2line">' + (bagCity(o) ? '<span class="bag-city">' + esc(bagCity(o)) + "</span>" : "") + (o.pallet_count ? "<span>" + esc(o.pallet_count) + " PAL</span>" : "") +
                 '<span class="nowrap">' + esc(ordNo(o) || "no order #") + "</span></div>";
             flags = bagFlags(o);
         }
