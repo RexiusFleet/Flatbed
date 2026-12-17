@@ -1951,8 +1951,10 @@ tr.row-flash>td{animation:rowflash 1.6s ease-out}
 .rail-body>.empty-state,.rail-body>.rail-div{grid-column:1/-1}
 
 /* The private note on a load chip: the same small red note line as before, with bold text (the icon stays as it was). Dashboard only. */
-/* The private note: a solid black box the full width of the chip, on the page color so it reads the same on any chip color */
-.chip .note.pnote,.chip.filled .note.pnote{font-weight:700;color:var(--ink);background:var(--panel);border:1.5px solid var(--ink);padding:1px 4px;margin-top:3px;box-sizing:border-box}
+/* The private note: a solid black box only as wide as the note (never wider than the chip), on the page color so it reads the same on any chip color */
+.chip .note.pnote,.chip.filled .note.pnote{font-weight:700;color:var(--ink);background:var(--panel);border:1.5px solid var(--ink);padding:1px 4px;margin-top:3px;box-sizing:border-box;width:fit-content;max-width:100%;align-self:flex-start}
+/* on the board a long note takes a second line, then is cut with an ellipsis */
+.slotrow .chip .note.pnote{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
 
 /* Staging rail group labels: a name with a line running out to the edge. */
 .rail-div{display:flex;align-items:center;gap:8px;margin:4px 0 0;font:700 var(--fs-caption)/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3)}
