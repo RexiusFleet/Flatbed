@@ -68,10 +68,10 @@ function selStart(e) {
       if (base.length === 1) { setSel([]); selectCell(base[0]); }
       else if (base.length === 0) clearMulti();
       else setSel(base);
-      if (!e.target.closest(".chip")) e.preventDefault();   // a chip keeps its own drag
+      if (!e.target.closest(".chip,.dropchip")) e.preventDefault();   // a chip (or a Load / Deliver half) keeps its own drag
       MARQ = { x0: e.clientX, y0: e.clientY, sx0: awrap.scrollLeft, sy0: awrap.scrollTop, wrap: awrap, moved: false, box: null, lastX: e.clientX, lastY: e.clientY,
                add: base.slice(), scrollTimer: setInterval(marqueeAutoScrollTick, 16) };
-      if (e.target.closest(".chip")) { clearInterval(MARQ.scrollTimer); MARQ = null; }
+      if (e.target.closest(".chip,.dropchip")) { clearInterval(MARQ.scrollTimer); MARQ = null; }
       return;
     }
   }
@@ -118,6 +118,7 @@ function selStart(e) {
     SEL_ANCHOR = td;
     selectCell(td);
   }
+  if (e.target.closest("[data-half]")) { MARQ = null; return; }   // a Load / Deliver half: the cell is picked as always, and the half keeps its own drag
   e.preventDefault();                                // stops native text-select / drag
   MARQ = { x0: e.clientX, y0: e.clientY, sx0: wrap.scrollLeft, sy0: wrap.scrollTop, wrap: wrap, moved: false, box: null, lastX: e.clientX, lastY: e.clientY,
            scrollTimer: setInterval(marqueeAutoScrollTick, 16) };

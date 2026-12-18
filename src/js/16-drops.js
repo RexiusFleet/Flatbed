@@ -88,8 +88,8 @@ function dropChipHtml(o, note, key) {
     st = isHex(f) ? "--edge:color-mix(in srgb," + tc + " 45%,transparent);--hb:color-mix(in srgb," + f + " 55%,var(--ink));background:" + f + ";color:" + tc : "";
   }
   var arrow = legArrow(o.id, key), place = legPlaceName(o, which), nums = legNumsText(o);
-  return '<div class="' + cls + '" style="' + st + '" title="' + (which === "pick" ? "Load (pickup) for " : "Deliver for ") + esc(orderLabel(o)) +
-    (unpub ? ". Not published yet" : "") + '. Click to open the load, right-click for more">' +
+  return '<div class="' + cls + '" style="' + st + '"' + (key ? ' draggable="true" data-half="' + key + '"' : "") + ' title="' + (which === "pick" ? "Load (pickup) for " : "Deliver for ") + esc(orderLabel(o)) +
+    (unpub ? ". Not published yet" : "") + '. Click to open the load, drag to move it, right-click for more">' +
     (note && String(note).trim() ? '<div class="drop-note">' + esc(note) + "</div>" : "") +
     '<div class="leg-l1"><span class="drop-tag leg-tag">' + legTag(which) + "</span>" + (arrow ? '<span class="leg-arrow" aria-hidden="true">' + arrow + "</span>" : "") +
       '<span class="leg-who">' + esc(dropWho(o)) + "</span></div>" +
@@ -118,6 +118,33 @@ function placeDrop(key, oid, which) {
     toast(word + " added: " + dropTruckName(p[0]) + ", " + isoToMdy(p[1]).slice(0, 5) + ". Drivers see it after Publish.");
     return true;
   }).catch(function (e) { toast(e.message, true); return false; });
+}
+// Drag a half to another cell (2026-12-18): the half and the note typed with it move together; the load itself stays where it is.
+// The cell it lands on must have no load, half or day off, and no note of its own when the half brings one. One Undo puts it back.
+function halfCanLand(from, to) {
+  if (!to || to === from || !dropOf(from) || !dropCellFree(to)) return false;
+  var note = String((CELLS[from] || {}).text || "").trim(), there = String((CELLS[to] || {}).text || "").trim();
+  return !(note && there);
+}
+function moveHalf(from, to) {
+  var oid = dropOf(from);
+  if (!oid || to === from) return;
+  if (!dropCellFree(to)) { toast("Pick a cell with no load, load / drop half or day off in it.", true); return; }
+  if (!halfCanLand(from, to)) { toast("That cell already has a note. Clear it first, or drop the half on an empty cell.", true); return; }
+  var which = legWhich(from), note = String(CELLS[from].text || ""), word = which === "pick" ? "Load" : "Drop";
+  function go(a, b) {
+    return fmtApply({ key: a }, legPatch(which, null), false)
+      .then(function () { return note.trim() ? scheduleNote(a, "") : null; })
+      .then(function () { return note.trim() ? scheduleNote(b, note) : null; })
+      .then(function () { return fmtApply({ key: b }, legPatch(which, oid), false); });
+  }
+  confirmHistoricalMove(from, to, function () {
+    go(from, to).then(function () {
+      histPush("move " + word.toLowerCase(), function () { return go(to, from); }, function () { return go(from, to); });
+      var p = to.split("|");
+      toast(word + " moved: " + dropTruckName(p[0]) + ", " + isoToMdy(p[1]).slice(0, 5) + ". Drivers see it after Publish.");
+    }).catch(function (e) { toast(e.message, true); });
+  });
 }
 // Delete on a cell with a half: the whole cell (the typed note and the half) is cleared.
 function dropClearOp(key) {

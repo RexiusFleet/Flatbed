@@ -581,6 +581,9 @@ document.addEventListener("dragstart", function (e) {
   // slots (.dv-cell) are draggable-out the same way without being real
   // chips (different, denser text layout); this still matches every real
   // chip too, since chipHtml() always sets data-oid on drag-enabled chips.
+  var hf = e.target.closest("[draggable=true][data-half]");   // a Load / Deliver half (16-drops.js): moved between cells only, never to Staging
+  if (hf && dropOf(hf.dataset.half)) { DRAG = { kind: "half", from: hf.dataset.half }; hf.classList.add("dragging");
+            e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", ""); } catch (er) {} return; }
   var c = e.target.closest("[draggable=true][data-oid]");
   if (c) { DRAG = { kind: "load", oid: c.dataset.oid, from: c.dataset.from }; c.classList.add("dragging");
            e.dataTransfer.effectAllowed = "move"; return; }
@@ -603,6 +606,11 @@ document.addEventListener("dragend", function () {
   DRAG = null;
 });
 document.addEventListener("dragover", function (e) {
+  if (DRAG && DRAG.kind === "half") {
+    var htd = e.target.closest("[data-key]:not([data-field])");
+    if (htd && halfCanLand(DRAG.from, htd.dataset.key)) { e.preventDefault(); htd.classList.add("over"); }
+    return;
+  }
   if (DRAG && DRAG.kind === "load") {
     // Reordering within the rail itself (D197) — a chip dragged from and
     // back onto Staging, over another chip there, not the Scheduler/etc.
@@ -668,6 +676,11 @@ document.addEventListener("drop", function (e) {
     return;
   }
   if (!DRAG) return;
+  if (DRAG.kind === "half") {
+    var htd = e.target.closest("[data-key]:not([data-field])");
+    if (htd && htd.dataset.key !== DRAG.from) { e.preventDefault(); htd.classList.remove("over"); moveHalf(DRAG.from, htd.dataset.key); }
+    DRAG = null; return;
+  }
   if (DRAG.kind === "truckcol") {
     var th = e.target.closest("th.trkcol:not(.carriercol)");
     if (th) { e.preventDefault(); th.classList.remove("over"); reorderTrucks(DRAG.truckId, th.dataset.truckid); }

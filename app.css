@@ -2385,6 +2385,8 @@ body.shop-on main{display:none}
    small black LOAD / DELIVER box, so it never reads as a second load (the rules below build up to that). Dashboard, Current Week and
    the drivers' page. Design rules: DESIGN.md "Load and Deliver halves". */
 .dropchip{position:relative;text-align:left;width:100%;background:var(--panel);border:1px solid var(--ink);border-radius:0;padding:3px 5px 3px 13px;cursor:pointer}
+.dropchip[draggable=true]{cursor:grab}
+.dropchip.dragging,.dv-cell[data-half].dragging{opacity:.45}
 /* the same color strip inside the outline as a load chip; filled (bag order, internal freight) has none */
 .dropchip::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:var(--edge,var(--ink-3));border-right:1px solid var(--ink);pointer-events:none}
 .dropchip.dfilled{padding-left:7px}

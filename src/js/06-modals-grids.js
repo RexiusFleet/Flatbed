@@ -567,10 +567,17 @@ document.addEventListener("change", function (e) {
   var inp = e.target.closest && e.target.closest("#drawer [data-locfield]"); if (!inp) return;
   var oid = DRAWER_OID, locId = inp.getAttribute("data-locid"), f = inp.getAttribute("data-locfield"), l = locId ? locById(locId) : null; if (!l) return;
   var v = inp.value.trim(); if (f === "state") v = v.toUpperCase();
-  if (v === String(l[f] == null ? "" : l[f]).trim()) return;
+  if (v === String(l[f] == null ? "" : l[f]).trim()) { inp.value = v; return; }   // nothing to save; show it tidied (wa -> WA)
   var vals = {}; vals[f] = v || null;
   api("row", { table: "locations", id: locId, values: vals }).then(function (row) {
-    patchLocalRow("locations", locId, row || vals);
+    // The database answers with the saved place. No such field in the answer means it did not take the change
+    // (a ZIP, before the 2026-12-18 place ZIP SQL is run): say so instead of "Saved".
+    if (!row || row[f] === undefined) {
+      inp.value = String(l[f] == null ? "" : l[f]);
+      toast(f === "postal_code" ? "ZIP not saved. Run the 2026-12-18 place ZIP SQL first" : "Not saved: the database did not take that change", true);
+      return;
+    }
+    patchLocalRow("locations", locId, row);
     render(); routeReopen(oid); refreshDrawerChipPreview();
     toast("Saved to " + l.name + " on the Pick/Drop List");
   }).catch(function (err) { inp.value = String(l[f] == null ? "" : l[f]); toast(err.message, true); });

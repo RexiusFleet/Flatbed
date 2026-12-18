@@ -637,6 +637,16 @@ function loadWithColumns() {
       Object.keys(by).forEach(function (k) { d.day_notes.push({ id: by[k].id, note_date: k, text: "", driver_text: by[k].driver_text }); });
       return d;
     });
+  }).then(function (d) {
+    // A place's ZIP (locations.postal_code): the load does not send it, so a ZIP typed in the side window saved but was gone
+    // again after the next reload. Read beside the load, every time, and set on every place (blank when it has none).
+    if (!d || !Array.isArray(d.locations)) return d;
+    return extraRows("locations?select=id,postal_code&postal_code=not.is.null").then(function (rows) {
+      if (!rows) return d;
+      var zip = {}; rows.forEach(function (r) { zip[r.id] = r.postal_code; });
+      d.locations.forEach(function (l) { l.postal_code = zip[l.id] || null; });
+      return d;
+    });
   });
 }
 /* What Publish Schedule sends, for a start date and a number of days: { payload, raw }. Also used by Publish one driver. */

@@ -6,10 +6,10 @@
 var TOUCHDRAG = null;
 document.addEventListener("touchstart", function (e) {
   if (e.touches.length !== 1) return;
-  var chip = e.target.closest("[draggable=true][data-oid]");  // broadened D137, see 11-toolbar.js dragstart
+  var chip = e.target.closest("[draggable=true][data-half],[draggable=true][data-oid]");  // broadened D137, see 11-toolbar.js dragstart; a Load / Deliver half too
   if (!chip) return;
   var t = e.touches[0];
-  TOUCHDRAG = { oid: chip.dataset.oid, from: chip.dataset.from, chip: chip,
+  TOUCHDRAG = { oid: chip.dataset.oid, from: chip.dataset.half || chip.dataset.from, half: !!chip.dataset.half, chip: chip,
     x0: t.clientX, y0: t.clientY, started: false, target: null, clone: null, timer: null };
   TOUCHDRAG.timer = setTimeout(function () {
     if (TOUCHDRAG) startTouchDrag(TOUCHDRAG.x0, TOUCHDRAG.y0);
@@ -18,7 +18,7 @@ document.addEventListener("touchstart", function (e) {
 function startTouchDrag(x, y) {
   var chip = TOUCHDRAG.chip, r = chip.getBoundingClientRect();
   TOUCHDRAG.started = true;
-  DRAG = { kind: "load", oid: TOUCHDRAG.oid, from: TOUCHDRAG.from };
+  DRAG = TOUCHDRAG.half ? { kind: "half", from: TOUCHDRAG.from } : { kind: "load", oid: TOUCHDRAG.oid, from: TOUCHDRAG.from };
   chip.classList.add("dragging");
   var clone = chip.cloneNode(true);
   clone.className += " touch-ghost";
@@ -51,6 +51,10 @@ document.addEventListener("touchmove", function (e) {
   var td = el && el.closest("[data-key]:not([data-field])");  // broadened D137, see 11-toolbar.js dragover
   var rail = el && el.closest("#rail,#rail-fab");
   // A text-only cell (no real load, D250) is a valid drop target too.
+  if (TOUCHDRAG.half) {   // a half lands on a free cell only, never on Staging
+    if (td && halfCanLand(TOUCHDRAG.from, td.dataset.key)) { td.classList.add("over"); TOUCHDRAG.target = { td: td }; } else TOUCHDRAG.target = null;
+    return;
+  }
   if (td && !cellHasLoad(td.dataset.key)) { td.classList.add("over"); TOUCHDRAG.target = { td: td }; }
   else if (rail && TOUCHDRAG.from !== "STAGE") { rail.classList.add("over"); TOUCHDRAG.target = { rail: 1 }; }
   else TOUCHDRAG.target = null;
@@ -64,7 +68,8 @@ document.addEventListener("touchend", function (e) {
     TOUCHDRAG.chip.classList.remove("dragging");
     $$(".over").forEach(function (n) { n.classList.remove("over"); });
     var tgt = TOUCHDRAG.target;
-    if (tgt && tgt.td) dropLoadOnCell(TOUCHDRAG.oid, TOUCHDRAG.from, tgt.td);
+    if (TOUCHDRAG.half) { if (tgt && tgt.td) moveHalf(TOUCHDRAG.from, tgt.td.dataset.key); }
+    else if (tgt && tgt.td) dropLoadOnCell(TOUCHDRAG.oid, TOUCHDRAG.from, tgt.td);
     else if (tgt && tgt.rail && TOUCHDRAG.from && TOUCHDRAG.from !== "STAGE") dropLoadOnRail(TOUCHDRAG.oid, TOUCHDRAG.from);
     DRAG = null;
   }

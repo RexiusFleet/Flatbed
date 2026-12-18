@@ -612,7 +612,9 @@
         }
         // Bag orders: the same EARLY / ANYTIME and FORKLIFT boxes as Current Week.
         var fl = flagsHtml((o && o.kind === "internal" && !o.is_transfer ? bagFlags(o) : []).concat(loadFlags(o)));
-        return loadTextHtml(r.chip) + (fl ? '<div style="margin-top:6px">' + fl + "</div>" : "");
+        // A bag (07) order on a driver's tab: no order number in the chip, it is listed right under it as Rexius Order #.
+        var chipText = o && o.kind === "internal" && !o.is_transfer ? String(r.chip || "").replace(/[ \t]*\b07-\d{4}-\d{4}\b[ \t]*(?:[-\u2013\u00b7][ \t]*)?/g, "").replace(/\n{2,}/g, "\n").replace(/^\n+|\n+$/g, "") : r.chip;
+        return loadTextHtml(chipText) + (fl ? '<div style="margin-top:6px">' + fl + "</div>" : "");
     }
     // A Deliver: what dispatch typed in the cell (if anything), then only where the load goes (the delivery, its phone and
     // appointment), and whose load it is.
@@ -633,10 +635,10 @@
     function dropCardHtml(o, key, r) {
         var which = S.dropKeys[key] === "pick" ? "pick" : "drop", day = key.split("|")[1], p = legInfo(o, which);
         return '<div class="leg-card">' + (r && r.drop_note ? '<div class="drop-note">' + esc(r.drop_note) + "</div>" : "") +
-            '<div class="drop-tag-row"><span class="drop-tag">' + (which === "pick" ? "LOAD" : "DELIVER") + "</span>" + esc(legWho(o) + (which === "pick" && bagCity(o) ? " \u00b7 " + bagCity(o) : "")) + "</div>" +
+            '<div class="drop-tag-row"><span class="drop-tag">' + (which === "pick" ? "LOAD" : "DELIVER") + "</span>" + esc(which === "pick" && o.kind === "internal" && !o.is_transfer ? String(legWho(o)).toUpperCase() : legWho(o)) + "</div>" +   // a bag order's Load half: the store name in capitals and (below) its order number, no city
             // its own appointment (the pickup's on a Load, the drop's on a Deliver) and TARP / CURTAIN VAN, spaced so no box touches another
             // a bag (07) order loads at the plant: its order number in bold instead of a PICK line
-            lsHtml([which === "pick" && o.kind === "internal" && !o.is_transfer ? "<b>" + esc(ordNo(o) || "no order #") + "</b>" :
+            lsHtml([which === "pick" && o.kind === "internal" && !o.is_transfer ? "" :   // (2026-12-18) no order number either: it is listed under the chip as Rexius Order #
                 "<b>" + (which === "pick" ? "PICK:" : "DROP:") + "</b> " + esc(stopLine(p.name, p.address, p.city, p.state)) + placePhone(p.id, p.phone) + apptTag(apptLabel(o, which, day))]) +
             flagsHtml(loadFlags(o)) + "</div>";
     }

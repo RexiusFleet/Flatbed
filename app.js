@@ -4179,8 +4179,8 @@ function dvSlotCellsHtml(key) {
   var dro = dropOf(key) && order(dropOf(key));
   if (dro) {   // a drop day: the drop card the driver gets, and the load's numbers (edited on the load)
     var dwh = legWhich(key), dp = legPlace(dro, dwh), dsc = [dp.city, dp.state].filter(Boolean).join(", "), dap = apptGet(dro.id, dwh);
-    return '<div class="dv-cell" data-key="' + key + '"><div class="load-txt unfilled">' + (String(CELLS[key].text || "").trim() ? '<div class="drop-note">' + esc(CELLS[key].text) + "</div>" : "") +
-      '<span class="drop-tag">' + legTag(legWhich(key)) + "</span>" + esc(dropWho(dro) + (dwh === "pick" && bagCity(dro) ? " \u00b7 " + bagCity(dro) : "")) + "<br>" + (dwh === "pick" && dro.kind === "internal" && !dro.is_transfer ? "<b>" + esc(dro.rexius_order_no || "no order #") + "</b>" :   // a bag order loads at the plant: its number, no PICK line
+    return '<div class="dv-cell" data-key="' + key + '" draggable="true" data-half="' + key + '" style="cursor:grab" title="Drag to move this half"><div class="load-txt unfilled">' + (String(CELLS[key].text || "").trim() ? '<div class="drop-note">' + esc(CELLS[key].text) + "</div>" : "") +
+      '<span class="drop-tag">' + legTag(legWhich(key)) + "</span>" + esc(dwh === "pick" && dro.kind === "internal" && !dro.is_transfer ? String(dropWho(dro)).toUpperCase() : dropWho(dro)) + "<br>" + (dwh === "pick" && dro.kind === "internal" && !dro.is_transfer ? "<b>" + esc(dro.rexius_order_no || "no order #") + "</b>" :   // a bag order loads at the plant: its number, no PICK line
       "<b>" + (dwh === "pick" ? "PICK:" : "DROP:") + "</b> " + esc([dp.name, dp.address, dsc].filter(Boolean).join(", ") || "(not set on the load)") +
       dvPhone(dro, dp.id) + (dap ? ' <span class="appt">APPT ' + esc(dap) + "</span>" : "")) +
       '<div class="chip-scan"><button class="btn sm dv-dead" tabindex="-1" title="Drivers use this on their own page">Scan POD</button>' + dvScanStatusHtml(dro.id) + "</div></div></div>" +
@@ -8693,10 +8693,17 @@ document.addEventListener("change", function (e) {
   var inp = e.target.closest && e.target.closest("#drawer [data-locfield]"); if (!inp) return;
   var oid = DRAWER_OID, locId = inp.getAttribute("data-locid"), f = inp.getAttribute("data-locfield"), l = locId ? locById(locId) : null; if (!l) return;
   var v = inp.value.trim(); if (f === "state") v = v.toUpperCase();
-  if (v === String(l[f] == null ? "" : l[f]).trim()) return;
+  if (v === String(l[f] == null ? "" : l[f]).trim()) { inp.value = v; return; }   // nothing to save; show it tidied (wa -> WA)
   var vals = {}; vals[f] = v || null;
   api("row", { table: "locations", id: locId, values: vals }).then(function (row) {
-    patchLocalRow("locations", locId, row || vals);
+    // The database answers with the saved place. No such field in the answer means it did not take the change
+    // (a ZIP, before the 2026-12-18 place ZIP SQL is run): say so instead of "Saved".
+    if (!row || row[f] === undefined) {
+      inp.value = String(l[f] == null ? "" : l[f]);
+      toast(f === "postal_code" ? "ZIP not saved. Run the 2026-12-18 place ZIP SQL first" : "Not saved: the database did not take that change", true);
+      return;
+    }
+    patchLocalRow("locations", locId, row);
     render(); routeReopen(oid); refreshDrawerChipPreview();
     toast("Saved to " + l.name + " on the Pick/Drop List");
   }).catch(function (err) { inp.value = String(l[f] == null ? "" : l[f]); toast(err.message, true); });
@@ -14003,10 +14010,10 @@ function selStart(e) {
       if (base.length === 1) { setSel([]); selectCell(base[0]); }
       else if (base.length === 0) clearMulti();
       else setSel(base);
-      if (!e.target.closest(".chip")) e.preventDefault();   // a chip keeps its own drag
+      if (!e.target.closest(".chip,.dropchip")) e.preventDefault();   // a chip (or a Load / Deliver half) keeps its own drag
       MARQ = { x0: e.clientX, y0: e.clientY, sx0: awrap.scrollLeft, sy0: awrap.scrollTop, wrap: awrap, moved: false, box: null, lastX: e.clientX, lastY: e.clientY,
                add: base.slice(), scrollTimer: setInterval(marqueeAutoScrollTick, 16) };
-      if (e.target.closest(".chip")) { clearInterval(MARQ.scrollTimer); MARQ = null; }
+      if (e.target.closest(".chip,.dropchip")) { clearInterval(MARQ.scrollTimer); MARQ = null; }
       return;
     }
   }
@@ -14053,6 +14060,7 @@ function selStart(e) {
     SEL_ANCHOR = td;
     selectCell(td);
   }
+  if (e.target.closest("[data-half]")) { MARQ = null; return; }   // a Load / Deliver half: the cell is picked as always, and the half keeps its own drag
   e.preventDefault();                                // stops native text-select / drag
   MARQ = { x0: e.clientX, y0: e.clientY, sx0: wrap.scrollLeft, sy0: wrap.scrollTop, wrap: wrap, moved: false, box: null, lastX: e.clientX, lastY: e.clientY,
            scrollTimer: setInterval(marqueeAutoScrollTick, 16) };
@@ -15426,6 +15434,9 @@ document.addEventListener("dragstart", function (e) {
   // slots (.dv-cell) are draggable-out the same way without being real
   // chips (different, denser text layout); this still matches every real
   // chip too, since chipHtml() always sets data-oid on drag-enabled chips.
+  var hf = e.target.closest("[draggable=true][data-half]");   // a Load / Deliver half (16-drops.js): moved between cells only, never to Staging
+  if (hf && dropOf(hf.dataset.half)) { DRAG = { kind: "half", from: hf.dataset.half }; hf.classList.add("dragging");
+            e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", ""); } catch (er) {} return; }
   var c = e.target.closest("[draggable=true][data-oid]");
   if (c) { DRAG = { kind: "load", oid: c.dataset.oid, from: c.dataset.from }; c.classList.add("dragging");
            e.dataTransfer.effectAllowed = "move"; return; }
@@ -15448,6 +15459,11 @@ document.addEventListener("dragend", function () {
   DRAG = null;
 });
 document.addEventListener("dragover", function (e) {
+  if (DRAG && DRAG.kind === "half") {
+    var htd = e.target.closest("[data-key]:not([data-field])");
+    if (htd && halfCanLand(DRAG.from, htd.dataset.key)) { e.preventDefault(); htd.classList.add("over"); }
+    return;
+  }
   if (DRAG && DRAG.kind === "load") {
     // Reordering within the rail itself (D197) — a chip dragged from and
     // back onto Staging, over another chip there, not the Scheduler/etc.
@@ -15513,6 +15529,11 @@ document.addEventListener("drop", function (e) {
     return;
   }
   if (!DRAG) return;
+  if (DRAG.kind === "half") {
+    var htd = e.target.closest("[data-key]:not([data-field])");
+    if (htd && htd.dataset.key !== DRAG.from) { e.preventDefault(); htd.classList.remove("over"); moveHalf(DRAG.from, htd.dataset.key); }
+    DRAG = null; return;
+  }
   if (DRAG.kind === "truckcol") {
     var th = e.target.closest("th.trkcol:not(.carriercol)");
     if (th) { e.preventDefault(); th.classList.remove("over"); reorderTrucks(DRAG.truckId, th.dataset.truckid); }
@@ -15569,10 +15590,10 @@ document.addEventListener("drop", function (e) {
 var TOUCHDRAG = null;
 document.addEventListener("touchstart", function (e) {
   if (e.touches.length !== 1) return;
-  var chip = e.target.closest("[draggable=true][data-oid]");  // broadened D137, see 11-toolbar.js dragstart
+  var chip = e.target.closest("[draggable=true][data-half],[draggable=true][data-oid]");  // broadened D137, see 11-toolbar.js dragstart; a Load / Deliver half too
   if (!chip) return;
   var t = e.touches[0];
-  TOUCHDRAG = { oid: chip.dataset.oid, from: chip.dataset.from, chip: chip,
+  TOUCHDRAG = { oid: chip.dataset.oid, from: chip.dataset.half || chip.dataset.from, half: !!chip.dataset.half, chip: chip,
     x0: t.clientX, y0: t.clientY, started: false, target: null, clone: null, timer: null };
   TOUCHDRAG.timer = setTimeout(function () {
     if (TOUCHDRAG) startTouchDrag(TOUCHDRAG.x0, TOUCHDRAG.y0);
@@ -15581,7 +15602,7 @@ document.addEventListener("touchstart", function (e) {
 function startTouchDrag(x, y) {
   var chip = TOUCHDRAG.chip, r = chip.getBoundingClientRect();
   TOUCHDRAG.started = true;
-  DRAG = { kind: "load", oid: TOUCHDRAG.oid, from: TOUCHDRAG.from };
+  DRAG = TOUCHDRAG.half ? { kind: "half", from: TOUCHDRAG.from } : { kind: "load", oid: TOUCHDRAG.oid, from: TOUCHDRAG.from };
   chip.classList.add("dragging");
   var clone = chip.cloneNode(true);
   clone.className += " touch-ghost";
@@ -15614,6 +15635,10 @@ document.addEventListener("touchmove", function (e) {
   var td = el && el.closest("[data-key]:not([data-field])");  // broadened D137, see 11-toolbar.js dragover
   var rail = el && el.closest("#rail,#rail-fab");
   // A text-only cell (no real load, D250) is a valid drop target too.
+  if (TOUCHDRAG.half) {   // a half lands on a free cell only, never on Staging
+    if (td && halfCanLand(TOUCHDRAG.from, td.dataset.key)) { td.classList.add("over"); TOUCHDRAG.target = { td: td }; } else TOUCHDRAG.target = null;
+    return;
+  }
   if (td && !cellHasLoad(td.dataset.key)) { td.classList.add("over"); TOUCHDRAG.target = { td: td }; }
   else if (rail && TOUCHDRAG.from !== "STAGE") { rail.classList.add("over"); TOUCHDRAG.target = { rail: 1 }; }
   else TOUCHDRAG.target = null;
@@ -15627,7 +15652,8 @@ document.addEventListener("touchend", function (e) {
     TOUCHDRAG.chip.classList.remove("dragging");
     $$(".over").forEach(function (n) { n.classList.remove("over"); });
     var tgt = TOUCHDRAG.target;
-    if (tgt && tgt.td) dropLoadOnCell(TOUCHDRAG.oid, TOUCHDRAG.from, tgt.td);
+    if (TOUCHDRAG.half) { if (tgt && tgt.td) moveHalf(TOUCHDRAG.from, tgt.td.dataset.key); }
+    else if (tgt && tgt.td) dropLoadOnCell(TOUCHDRAG.oid, TOUCHDRAG.from, tgt.td);
     else if (tgt && tgt.rail && TOUCHDRAG.from && TOUCHDRAG.from !== "STAGE") dropLoadOnRail(TOUCHDRAG.oid, TOUCHDRAG.from);
     DRAG = null;
   }
@@ -17263,8 +17289,8 @@ function dropChipHtml(o, note, key) {
     st = isHex(f) ? "--edge:color-mix(in srgb," + tc + " 45%,transparent);--hb:color-mix(in srgb," + f + " 55%,var(--ink));background:" + f + ";color:" + tc : "";
   }
   var arrow = legArrow(o.id, key), place = legPlaceName(o, which), nums = legNumsText(o);
-  return '<div class="' + cls + '" style="' + st + '" title="' + (which === "pick" ? "Load (pickup) for " : "Deliver for ") + esc(orderLabel(o)) +
-    (unpub ? ". Not published yet" : "") + '. Click to open the load, right-click for more">' +
+  return '<div class="' + cls + '" style="' + st + '"' + (key ? ' draggable="true" data-half="' + key + '"' : "") + ' title="' + (which === "pick" ? "Load (pickup) for " : "Deliver for ") + esc(orderLabel(o)) +
+    (unpub ? ". Not published yet" : "") + '. Click to open the load, drag to move it, right-click for more">' +
     (note && String(note).trim() ? '<div class="drop-note">' + esc(note) + "</div>" : "") +
     '<div class="leg-l1"><span class="drop-tag leg-tag">' + legTag(which) + "</span>" + (arrow ? '<span class="leg-arrow" aria-hidden="true">' + arrow + "</span>" : "") +
       '<span class="leg-who">' + esc(dropWho(o)) + "</span></div>" +
@@ -17293,6 +17319,33 @@ function placeDrop(key, oid, which) {
     toast(word + " added: " + dropTruckName(p[0]) + ", " + isoToMdy(p[1]).slice(0, 5) + ". Drivers see it after Publish.");
     return true;
   }).catch(function (e) { toast(e.message, true); return false; });
+}
+// Drag a half to another cell (2026-12-18): the half and the note typed with it move together; the load itself stays where it is.
+// The cell it lands on must have no load, half or day off, and no note of its own when the half brings one. One Undo puts it back.
+function halfCanLand(from, to) {
+  if (!to || to === from || !dropOf(from) || !dropCellFree(to)) return false;
+  var note = String((CELLS[from] || {}).text || "").trim(), there = String((CELLS[to] || {}).text || "").trim();
+  return !(note && there);
+}
+function moveHalf(from, to) {
+  var oid = dropOf(from);
+  if (!oid || to === from) return;
+  if (!dropCellFree(to)) { toast("Pick a cell with no load, load / drop half or day off in it.", true); return; }
+  if (!halfCanLand(from, to)) { toast("That cell already has a note. Clear it first, or drop the half on an empty cell.", true); return; }
+  var which = legWhich(from), note = String(CELLS[from].text || ""), word = which === "pick" ? "Load" : "Drop";
+  function go(a, b) {
+    return fmtApply({ key: a }, legPatch(which, null), false)
+      .then(function () { return note.trim() ? scheduleNote(a, "") : null; })
+      .then(function () { return note.trim() ? scheduleNote(b, note) : null; })
+      .then(function () { return fmtApply({ key: b }, legPatch(which, oid), false); });
+  }
+  confirmHistoricalMove(from, to, function () {
+    go(from, to).then(function () {
+      histPush("move " + word.toLowerCase(), function () { return go(to, from); }, function () { return go(from, to); });
+      var p = to.split("|");
+      toast(word + " moved: " + dropTruckName(p[0]) + ", " + isoToMdy(p[1]).slice(0, 5) + ". Drivers see it after Publish.");
+    }).catch(function (e) { toast(e.message, true); });
+  });
 }
 // Delete on a cell with a half: the whole cell (the typed note and the half) is cleared.
 function dropClearOp(key) {
