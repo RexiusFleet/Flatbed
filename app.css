@@ -2685,3 +2685,35 @@ table.trf-sheet td.trf-in input.cell-i{width:100%;box-sizing:border-box;text-ali
 table.grid td.rowhd .daynote-txt.daynote-drv{color:var(--ink);background:color-mix(in srgb,var(--warn) 18%,var(--panel));border:1px solid color-mix(in srgb,var(--warn) 55%,transparent);border-radius:var(--r-sm);padding:2px 4px}
 table.grid td.rowhd .daynote-txt.daynote-drv span{display:block;font:700 var(--fs-caption) var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3)}
 .day-bar .day-note{display:inline-block;margin-left:10px;font:650 var(--fs-body-sm)/1.3 var(--font);color:var(--ink);background:color-mix(in srgb,var(--warn) 18%,var(--panel));border:1px solid color-mix(in srgb,var(--warn) 55%,transparent);border-radius:var(--r-sm);padding:2px 6px}
+/* Internal Transfers (2026-12-18): Miles and Transfer $ are typed in the row (same look as a plain cell until focused); an action row
+   appears above ticked rows; By Department / By Truck switch; a truck's fold-out row. */
+table.trf-sheet td.trf-in.trf-ed input.cell-i{background:transparent}
+table.trf-sheet td.trf-in.trf-ed input.cell-i:hover{background:color-mix(in srgb,var(--focus) 6%,var(--panel))}
+table.trf-sheet td.trf-in.trf-ed input.cell-i:focus{background:var(--panel)}
+table.trf-sheet td.trf-in.trf-amt-c input.cell-i{font-family:var(--mono);font-weight:600}
+table.trf-sheet tr.trf-held td.trf-in input.cell-i{color:var(--ink-3);text-decoration:line-through}
+table.trf-sheet tr.trf-act td{background:color-mix(in srgb,var(--focus) 8%,var(--panel));padding:4px 10px;overflow:visible}
+.trf-act-in{display:flex;align-items:center;gap:10px}
+.trf-act-in .rb-sel{flex:none;width:auto;min-width:220px;max-width:360px}
+table.trf-sheet .trf-trk .tracker-collapse-hd{padding-left:34px}
+.trf-view{display:inline-flex;margin-right:8px;flex:none}
+.trf-view button{white-space:nowrap}
+/* Side window Pickup / Drop (2026-12-18): the address lines are boxes that read as the same plain text. Any part can be selected and
+   copied; typing saves to the place on the Pick/Drop List. An empty part shows its name faintly (Street address, City, ST, ZIP). */
+.route-tbl .rt-addr,.route-summary{-webkit-user-select:text;user-select:text}
+.route-tbl .rt-edit .rt-ed{font:inherit;color:inherit;border:0;border-radius:2px;background:transparent;padding:0 2px;margin:0 0 0 -2px;height:auto;min-height:0;min-width:0;line-height:inherit;box-sizing:border-box;text-overflow:ellipsis}
+.route-tbl .rt-edit .rt-ed-street{display:block;width:calc(100% + 4px)}
+.route-tbl .rt-edit .rt-ed::placeholder{color:var(--ink-3);opacity:.7}
+.route-tbl .rt-edit .rt-ed:hover{box-shadow:inset 0 -1px 0 var(--rule-2)}
+.route-tbl .rt-edit .rt-ed:focus{outline:none;background:var(--panel);box-shadow:0 0 0 1px var(--focus)}
+.route-tbl .rt-ed-l2{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 4px}
+.route-tbl .rt-ed-l2 span{margin-left:-4px}
+.route-tbl .rt-ed-l2 .rt-ed{flex:0 1 auto;max-width:100%}
+@supports (field-sizing:content){.route-tbl .rt-ed-l2 .rt-ed{field-sizing:content;width:auto!important;min-width:2.5ch}}
+/* the appointment tick box under a stop in the side window */
+.route-tbl .rt-apptbox{display:flex;align-items:center;gap:4px;cursor:pointer}
+.route-tbl td.rt-place .rt-addr.rt-apptbox{font-size:var(--fs-caption);padding-top:2px}
+.route-tbl .rt-apptbox input{width:11px;height:11px}
+.route-tbl td.rt-place label.rt-apptbox:not(.rt-apptreq){color:var(--ink-3)}
+.route-tbl .rt-apptbox input{margin:0;flex:none;accent-color:var(--brand)}
+.route-tbl .rt-apptbox span{margin-left:0}

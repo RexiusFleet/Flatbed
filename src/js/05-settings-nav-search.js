@@ -971,8 +971,15 @@ function reload() { RELOADING++; return api("bootstrap").then(function (d) {
     (d.orders || []).forEach(function (o) { if (!seenIds[o.id] && canStageOrder(o, pmNew[o.id])) { STAGED.push(o.id); fresh.push(o.id); } });
     // New order from a Scheduler cell's right-click: the first one made goes into that cell (within 10 minutes of asking).
     if (fresh.length && typeof PLACE_INTO !== "undefined" && PLACE_INTO && Date.now() - PLACE_INTO.at < 10 * 60000) {
-      var pkey = PLACE_INTO.key, pid = fresh[0]; PLACE_INTO = null;
-      setTimeout(function () { placeNewOrder(pid, pkey); }, 0);
+      var pkey = PLACE_INTO.key, pid = fresh[0], pnote = PLACE_INTO.note; PLACE_INTO = null;
+      setTimeout(function () {
+        if (!pnote) { placeNewOrder(pid, pkey); return; }
+        // made from a note: it takes the note's place, and Internal Freight starts with the note as its Load Info
+        var po = order(pid); if (!po) return;
+        var txt = String(pnote.text || "").trim();
+        var first = po.is_transfer && txt && !po.notes ? api("order/update", { id: pid, notes: txt.slice(0, 500) }).then(function () { return reload(); }).catch(function () {}) : Promise.resolve();
+        first.then(function () { var p2 = order(pid); if (p2) noteToLoadPlace(pkey, p2); });
+      }, 0);
     }
   }
   schedNode = null; render();

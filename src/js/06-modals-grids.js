@@ -101,6 +101,20 @@ function locAddrLinesHtml(l) {
   var cs = [[l.city, l.state].filter(Boolean).join(", "), l.postal_code].filter(Boolean).join(" ");
   return [l.address, cs].filter(Boolean).map(esc).join("<br>");
 }
+/* The same two lines in the side window, as boxes that look like the plain text: any part can be selected and copied, and
+   typing in one saves it to the place on the Pick/Drop List (a missing ZIP can be added right there). Tab skips them, so
+   Tab still goes name -> phone -> appointment. */
+function locAddrEditHtml(l) {
+  if (!l) return "";
+  var box = function (f, ph, w, cls) {
+    var v = String(l[f] == null ? "" : l[f]).trim();
+    return '<input class="rt-ed' + (cls ? " " + cls : "") + '" type="text" tabindex="-1" autocomplete="off" spellcheck="false" data-locfield="' + f + '" data-locid="' + esc(l.id) + '" placeholder="' + ph + '" aria-label="' + ph + '" title="Saves to ' + esc(l.name) + ' on the Pick/Drop List" value="' + esc(v) + '"' +
+      (w ? ' style="width:' + w + '"' : "") + ">";
+  };
+  var city = String(l.city || "").trim();
+  return '<div class="rt-addr rt-lines rt-edit">' + box("address", "Street address", "", "rt-ed-street") +
+    '<div class="rt-ed-l2">' + box("city", "City", "calc(" + Math.max(city.length, 4) + "ch + 6px)") + '<span>,</span>' + box("state", "ST", "calc(3ch + 6px)") + box("postal_code", "ZIP", "calc(6ch + 6px)") + "</div></div>";
+}
 // Text with its emails and web links made clickable (a place's Notes: the email or page used to set an appointment).
 function linkifyHtml(t) {
   return esc(t).replace(/(https?:\/\/[^\s<]+[^\s<.,;:)])|([\w.+-]+@[\w-]+(?:\.[\w-]+)+)/gi, function (m, url, mail) {
@@ -110,11 +124,14 @@ function linkifyHtml(t) {
 /* What the Pick/Drop List says about getting in: for a place marked Appointment = Yes, "Appointment required", its Dock Hours
    and its Notes in full (links and emails clickable); for any other place just its dock hours. hasAppt: an appointment is
    already typed for this stop, so the line goes quiet. */
-function locApptHtml(l, hasAppt) {
+function locApptHtml(l, hasAppt, box) {
   if (!l) return "";
   var dock = String(l.appointment_note || "").trim(), notes = String(l.notes || "").trim();
-  if (!locNeedsAppt(l)) return dock ? '<div class="rt-addr rt-apptreq set">Dock hours ' + esc(dock) + "</div>" : "";
-  return '<div class="rt-addr rt-apptreq' + (hasAppt ? " set" : "") + '">Appointment required' + (dock ? "<span> · Dock hours " + esc(dock) + "</span>" : "") + "</div>" +
+  // box (the side window): a tick box that marks the place as needing an appointment on the Pick/Drop List
+  var tick = box ? '<input type="checkbox" tabindex="-1" data-locappt="' + esc(l.id) + '"' + (locNeedsAppt(l) ? " checked" : "") + ' title="Saves to ' + esc(l.name) + ' on the Pick/Drop List">' : "";
+  if (!locNeedsAppt(l)) return (dock ? '<div class="rt-addr rt-apptreq set">Dock hours ' + esc(dock) + "</div>" : "") +
+    (box ? '<label class="rt-addr rt-apptbox">' + tick + "Needs appointment</label>" : "");
+  return '<' + (box ? "label" : "div") + ' class="rt-addr rt-apptreq' + (box ? " rt-apptbox" : "") + (hasAppt ? " set" : "") + '">' + tick + "Appointment required" + (dock ? "<span> · Dock hours " + esc(dock) + "</span>" : "") + (box ? "</label>" : "</div>") +
     (notes ? '<div class="rt-addr rt-note">' + linkifyHtml(notes) + "</div>" : "");
 }
 /* opts.simple: a bag order or internal freight. Same block, always one Pick and one Drop (no extra stops, no reordering);
@@ -153,9 +170,9 @@ function routeSectionHtml(o, sug, locked, opts) {
       // then what the list says about appointments there.
       '<td class="rt-loc rt-place" data-rtcol="0"' + (l ? ' data-rtfull="' + esc([l.name, routeAddr(l)].filter(Boolean).join(", ")) + '"' : "") + ">" + locCombo(oid, field, l ? l.id : null, suggest) +
         (locTyped(oid, field, st.location_id) != null ? '<div class="rt-addr rt-unsaved">Not on the Pick/Drop List yet. Click the name to add it.</div>' : "") +
-        (l && locAddrLinesHtml(l) ? '<div class="rt-addr rt-lines">' + locAddrLinesHtml(l) + "</div>" : "") +
+        (l ? locAddrEditHtml(l) : "") +
         (fb ? '<div class="rt-addr">The customer\'s own address</div>' : "") +
-        locApptHtml(l, !!st.appt) + "</td>" +
+        locApptHtml(l, !!st.appt, true) + "</td>" +
       // Phone: with a place set it is that place's phone (typing saves it to the Pick/Drop List); with none it searches by phone.
       '<td class="rt-phone" data-rtcol="1">' + (l ? '<input class="cell-i" type="text" maxlength="40" data-stopphone="' + i + '" data-locid="' + esc(l.id) +
         '" placeholder="Phone" value="' + esc(stopPhone(o, l.id)) + '" title="Saves to ' + esc(l.name) + ' on the Pick/Drop List">'
@@ -543,6 +560,37 @@ document.addEventListener("change", function (e) {
     render(); routeReopen(oid); refreshDrawerChipPreview();
     toast(v ? "Phone saved to " + l.name : "Phone removed from " + l.name);
   }).catch(function (err) { toast(err.message, true); });
+});
+/* Street, city, state or ZIP typed under a stop's name: saves to that place on the Pick/Drop List, like the Phone box. */
+document.addEventListener("change", function (e) {
+  if (!DRAWER_OID) return;
+  var inp = e.target.closest && e.target.closest("#drawer [data-locfield]"); if (!inp) return;
+  var oid = DRAWER_OID, locId = inp.getAttribute("data-locid"), f = inp.getAttribute("data-locfield"), l = locId ? locById(locId) : null; if (!l) return;
+  var v = inp.value.trim(); if (f === "state") v = v.toUpperCase();
+  if (v === String(l[f] == null ? "" : l[f]).trim()) return;
+  var vals = {}; vals[f] = v || null;
+  api("row", { table: "locations", id: locId, values: vals }).then(function (row) {
+    patchLocalRow("locations", locId, row || vals);
+    render(); routeReopen(oid); refreshDrawerChipPreview();
+    toast("Saved to " + l.name + " on the Pick/Drop List");
+  }).catch(function (err) { inp.value = String(l[f] == null ? "" : l[f]); toast(err.message, true); });
+});
+/* The appointment tick box under a stop: marks the place (Pick/Drop List -> Appointment) as needing one, or not. */
+document.addEventListener("change", function (e) {
+  if (!DRAWER_OID) return;
+  var cb = e.target.closest && e.target.closest("#drawer [data-locappt]"); if (!cb) return;
+  var oid = DRAWER_OID, locId = cb.getAttribute("data-locappt"), l = locById(locId); if (!l) return;
+  var col = gridCols("pickdrop").filter(function (c) { return c.key === "c_appointment"; })[0], opts = (col && col.options) || [];
+  var yes = opts.filter(function (o) { return /^\s*y/i.test(o); })[0] || "Yes", no = opts.filter(function (o) { return /^\s*n/i.test(o); })[0] || "";
+  var on = cb.checked;
+  customValueSet("locations", locId, "c_appointment", on ? yes : no).then(function () {
+    routeReopen(oid); refreshDrawerChipPreview();
+    toast(l.name + (on ? " now needs an appointment" : " no longer needs an appointment"));
+  }).catch(function (err) { cb.checked = !on; toast(err.message, true); });
+});
+// Enter in one of those boxes saves it (leaves the box).
+document.addEventListener("keydown", function (e) {
+  if (e.key === "Enter" && e.target.matches && e.target.matches("#drawer [data-locfield]")) { e.preventDefault(); e.target.blur(); }
 });
 // The dimmed backdrop is shared with the order side window: it stays while that is still open.
 function closeModal() { var m = $("#modal"); if (m) m.classList.remove("on"); if (!$("#drawer").classList.contains("on")) $("#scrim").classList.remove("on"); }

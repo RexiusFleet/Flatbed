@@ -19,15 +19,17 @@ function normalizeBagNumber(raw) {
 var PLACE_INTO = null;   // { key, at }
 // Cancel (any of its windows) or closing the side window forgets the cell, so a later order never lands there by surprise.
 document.addEventListener("click", function (e) { if (PLACE_INTO && e.target.closest && e.target.closest("#modal-cancel,#afr-cancel,#dw-close")) PLACE_INTO = null; }, true);
-function newOrderModal(placeKey) {
-  PLACE_INTO = placeKey ? { key: placeKey, at: Date.now() } : null;
+// note: { text } when the cell holds a typed note being turned into a load (right-click > Turn into load): any kind of order
+// can be made, and it takes the note's place (Undo brings the note back).
+function newOrderModal(placeKey, note) {
+  PLACE_INTO = placeKey ? { key: placeKey, at: Date.now(), note: note ? { text: String(note.text || "") } : null } : null;
   var where = "";
   if (placeKey) {
     var pk = placeKey.split("|"), pt = DB.trucks.filter(function (x) { return x.id === pk[0]; })[0];
     where = '<p style="font-size:var(--fs-label);color:var(--ink-3);margin:0 0 10px">It goes in ' + esc(pt ? (dFirst(pt.driver_name) || "Truck " + pt.number) + "'s" : "the") +
-      " cell on " + esc(prettyDate(pk[1])) + " once it's made.</p>";
+      " cell on " + esc(prettyDate(pk[1])) + (note ? " in place of the note" : "") + " once it's made.</p>";
   }
-  openModal('<div class="modal-hd"><h2>New Order</h2></div><div class="modal-body">' + where + '<div class="no-grid">' +
+  openModal('<div class="modal-hd"><h2>' + (note ? "Turn Note Into Load" : "New Order") + '</h2></div><div class="modal-body">' + where + '<div class="no-grid">' +
     '<button class="no-pick" id="no-ext" type="button"><b>External Order</b><span>From a rate con, pasted text, or blank</span></button>' +
     '<button class="no-pick" id="no-bag" type="button"><b>Bag Order</b><span>Open it by order number, or add it</span></button>' +
     '<button class="no-pick" id="no-xfer" type="button"><b>Internal Freight</b><span>A one-off transfer to a department</span></button>' +
@@ -320,7 +322,11 @@ document.addEventListener("click", function (e) {
   }
   var t = e.target.closest("button"); if (!t) return;
   if (t.id === "hdr-new-order") { newOrderModal(); return; }
-  if (t.id === "no-ext") { newExternalModal(); return; }
+  if (t.id === "no-ext") {
+    // a note: the external window opens with the note's text and puts the order in the cell itself
+    if (PLACE_INTO && PLACE_INTO.note) { var pn = PLACE_INTO; PLACE_INTO = null; closeModal(); pasteLoadModal(pn.key, pn.note.text); return; }
+    newExternalModal(); return;
+  }
   if (t.id === "no-bag") { newBagPanel(); return; }
   if (t.id === "no-back") { newOrderModal(); return; }
   if (t.id === "no-xfer") { closeModal(); addTransferOrder(); return; }

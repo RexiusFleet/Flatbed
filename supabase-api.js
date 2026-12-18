@@ -269,7 +269,7 @@ var HISTORY_LABELS = {
   "freight": "Edit freight", "motive/sync-miles": "Sync Motive mileage",
   "internal-freight-rate": "Change internal freight rate",
   "internal-freight-rate/calculate": "Calculate internal freight charges",
-  "transfer/create": "Mark transfer done", "transfer/delete": "Undo transfer",
+  "transfer/create": "Mark transfer done", "transfer/delete": "Undo transfer", "transfer/edit": "Change a transfer",
   "sync-delivery-dates": "Sync delivery dates", "driver": "Add driver",
   "truck": "Add truck", "assign-truck": "Assign truck",
   "truck/driver": "Change truck driver", "driver/employee-no": "Set employee number", "driver/phone": "Set driver phone", "driver/delete": "Delete driver", "location": "Add location",
@@ -894,6 +894,7 @@ var ROUTES = {
   "transfer/lines": function (d) { return rpc("api_transfer_lines", { d: d || {} }); },
   "transfer/create": viaRpc("api_transfer_create"),
   "transfer/delete": viaRpc("api_transfer_delete"),
+  "transfer/edit": viaRpc("api_transfer_edit"),
   // Publish Schedule: builds what drivers and the bag plant see (the same data the
   // old Google push built, now read-only) and saves it as the latest published copy.
   "sheets/push-driver-tabs": function (d) {

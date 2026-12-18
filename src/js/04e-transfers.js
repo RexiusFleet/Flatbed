@@ -4,13 +4,15 @@
    (sometimes mid-week) all departments are transferred together. This tab lists what is due since the last transfer, by
    department and truck, up to a chosen delivery date; Mark Transfer Done saves it as one batch with your batch number, and
    those orders drop off the list for good. Undo removes a batch and its orders become due again. */
-var TRF = { linesLoading: {}, hold: {}, since: null, loaded: false, loading: false, err: "", batches: [], done: {}, amt: {}, adj: {}, from: "", through: "", past: false, open: {}, lines: {} };
+var TRF = { linesLoading: {}, hold: {}, since: null, loaded: false, loading: false, err: "", batches: [], done: {}, amt: {}, adj: {}, from: "", through: "", past: false, open: {}, lines: {}, sel: {}, nsel: {}, settled: {}, view: null };
 function trfLoad() {
   if (TRF.loading) return; TRF.loading = true;
   api("transfer/list", {}).then(function (r) {
     TRF.batches = (r && r.batches) || []; TRF.done = {}; ((r && r.done) || []).forEach(function (id) { TRF.done[id] = 1; }); TRF.err = "";
     // What each transferred order was sent for, and what has been adjusted since (so a later change to the cost can be seen).
-    TRF.amt = {}; ((r && r.amounts) || []).forEach(function (x) { TRF.amt[x.id] = { amount: Number(x.amount) || 0, batch_no: x.batch_no }; });
+    TRF.amt = {}; ((r && r.amounts) || []).forEach(function (x) { TRF.amt[x.id] = { amount: Number(x.amount) || 0, batch_no: x.batch_no, batch_id: x.batch_id }; });
+    // Orders marked done by hand (no transfer needed): never due, and off Needs Miles Or Cost.
+    TRF.settled = {}; ((r && r.settled) || []).forEach(function (x) { TRF.settled[x.id] = x; });
     TRF.adj = {}; ((r && r.adjusted) || []).forEach(function (x) { TRF.adj[x.id] = Number(x.diff) || 0; });
   }, function (e) { TRF.err = /function|schema|relation|does not exist/i.test(e.message) ? "Transfers are not set up in the database yet. Run the transfers SQL first." : e.message; })
     .then(function () { TRF.loaded = true; TRF.loading = false; if (SUB === "transfers" || SUB === "int" || SUB === "xfer") render(); });
@@ -71,6 +73,7 @@ function trfDue() {
       return;
     }
     var amt = rptNum(r.internal_freight_amount);
+    if (id && TRF.settled[id]) return;
     if (r.stage === "cancelled" || !d || d < since) return;
     if (!inRange(d)) { if (d > thru && amt > 0) out.later++; return; }
     if (!(amt > 0)) { out.missing.push({ truck: trk, no: no }); return; }
@@ -94,7 +97,7 @@ function trfNoCost() {
   var last = motYesterday();
   return orders().filter(function (o) {
     var d = String(o.delivery_date || "").slice(0, 10);
-    return motIsInternal(o) && !isHistorical(o) && o.stage !== "cancelled" && d && d <= last && d >= trfSince() && !TRF.done[o.id] && !(motNum(o.internal_freight_amount) > 0);
+    return motIsInternal(o) && !isHistorical(o) && o.stage !== "cancelled" && d && d <= last && d >= trfSince() && !TRF.done[o.id] && !TRF.settled[o.id] && !(motNum(o.internal_freight_amount) > 0);
   }).sort(function (a, b) { return String(b.delivery_date).localeCompare(String(a.delivery_date)) || String(a.truck_number || "").localeCompare(String(b.truck_number || ""), undefined, { numeric: true }); });
 }
 var NC = { month: "", edit: {} };
@@ -181,7 +184,34 @@ function trfCells(i, c) {
     '<td class="trf-no"' + (c.oid ? ' data-open="' + c.oid + '" title="Open this order"' : "") + ">" + esc(c.no || "—") + "</td><td>" + esc(c.type) + "</td><td>" + esc(c.dept || "") + "</td>" +
     '<td class="trf-who">' + (c.whoHtml != null ? c.whoHtml : esc(c.who || "")) + "</td><td>" + esc(c.truck || "") + "</td><td>" + esc(c.date ? isoToMdy(c.date) : "") + "</td>" +
     (c.milesHtml != null ? c.milesHtml : '<td class="n">' + (c.miles ? Math.round(c.miles).toLocaleString() : "") + "</td>") +
-    (c.amtHtml != null ? c.amtHtml : '<td class="n trf-amt-c">' + (c.signed ? trfSigned(c.amount) : trfMoney(c.amount)) + "</td>") + "<td>" + esc(c.batch || "") + "</td></tr>";
+    (c.amtHtml != null ? c.amtHtml : '<td class="n trf-amt-c">' + (c.signed ? trfSigned(c.amount) : trfMoney(c.amount)) + "</td>") + (c.batchHtml != null ? c.batchHtml : "<td>" + esc(c.batch || "") + "</td>") + "</tr>";
+}
+/* By Department or By Truck (kept on this computer): how Ready To Transfer is grouped. By Truck is one fold-out row per truck with its
+   orders, miles and total; open it for the same rows. */
+function trfView() {
+  if (TRF.view == null) { try { TRF.view = localStorage.getItem("dept12TrfView") === "truck" ? "truck" : "dept"; } catch (e) { TRF.view = "dept"; } }
+  return TRF.view;
+}
+// Past batches as <option>s, newest first ("Batch 123 · through 12/10/2026").
+function trfBatchOptions(skipId) {
+  return TRF.batches.filter(function (b) { return b.id !== skipId; }).map(function (b) {
+    return '<option value="' + esc(b.id) + '">Batch ' + esc(b.batch_no || "(no number)") + " · through " + esc(isoToMdy(String(b.through_date).slice(0, 10))) + "</option>"; }).join("");
+}
+// Every change to a past batch or the marked-done list goes through one database function (2026-12-18 SQL).
+function trfEdit(body, okMsg) {
+  return api("transfer/edit", body).then(function () {
+    TRF.sel = {}; TRF.nsel = {}; TRF.lines = {}; TRF.loaded = false; trfLoad(); if (okMsg) toast(okMsg);
+  }, function (err) {
+    toast(/api_transfer_edit|schema cache|does not exist/i.test(err.message) ? "Run the 2026-12-18 transfers SQL first, then try again." : err.message, true); throw err;
+  });
+}
+// Miles and Transfer $ typed straight into a row (the cost follows the Internal Rate when only the miles change).
+function trfEditCells(id, miles, amount, ready) {
+  return {
+    milesHtml: '<td class="trf-in' + (ready ? " trf-ed" : "") + '"><input class="cell-i n" inputmode="decimal" data-trfset="' + id + '|m" aria-label="Miles" placeholder="miles" value="' + (miles != null && miles !== "" ? esc(miles) : "") + '"></td>',
+    amtHtml: '<td class="trf-in' + (ready ? " trf-ed trf-amt-c" : "") + '"><input class="cell-i n" inputmode="decimal" data-trfset="' + id + '|c" aria-label="Transfer $" ' +
+      (ready ? 'value="' + esc(trfMoney(amount)) + '"' : 'placeholder="' + (amount != null ? fmtMoney(amount) : "$0.00") + '"') + "></td>"
+  };
 }
 function trfOrderType(id) { var o = id ? order(id) : null; return o && o.is_transfer ? "Internal Freight" : "Bag Order"; }
 function vTransfers() {
@@ -197,7 +227,9 @@ function vTransfers() {
       [[motYesterday(), "Yesterday"], [TODAY, "Today"]].map(function (x) { return '<button class="' + (TRF.through === x[0] ? "on" : "") + '" data-trfthru="' + x[0] + '">' + x[1] + "</button>"; }).join("") + "</span>" +
       '<input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate data-trfdate class="rpt-date" aria-label="Delivered through" data-last-iso="' + TRF.through + '" value="' + esc(isoToMdy(TRF.through)) + '"></span>' +
       '<span class="trf-out"><span class="lbl">Going Out</span><b>' + trfMoney(due.total) + "</b></span>",
-    secondary: '<button class="btn sm" data-trf="csv" title="What is going out, one line per order, as a CSV">Download CSV</button>',
+    secondary: '<span class="rpt-seg trf-view" role="group" aria-label="Group Ready To Transfer">' +
+      [["dept", "By Department"], ["truck", "By Truck"]].map(function (x) { return '<button class="' + (trfView() === x[0] ? "on" : "") + '" data-trfview="' + x[0] + '">' + x[1] + "</button>"; }).join("") + "</span>" +
+      '<button class="btn sm" data-trf="csv" title="What is going out, one line per order, as a CSV">Download CSV</button>',
     primary: '<button class="btn pri sm" data-trf="mark">Mark Transfer Done</button>'
   }) + '<div class="grid-wrap trf-sheet-wrap">';
   if (TRF.err) return h + '<div class="note-bar">' + esc(TRF.err) + "</div></div>";
@@ -213,24 +245,32 @@ function vTransfers() {
   var nReady = due.lines.length + due.adjust.length + due.held.length + due.heldAdj.length;
   h += trackerCollapseToggleRow("trf-ready", "Ready To Transfer", plural(due.lines.length + due.adjust.length, "row") + " · " + trfMoney(due.total), TRF_COLS);
   if (OPEN["trf-ready"]) {
-    var byDep = {};
-    var put = function (dep, row) { (byDep[dep] = byDep[dep] || []).push(row); };
-    due.lines.forEach(function (l) { put(l.department, { l: l, on: true }); });
-    due.held.forEach(function (l) { put(l.department, { l: l, on: false }); });
-    due.adjust.forEach(function (a) { put(a.department, { a: a, on: true }); });
-    due.heldAdj.forEach(function (a) { put(a.department, { a: a, on: false }); });
-    Object.keys(byDep).sort().forEach(function (dep) {
-      var D = due.depts[dep] || { orders: 0, adj: 0, miles: 0, amount: 0 };
+    var byTruck = trfView() === "truck", byDep = {};
+    var put = function (r, row) { var g = byTruck ? (r.truck_number || "(no truck)") : r.department; (byDep[g] = byDep[g] || []).push(row); };
+    due.lines.forEach(function (l) { put(l, { l: l, on: true }); });
+    due.held.forEach(function (l) { put(l, { l: l, on: false }); });
+    due.adjust.forEach(function (a) { put(a, { a: a, on: true }); });
+    due.heldAdj.forEach(function (a) { put(a, { a: a, on: false }); });
+    Object.keys(byDep).sort(function (a, b) { return a.localeCompare(b, undefined, { numeric: true }); }).forEach(function (dep) {
+      // the group's own totals: rows that are ticked (going out)
+      var D = { orders: 0, adj: 0, miles: 0, amount: 0 };
+      byDep[dep].forEach(function (x) { if (!x.on) return; if (x.a) { D.adj++; D.amount += x.a.diff; } else { D.orders++; D.miles += x.l.miles; D.amount += x.l.amount; } });
+      var sumTxt = plural(D.orders, "order") + (D.adj ? " + " + D.adj + " adj" : "");
+      if (byTruck) {
+        var tk = "trf-trk:" + dep;
+        h += trackerCollapseToggleRow(tk, "Truck " + dep, sumTxt + " · " + Math.round(D.miles).toLocaleString() + " mi · " + trfMoney(D.amount), TRF_COLS, "tc-month trf-trk");
+        if (!OPEN[tk]) return;
+      }
       byDep[dep].sort(function (x, y) { var p = x.l || x.a, q = y.l || y.a; return (x.a ? 1 : 0) - (y.a ? 1 : 0) || String(p.delivery_date).localeCompare(String(q.delivery_date)) || String(p.truck_number).localeCompare(String(q.truck_number), undefined, { numeric: true }); })
         .forEach(function (x) {
-          var r = x.l || x.a, key = x.a ? "a" + r.order_id : r.order_id;
+          var r = x.l || x.a, key = x.a ? "a" + r.order_id : r.order_id, ed = !x.a && r.order_id ? trfEditCells(r.order_id, r.miles ? Math.round(r.miles * 10) / 10 : "", r.amount, true) : {};
           h += trfCells(++i, { cls: "trf-row" + (x.on ? "" : " trf-held") + (x.a ? " trf-adj" : ""), oid: r.order_id, no: r.no, type: x.a ? "Adjustment" : trfOrderType(r.order_id), dept: r.department, truck: r.truck_number, date: r.delivery_date,
             tick: key ? '<input type="checkbox" data-trfhold="' + esc(key) + '"' + (x.on ? " checked" : "") + ' aria-label="In this transfer" title="Untick to hold this row back from this transfer">' : "",
             whoHtml: x.a ? '<span class="trf-note">cost changed after batch ' + esc(r.batch_no || "") + ": was " + trfMoney(r.from_amount) + ", now " + trfMoney(r.to_amount) + "</span>"
               : esc(trfLineWhat(r)) + (late[r.order_id] ? ' <span class="trf-note">missed by the last transfer</span>' : ""),
-            miles: x.a ? 0 : r.miles, amount: x.a ? r.diff : r.amount, signed: !!x.a });
+            miles: x.a ? 0 : r.miles, amount: x.a ? r.diff : r.amount, signed: !!x.a, milesHtml: ed.milesHtml, amtHtml: ed.amtHtml });
         });
-      h += '<tr class="trf-sub"><td colspan="8">' + esc(dep) + " · " + plural(D.orders, "order") + (D.adj ? " + " + D.adj + " adj" : "") + '</td><td class="n">' + Math.round(D.miles).toLocaleString() + '</td><td class="n">' + trfMoney(D.amount) + "</td><td></td></tr>";
+      if (!byTruck) h += '<tr class="trf-sub"><td colspan="8">' + esc(dep) + " · " + sumTxt + '</td><td class="n">' + Math.round(D.miles).toLocaleString() + '</td><td class="n">' + trfMoney(D.amount) + "</td><td></td></tr>";
     });
     if (!nReady) h += '<tr class="trf-empty"><td colspan="' + TRF_COLS + '">Nothing to transfer through ' + esc(isoToMdy(TRF.through)) + ".</td></tr>";
     if (due.later) h += '<tr class="trf-empty"><td colspan="' + TRF_COLS + '">' + plural(due.later, "more order") + " delivered after " + esc(isoToMdy(TRF.through)) + " wait for the next transfer.</td></tr>";
@@ -241,15 +281,32 @@ function vTransfers() {
   h += trackerCollapseToggleRow("trf-need", "Needs Miles Or Cost", plural(need.length, "row"), TRF_COLS);
   if (OPEN["trf-need"]) {
     var shown = Math.min(TRACKER_COLLAPSED_SHOWN["trf-need"] || TRACKER_COLLAPSE_PAGE, need.length);
+    var nTick = need.filter(function (o) { return TRF.nsel[o.id]; }).length;
+    // ticked rows: mark them done (no transfer needed), or say which past batch they already went out in
+    if (nTick) h += '<tr class="trf-act"><td colspan="' + TRF_COLS + '"><span class="trf-act-in"><b>' + plural(nTick, "row") + ' ticked</b><select class="rb-sel" data-trfneedgo aria-label="Mark the ticked rows">' +
+      '<option value="">Mark As…</option><option value="done">Done (no transfer needed)</option>' + (TRF.batches.length ? '<optgroup label="Already transferred in">' + trfBatchOptions() + "</optgroup>" : "") +
+      '</select><button class="btn sm" data-trfneedclear>Clear</button></span></td></tr>';
     need.slice(0, shown).forEach(function (o) {
-      var m = motNum(o.miles), auto = m != null ? motFreightCost(m) : null, lab = syncOrderLabel(o);
+      var m = motNum(o.miles), auto = m != null ? motFreightCost(m) : null, lab = syncOrderLabel(o), ed = trfEditCells(o.id, m != null ? o.miles : "", auto, false);
       h += trfCells(++i, { cls: "trf-row trf-need", oid: o.id, no: o.is_transfer ? (o.transfer_no || "") : (o.rexius_order_no || ""), type: o.is_transfer ? "Internal Freight" : "Bag Order",
+        tick: '<input type="checkbox" data-trfneed="' + o.id + '"' + (TRF.nsel[o.id] ? " checked" : "") + ' aria-label="Tick to mark it done or already transferred" title="Tick to mark it done or already transferred">',
         dept: o.is_transfer ? (o.transfer_department_name || "") : trfDept(o.department), who: o.is_transfer ? (o.notes || "") : (lab[1] || ""), truck: o.truck_number || "", date: String(o.delivery_date).slice(0, 10),
-        milesHtml: '<td class="trf-in"><input class="cell-i n" inputmode="decimal" data-trfset="' + o.id + '|m" aria-label="Miles" placeholder="miles" value="' + (m != null ? esc(o.miles) : "") + '"></td>',
-        amtHtml: '<td class="trf-in"><input class="cell-i n" inputmode="decimal" data-trfset="' + o.id + '|c" aria-label="Transfer $" placeholder="' + (auto != null ? fmtMoney(auto) : "$0.00") + '"></td>' });
+        milesHtml: ed.milesHtml, amtHtml: ed.amtHtml });
     });
     h += trackerCollapseMoreRow("trf-need", shown, need.length, TRF_COLS);
     if (!need.length) h += '<tr class="trf-empty"><td colspan="' + TRF_COLS + '">Every delivered order since ' + esc(isoToMdy(trfSince())) + " has a cost.</td></tr>";
+    // marked done by hand: folded, each with Undo
+    var settled = orders().filter(function (o) { return TRF.settled[o.id] && !TRF.done[o.id]; });
+    if (settled.length) {
+      h += trackerCollapseToggleRow("trf-settled", "Marked Done", plural(settled.length, "row"), TRF_COLS, "tc-month");
+      if (OPEN["trf-settled"]) settled.forEach(function (o, k) {
+        var lab2 = syncOrderLabel(o);
+        h += trfCells(k + 1, { cls: "trf-row trf-held", oid: o.id, no: o.is_transfer ? (o.transfer_no || "") : (o.rexius_order_no || ""), type: o.is_transfer ? "Internal Freight" : "Bag Order",
+          dept: o.is_transfer ? (o.transfer_department_name || "") : trfDept(o.department), who: o.is_transfer ? (o.notes || "") : (lab2[1] || ""), truck: o.truck_number || "", date: String(o.delivery_date || "").slice(0, 10),
+          miles: motNum(o.miles) || 0, amount: motNum(o.internal_freight_amount) || 0,
+          batchHtml: '<td class="trf-undo"><button class="btn sm" data-trfunsettle="' + o.id + '">Undo</button></td>' });
+      });
+    }
   }
 
   // 3. Transferred: year, month, batch
@@ -275,10 +332,17 @@ function vTransfers() {
         if (!TRF.linesLoading[b.id]) { TRF.linesLoading[b.id] = 1; api("transfer/lines", { batch_id: b.id }).then(function (r) { TRF.lines[b.id] = r || []; }, function () { TRF.lines[b.id] = []; }).then(function () { delete TRF.linesLoading[b.id]; if (SUB === "transfers") render(); }); }
         h += '<tr class="trf-empty"><td colspan="' + TRF_COLS + '">Loading…</td></tr>'; return;
       }
+      var picked = ls.filter(function (l) { return !l.adjustment && TRF.sel[l.order_id]; }).length;
+      // ticked lines: move them to another batch, or take them out (they become due again)
+      if (picked) h += '<tr class="trf-act"><td colspan="' + TRF_COLS + '"><span class="trf-act-in"><b>' + plural(picked, "order") + ' ticked</b><select class="rb-sel" data-trfmove="' + esc(b.id) + '" aria-label="Move the ticked orders">' +
+        '<option value="">Move To…</option><option value="ready">Ready To Transfer (take out of this batch)</option>' + (TRF.batches.length > 1 ? '<optgroup label="Another batch">' + trfBatchOptions(b.id) + "</optgroup>" : "") +
+        '</select><button class="btn sm" data-trfselclear>Clear</button></span></td></tr>';
       ls.forEach(function (l, k) {
         var o = l.order_id ? order(l.order_id) : null, no = l.order_no || l.no || (o ? (o.is_transfer ? o.transfer_no : o.rexius_order_no) : "") || "";
         h += trfCells(k + 1, { cls: "trf-row" + (l.adjustment ? " trf-adj" : ""), oid: o ? o.id : "", no: no, type: l.adjustment ? "Adjustment" : (o ? trfOrderType(o.id) : ""), dept: l.department, truck: l.truck_number, date: l.delivery_date ? String(l.delivery_date).slice(0, 10) : "",
           whoHtml: l.adjustment ? '<span class="trf-note">cost changed: was ' + trfMoney(l.from_amount) + ", now " + trfMoney(l.to_amount) + "</span>" : esc(l.order_id ? trfLineWhat(l) : ""),
+          tick: l.adjustment || !l.order_id ? "" : '<input type="checkbox" data-trfsel="' + esc(l.order_id) + '"' + (TRF.sel[l.order_id] ? " checked" : "") + ' aria-label="Tick to move this order" title="Tick to move this order to another batch">',
+          amtHtml: l.adjustment || !l.order_id ? null : '<td class="trf-in trf-ed trf-amt-c"><input class="cell-i n" inputmode="decimal" data-trfline="' + esc(l.order_id) + '" aria-label="Transferred $" title="What this order was transferred for. Changing it also sets the order\'s cost." value="' + esc(trfMoney(Number(l.amount) || 0)) + '"></td>',
           miles: l.adjustment ? 0 : Number(l.miles) || 0, amount: Number(l.amount) || 0, signed: !!l.adjustment, batch: b.batch_no || "" });
       });
     });
@@ -291,13 +355,43 @@ document.addEventListener("change", function (e) {
   var el = e.target;
   if (el.matches && el.matches("[data-trfhold]")) { if (el.checked) delete TRF.hold[el.dataset.trfhold]; else TRF.hold[el.dataset.trfhold] = 1; render(); return; }
   if (el.matches && el.matches("[data-trfsince]") && el.dataset.lastIso) { TRF.since = el.dataset.lastIso; try { localStorage.setItem("dept12TrfSince", TRF.since); } catch (e2) {} render(); return; }
+  if (el.matches && el.matches("[data-trfneed]")) { if (el.checked) TRF.nsel[el.dataset.trfneed] = 1; else delete TRF.nsel[el.dataset.trfneed]; render(); return; }
+  if (el.matches && el.matches("[data-trfsel]")) { if (el.checked) TRF.sel[el.dataset.trfsel] = 1; else delete TRF.sel[el.dataset.trfsel]; render(); return; }
+  // Ticked Needs Miles Or Cost rows: done by hand, or already transferred in a past batch (they join it at $0.00; type the amount on the line there).
+  if (el.matches && el.matches("[data-trfneedgo]") && el.value) {
+    var nids = Object.keys(TRF.nsel), nv = el.value; if (!nids.length) return;
+    if (nv === "done") { trfEdit({ action: "settle", order_ids: nids }, nids.length + " marked done").catch(function () {}); return; }
+    var nlines = nids.map(function (id) { var o = order(id) || {}; return { order_id: id, department: o.is_transfer ? (o.transfer_department_name || "") : trfDept(o.department), truck_number: o.truck_number || "",
+      delivery_date: String(o.delivery_date || "").slice(0, 10), miles: motNum(o.miles) != null ? String(o.miles) : "", amount: "0" }; });
+    trfEdit({ action: "add", to_batch_id: nv, lines: nlines }, nids.length + " added to the batch").catch(function () {});
+    return;
+  }
+  // Ticked lines in a past batch: to another batch, or out of it.
+  if (el.matches && el.matches("[data-trfmove]") && el.value) {
+    var from = el.dataset.trfmove, mv = el.value, mids = (TRF.lines[from] || []).filter(function (l) { return !l.adjustment && TRF.sel[l.order_id]; }).map(function (l) { return l.order_id; });
+    if (!mids.length) return;
+    if (mv === "ready") { el.value = ""; confirmModal("Take " + mids.length + " order" + (mids.length === 1 ? "" : "s") + " out of this batch? They become due again.", function () {
+      trfEdit({ action: "remove", order_ids: mids }, mids.length + " taken out of the batch").catch(function () {}); }, "Take Out"); return; }
+    trfEdit({ action: "move", to_batch_id: mv, order_ids: mids }, mids.length + " moved").catch(function () {});
+    return;
+  }
+  // The amount on a transferred line: corrects the batch and sets the order's cost to match (so no adjustment shows up for it).
+  if (el.matches && el.matches("[data-trfline]")) {
+    var lid = el.dataset.trfline, lraw = String(el.value).replace(/[^0-9.]/g, ""), ln = Number(lraw); if (lraw === "" || isNaN(ln)) { render(); return; }
+    el.disabled = true;
+    api("transfer/edit", { action: "amount", order_id: lid, amount: String(ln) })
+      .then(function () { return api("freight", { order_id: lid, freight_amount: String(Math.round((ln + (TRF.adj[lid] || 0)) * 100) / 100) }); })
+      .then(function () { return reload(); }).then(function () { REP.stale = true; rptDataLoad(); TRF.lines = {}; TRF.loaded = false; trfLoad(); toast("Saved"); })
+      .catch(function (err) { el.disabled = false; toast(/api_transfer_edit|schema cache|does not exist/i.test(err.message) ? "Run the 2026-12-18 transfers SQL first, then try again." : err.message, true); });
+    return;
+  }
   // Miles or a cost typed on a Needs Miles Or Cost row: saved to the order (the cost follows the Internal Rate from the miles), and the row becomes ready.
   if (el.matches && el.matches("[data-trfset]")) {
     var p = el.dataset.trfset.split("|"), n = Number(String(el.value).replace(/[^0-9.]/g, "")); if (!(n > 0)) return;
     var body = { order_id: p[0] }; if (p[1] === "m") body.miles = String(n); else body.freight_amount = String(n);
     el.disabled = true;
     api("freight", body).then(function () { return body.miles ? api("order/update", { id: p[0], miles_confirmed_at: new Date().toISOString() }) : null; })
-      .then(function () { return reload(); }).then(function () { REP.stale = true; rptDataLoad(); toast("Saved. It is ready to transfer."); render(); })
+      .then(function () { return reload(); }).then(function () { REP.stale = true; rptDataLoad(); toast("Saved"); render(); })
       .catch(function (err) { el.disabled = false; toast(err.message, true); });
   }
 });
@@ -315,11 +409,19 @@ function trfMarkModal() {
   openModal('<div class="modal-hd"><h2>Mark transfer done</h2></div><div class="modal-body">' +
     '<p class="trf-sum">' + trfMoney(due.total) + " across " + due.lines.length + " order" + (due.lines.length === 1 ? "" : "s") + (due.adjust.length ? " and " + due.adjust.length + " adjustment" + (due.adjust.length === 1 ? "" : "s") + " (cost changes made after an earlier transfer)" : "") + ", delivered " + esc(isoToMdy(due.from)) + " through " + esc(isoToMdy(TRF.through)) + ".</p>" +
     '<table class="trf-mini">' + deps.map(function (d) { return "<tr><td>" + esc(d) + "</td><td>" + Object.keys(due.depts[d].trucks).length + " truck" + (Object.keys(due.depts[d].trucks).length === 1 ? "" : "s") + "</td><td>" + trfMoney(due.depts[d].amount) + "</td></tr>"; }).join("") + "</table>" +
-    '<label class="setting-field" style="margin-top:14px"><span>Batch number</span><input type="text" id="trf-batch" placeholder="e.g. the journal entry or batch number" autocomplete="off"></label></div>' +
+    (TRF.batches.length ? '<label class="setting-field" style="margin-top:14px"><span>Save as</span><select id="trf-into" class="rb-sel"><option value="">A new batch</option><optgroup label="Add to a past batch">' + trfBatchOptions() + "</optgroup></select></label>" : "") +
+    '<label class="setting-field" id="trf-batch-f" style="margin-top:14px"><span>Batch number</span><input type="text" id="trf-batch" placeholder="e.g. the journal entry or batch number" autocomplete="off"></label></div>' +
     '<div class="modal-ft"><span style="flex:1"></span><button class="btn" id="modal-cancel">Cancel</button><button class="btn pri" id="trf-confirm">Mark Done</button></div>');
   var inp = $("#trf-batch"); if (inp) inp.focus();
+  var into = $("#trf-into");
+  if (into) into.addEventListener("change", function () { $("#trf-batch-f").style.display = into.value ? "none" : ""; $("#trf-confirm").textContent = into.value ? "Add To Batch" : "Mark Done"; });
   var go = function () {
     var btn = $("#trf-confirm"); if (btn.disabled) return; btn.disabled = true;
+    if (into && into.value) {
+      trfEdit({ action: "add", to_batch_id: into.value, lines: due.lines, adjustments: due.adjust }, "Added to the batch · " + trfMoney(due.total))
+        .then(function () { closeModal(); TRF.hold = {}; }, function () { btn.disabled = false; });
+      return;
+    }
     api("transfer/create", { batch_no: ($("#trf-batch").value || "").trim(), through_date: TRF.through, from_date: due.from, lines: due.lines, adjustments: due.adjust })
       .then(function (b) { closeModal(); toast("Transfer marked done · " + trfMoney(b.total)); TRF.hold = {}; TRF.loaded = false; TRF.lines = {}; trfLoad(); })
       .catch(function (err) { btn.disabled = false; toast(err.message, true); });
@@ -338,6 +440,12 @@ function trfCsv() {
 document.addEventListener("click", function (e) {
   var b = e.target.closest && e.target.closest("[data-trf]");
   if (b) { if (b.dataset.trf === "mark") trfMarkModal(); else if (b.dataset.trf === "csv") trfCsv(); return; }
+  var vw = e.target.closest && e.target.closest("[data-trfview]");
+  if (vw) { TRF.view = vw.dataset.trfview; try { localStorage.setItem("dept12TrfView", TRF.view); } catch (e2) {} render(); return; }
+  if (e.target.closest && e.target.closest("[data-trfneedclear]")) { TRF.nsel = {}; render(); return; }
+  if (e.target.closest && e.target.closest("[data-trfselclear]")) { TRF.sel = {}; render(); return; }
+  var us = e.target.closest && e.target.closest("[data-trfunsettle]");
+  if (us) { trfEdit({ action: "unsettle", order_ids: [us.dataset.trfunsettle] }, "Back on Needs Miles Or Cost").catch(function () {}); return; }
   var th = e.target.closest && e.target.closest("[data-trfthru]"); if (th) { TRF.through = th.dataset.trfthru; render(); return; }
   var u = e.target.closest && e.target.closest("[data-trfundo]");
   if (u) { var id = u.dataset.trfundo; confirmModal("Undo this transfer? Its orders become due again.", function () {

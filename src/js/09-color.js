@@ -220,7 +220,7 @@ function openCtxMenu(x, y, key) {
     else if (a === "open" && cv && cv.oid) openOrder(cv.oid);
     else if (a === "copy") copyCell(key);
     else if (a === "paste") pasteCell(key);
-    else if (a === "toload") pasteLoadModal(key, cv.text);
+    else if (a === "toload") newOrderModal(key, { text: cv.text });
     else if (a === "nums") noteNumbersModal(key);
     else if (a === "neworder") newOrderModal(key);
     else if (a === "clear") clearCellKey(key);
