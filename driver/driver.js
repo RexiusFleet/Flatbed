@@ -1164,9 +1164,7 @@
         return o.kind === "internal" && mapImg(o.customer_map_url) ? [["store", "Store Map", mapImg(o.customer_map_url), o.customer_name || "Store"]] : [];
     }
     function storeMapBtn(key, big) {
-        // a Load half is at the plant, not the store: the Store Map goes on the full load and the Deliver half only
-        var pickHalf = S.dropKeys && S.dropKeys[key] === "pick";
-        return loadMaps(orderForKey(key)).filter(function (m) { return !(pickHalf && m[0] === "store"); }).map(function (m) {
+        return loadMaps(orderForKey(key)).map(function (m) {
             return '<button class="btn sm smap-btn" data-smap="' + esc(key) + '" data-smap-k="' + m[0] + '">' + m[1] + "</button>";
         }).join("");
     }
