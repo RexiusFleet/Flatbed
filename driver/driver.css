@@ -565,3 +565,34 @@ body.driver-app:not(.drv-bagplant) .scan-big{min-height:56px;font-size:var(--fs-
 .drv-bagplant .dropchip.leg2 .drop-tag.leg-tag{font-size:clamp(9.5px,calc(var(--col-w,150px) / 20),11px)}
 /* with the larger tag a store name wraps to a second line on the bag plant page instead of being cut (the store number must stay readable) */
 .drv-bagplant .dropchip.leg2 .leg-l1{white-space:normal;overflow-wrap:anywhere}
+/* ── A driver's own tab (2026-12-18): every row of the day keeps its place, named AM / MID AM / PM at its left; an empty row says
+   a blank box (solid thin outline) as tall as a small load, so a lone PM load is never read as the first job of the day. ── */
+.slot-row{display:flex;align-items:stretch}
+.slot-lbl{flex:none;width:48px;box-sizing:border-box;padding:0 3px;display:flex;align-items:center;justify-content:center;text-align:center;
+  font:700 11px/1.25 var(--mono);letter-spacing:.08em;color:var(--ink-2)}
+.slot-row > .drv-card{flex:1;min-width:0}
+.drv-card.slot-open{display:flex;align-items:center;min-height:96px;padding:0 14px;border:1px solid var(--rule-2);background:transparent;box-shadow:none;
+  color:var(--ink-2);font-size:var(--fs-body)}
+.dv > .dvx-open{grid-column:1/-1;display:flex;align-items:center;min-height:96px;color:var(--ink-2);font-size:var(--fs-body);background:var(--paper)}
+/* The drivers' and bag plant Current Week: the date column holds the AM / MID AM / PM labels too (wider by their width). */
+.driver-app table.grid td.rowhd,.driver-app table.grid th.corner{width:6.75rem;min-width:6.75rem}
+.driver-app .slot-lbls{right:7px}
+@media (max-width:560px){
+  .driver-app:not(.drv-bagplant) table.grid td.rowhd,.driver-app:not(.drv-bagplant) table.grid th.corner{width:5.2rem;min-width:5.2rem;padding-right:30px}
+  .driver-app:not(.drv-bagplant) .slot-lbls{width:22px}
+  .driver-app:not(.drv-bagplant) .slot-lbls span{font-size:8.5px;letter-spacing:.04em}
+  .slot-lbl{width:40px;font-size:10px}
+}
+/* A driver's own tab (2026-12-18): the load's numbers sit two per row, the name over the number, instead of one long stack. */
+.drv-card dl{grid-template-columns:1fr 1fr;gap:1px 14px}
+.drv-card dl > dt{padding-top:0}
+.drv-card dl > dt:nth-of-type(odd),.drv-card dl > dd:nth-of-type(odd){grid-column:1}
+.drv-card dl > dt:nth-of-type(even),.drv-card dl > dd:nth-of-type(even){grid-column:2}
+.drv-card dl > dt:nth-of-type(-n+2){grid-row:1} .drv-card dl > dd:nth-of-type(-n+2){grid-row:2}
+.drv-card dl > dt:nth-of-type(n+3){grid-row:3;margin-top:7px} .drv-card dl > dd:nth-of-type(n+3){grid-row:4}
+.drv-card dl > dd{overflow-wrap:anywhere;font-weight:400}
+.drv-card dl > dt{font-weight:700;color:var(--ink-2)}
+/* TARP / CURTAIN VAN on a driver's tab: at the top of the load, above Broker/Customer, with room under them; the same white box as
+   every other indicator, a size up, so equipment is never read as one of the APPT boxes further down. */
+.load-txt .flags.flags-top{margin-bottom:9px}
+.load-txt .flag.flag-equip{font-size:var(--fs-body-sm);font-weight:800;letter-spacing:.06em;padding:1px 8px}

@@ -2717,3 +2717,16 @@ table.trf-sheet .trf-trk .tracker-collapse-hd{padding-left:34px}
 .route-tbl td.rt-place label.rt-apptbox:not(.rt-apptreq){color:var(--ink-3)}
 .route-tbl .rt-apptbox input{margin:0;flex:none;accent-color:var(--brand)}
 .route-tbl .rt-apptbox span{margin-left:0}
+/* ── Time of day on a day's rows (2026-12-18): AM, MID AM, PM. Small labels at the right edge of the date column on every grid
+   (publish-schedule.js places them and matches each row's height); the date column is 20px wider to hold them. ── */
+table.grid th.corner{width:108px;min-width:108px}
+table.grid td.rowhd{width:108px;min-width:108px;padding-right:32px}
+.slot-lbls{position:absolute;top:0;right:4px;width:26px;display:flex;flex-direction:column;pointer-events:none}
+.slot-lbls span{display:flex;align-items:center;justify-content:center;box-sizing:border-box;text-align:center;
+  font:600 9.5px/1.25 var(--mono);letter-spacing:.08em;color:var(--ink-3)}
+tr.weekend-collapsed .slot-lbls{display:none}
+/* Driver Tabs (dashboard) and a driver's own tab on a wide screen: the name at the left of each row's first cell */
+.dv > [data-slot]:not([data-slot=""]){position:relative;padding-left:44px!important}
+.dv > [data-slot]:not([data-slot=""])::before{content:attr(data-slot);position:absolute;left:0;top:0;bottom:0;width:36px;display:flex;align-items:center;justify-content:center;
+  text-align:center;white-space:normal;font:600 9.5px/1.25 var(--mono);letter-spacing:.08em;color:var(--ink-3);border-right:1px solid var(--rule)}
+.dv > .dv-cell[data-slot]:not([data-slot=""]){min-height:30px;box-sizing:border-box}

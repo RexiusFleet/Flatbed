@@ -598,17 +598,17 @@
                     if (isP ? split.pick : split.drop) return;   // that side is on its own Load / Deliver card
                     lines.push("", "<b>" + (isP ? "PICK" : "DROP") + (tot > 1 ? " " + n : "") + ":</b> " + esc(stopLine(x.name, x.address, x.city, x.state)) + placePhone(x.location_id, x.phone) + apptTag(x.notes));
                 });
-                return lsHtml(lines) + flagsHtml(loadFlags(o));
+                return topFlagsHtml(o) + lsHtml(lines);
             }
             var pick = stopLine(o.pickup_name, o.pickup_address, o.pickup_city, o.pickup_state);
             var drop = stopLine(o.delivery_name, o.delivery_address, o.delivery_city, o.delivery_state);
-            return lsHtml(lines.concat([split.pick ? "" : "<b>PICK:</b> " + esc(pick) + placePhone(o.pickup_location_id, o.pickup_phone) + apptTag(apptLabel(o, "pick", day)),
-            split.drop ? "" : "<b>DROP:</b> " + esc(drop) + placePhone(o.delivery_location_id, o.delivery_phone) + apptTag(apptLabel(o, "drop", day))])) + flagsHtml(loadFlags(o));
+            return topFlagsHtml(o) + lsHtml(lines.concat([split.pick ? "" : "<b>PICK:</b> " + esc(pick) + placePhone(o.pickup_location_id, o.pickup_phone) + apptTag(apptLabel(o, "pick", day)),
+            split.drop ? "" : "<b>DROP:</b> " + esc(drop) + placePhone(o.delivery_location_id, o.delivery_phone) + apptTag(apptLabel(o, "drop", day))]));
         }
         // Internal freight: its Pickup and Drop (when either is set) under the load info, printed like an external load's.
         if (o && o.is_transfer && (o.pickup_name || o.delivery_name)) {
-            return loadTextHtml(r.chip) + '<div style="margin-top:6px">' + lsHtml([split.pick ? "" : "<b>PICK:</b> " + esc(stopLine(o.pickup_name, o.pickup_address, o.pickup_city, o.pickup_state)) + placePhone(o.pickup_location_id, o.pickup_phone),
-                split.drop ? "" : "<b>DROP:</b> " + esc(stopLine(o.delivery_name, o.delivery_address, o.delivery_city, o.delivery_state)) + placePhone(o.delivery_location_id, o.delivery_phone)]) + "</div>" + flagsHtml(loadFlags(o));
+            return topFlagsHtml(o) + loadTextHtml(r.chip) + '<div style="margin-top:6px">' + lsHtml([split.pick ? "" : "<b>PICK:</b> " + esc(stopLine(o.pickup_name, o.pickup_address, o.pickup_city, o.pickup_state)) + placePhone(o.pickup_location_id, o.pickup_phone),
+                split.drop ? "" : "<b>DROP:</b> " + esc(stopLine(o.delivery_name, o.delivery_address, o.delivery_city, o.delivery_state)) + placePhone(o.delivery_location_id, o.delivery_phone)]) + "</div>";
         }
         // Bag orders: the same EARLY / ANYTIME and FORKLIFT boxes as Current Week.
         var fl = flagsHtml((o && o.kind === "internal" && !o.is_transfer ? bagFlags(o) : []).concat(loadFlags(o)));
@@ -803,7 +803,7 @@
         if (isBagPlant() && p.outside) cw.push({ outside: true, truck: "", truck_id: null, driver: "Outside Carrier", equipment_type: "", driver_color: null, rows: p.outside.rows });
         // Bag plant: the whole fleet fills the screen, columns as wide as they fit.
         // Bag plant: columns share the screen exactly (its date column is 96px).
-        var dateW = 88;   // the bagger page uses exactly the drivers' sizes
+        var dateW = 108;   // the bagger page uses exactly the drivers' sizes (wide enough for the AM / MID AM / PM labels)
         var z = isBagPlant() ? (S.zoom || 1) : 1;
         var big = isBagPlant() ? ' style="--col-w:' + Math.max(150, Math.min(330, Math.floor((window.innerWidth / z - dateW - 4) / Math.max(1, cw.length)))) + 'px"' : "";
         var h = '<div class="grid-wrap"' + big + '><table class="grid" style="' + (z !== 1 ? "zoom:" + z + ";" : "") + 'width:calc(' + dateW + 'px + ' + cw.length + ' * var(--col-w,150px))"><thead><tr>' +
@@ -903,8 +903,10 @@
         if (f.curtain_van) out.push("CURTAIN VAN");
         return out;
     }
+    // On a driver's tab TARP / CURTAIN VAN sit at the top of the load, above Broker/Customer, away from the APPT boxes.
+    function topFlagsHtml(o) { return flagsHtml(loadFlags(o)).replace('class="flags"', 'class="flags flags-top"'); }
     function flagsHtml(flags) {
-        return flags.length ? '<div class="flags">' + flags.map(function (x) { return '<span class="flag">' + esc(x) + "</span>"; }).join("") + "</div>" : "";
+        return flags.length ? '<div class="flags">' + flags.map(function (x) { return '<span class="flag' + (x === "TARP" || x === "CURTAIN VAN" ? " flag-equip" : "") + '">' + esc(x) + "</span>"; }).join("") + "</div>" : "";
     }
     // dcolor (drivers' page only): the truck's driver color as set on the dashboard. The published row color is
     // that color already washed out for the old sheet, so tinting it again made these chips almost white.
@@ -944,7 +946,7 @@
         var edge2 = r.color || (o.cust_timing === "early" ? "var(--early)" : "var(--anytime)");
         return '<div class="chip' + (r.color ? " filled" : "") + (o.is_transfer ? " xfer" : "") + (cls ? " " + cls : "") + '" style="--edge:' + edge2 + ";" + fillStyle(r.color) + '"' + (attrs || "") + ">" +
             '<div class="who">' + esc(title) + "</div>" + meta +
-            (flags.length ? '<div class="flags">' + flags.map(function (x) { return '<span class="flag">' + esc(x) + "</span>"; }).join("") + "</div>" : "") +
+            (flags.length ? '<div class="flags">' + flags.map(function (x) { return '<span class="flag' + (x === "TARP" || x === "CURTAIN VAN" ? " flag-equip" : "") + '">' + esc(x) + "</span>"; }).join("") + "</div>" : "") +
             note + "</div>";
     }
 
@@ -1259,6 +1261,18 @@
         rows.forEach(function (r, s) { var key = d.truck_id + "|" + ds + "|" + (s + 1); if (r.chip && S.loadKeys[key]) out.push(key); });
         return out;
     }
+    // A day's rows by time of day: AM, MID AM, PM (every row after the third is PM). An empty row keeps its place on the tab
+    // as a blank box, so a lone PM load is never read as the first job of the day.
+    function slotName(i, n) { return window.Dept12SlotName ? window.Dept12SlotName(i, n) : ""; }
+    function slotGridHtml(i, n, html) {
+        var nm = slotName(i, n);
+        if (!html) return '<div class="dvx-open" data-slot="' + nm + '"></div>';
+        return nm ? html.replace(/^<div/, '<div data-slot="' + nm + '"') : html;
+    }
+    function slotCardHtml(i, n, html) {
+        var nm = slotName(i, n);
+        return '<div class="slot-row"><div class="slot-lbl">' + nm + "</div>" + (html || '<div class="drv-card slot-open"></div>') + "</div>";
+    }
     function vDriverGrid(d) {
         var p = tabWin(d), today = todayIso();
         var h = '<div class="drv-scroll"><div class="drv-pad" style="padding-top:10px">' +
@@ -1270,6 +1284,8 @@
             if (rows.some(function (r) { return r.off; })) { h += '<div class="off-cell off-hatch"><div class="off-label">OFF</div></div></section></div>'; return; }
             h += '<div class="dv dvx-body">';
             rows.forEach(function (r, s) {
+                var keep = h; h = "";
+                (function () {
                 var key = d.truck_id + "|" + ds + "|" + (s + 1), isLoad = !!S.loadKeys[key];   // typed cells: text only
                 S.chipTitle[key] = String(r.chip || "").split("\n")[0];
                 if (r.off_cell) { h += '<div class="off-cell off-hatch"><div class="off-label">' + esc(r.chip || "OFF") + "</div></div>"; return; }
@@ -1292,6 +1308,8 @@
                     '<div class="mono">' + esc(r.delivery_number || "") + "</div>" +
                     '<div class="mono">' + esc(loadNo(key)) + "</div>" +
                     '<div>' + notesHtml(key) + "</div>";
+                })();
+                h = keep + slotGridHtml(s, rows.length, h);
             });
             h += "</div></section></div>";
         });
@@ -1305,6 +1323,8 @@
             if (rows.some(function (r) { return r.off; })) { h += '<div class="drv-card off off-hatch"><div class="off-label">OFF</div></div></section></div>'; return; }
             var any = false;
             rows.forEach(function (r, s) {
+                var keep = h; h = "";
+                (function () {
                 if (!r.chip) return;
                 any = true;
                 if (r.off_cell) { h += '<div class="drv-card off off-hatch"><div class="off-label">' + esc(r.chip || "OFF") + "</div></div>"; return; }
@@ -1325,8 +1345,10 @@
                     (fields.length ? "<dl>" + fields.map(function (f) { return "<dt>" + f[0] + "</dt><dd>" + esc(f[1]) + "</dd>"; }).join("") + "</dl>" : "") +
                     '<div class="links">' + scanBtn(key) + "</div>" +
                     '<div class="drv-card-notes">' + (filesHtml(key) ? '<div class="scan-row">' + filesHtml(key) + "</div>" : "") + notesHtml(key) + "</div></div>";
+                })();
+                h = keep + slotCardHtml(s, rows.length, h);
             });
-            if (!any) h += '<div class="drv-empty">Nothing scheduled</div>';
+            if (!any && !rows.length) h += '<div class="drv-empty">Nothing scheduled</div>';
             h += "</section></div>";
         });
         return h + "</div></div></div>";
@@ -1751,7 +1773,7 @@
             bag("o22", "McKenzie River Garden", "Springfield", "Has forklift", "early", false, "07-2609-1236", 20),
             bag("o23", "Florence Coast Supply", "Florence", "Has forklift", "anytime", false, "07-2609-1238", 14)
         ];
-        orders[2].tarp = true; orders[7].curtain_van = true;   // o3 a tarp load, o8 a curtain van (sample TARP / CURTAIN VAN boxes)
+        orders[2].tarp = true; orders[2].curtain_van = true; orders[7].curtain_van = true;   // o3 a tarp load, o8 a curtain van (sample TARP / CURTAIN VAN boxes)
         // [truck, dayIndex, slot, orderId]
         var plan = [
             ["t1", 0, 1, "o1"], ["t1", 0, 2, "o2"], ["t1", 1, 1, "o3"], ["t1", 2, 1, "o4"], ["t1", 2, 2, "o5"], ["t1", 3, 1, "o6"], ["t1", 4, 1, "o7"],

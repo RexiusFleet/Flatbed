@@ -329,3 +329,71 @@ async function push(d, rpc) {
 
 window.Dept12BuildSchedule = push;
 })();
+
+/* ── Time of day on a day's rows (2026-12-18) ─────────────────────────────────────────────────────────────
+   A day's rows read AM, MID AM, PM from the top; every row after the third is PM too (rows are only ever added at the
+   bottom). Shown small at the right edge of the date column on every grid (Scheduler, Current Week, the drivers' Current
+   Week, the bag plant page) and at the left of each row on Driver Tabs. This runs on all three pages and needs nothing
+   from them: it finds the date cells after each redraw and lines the labels up with the rows' real heights. */
+(function () {
+  if (typeof document === "undefined") return;
+  // i: the row, from 0; n: how many rows the day has
+  function slotName(i, n) { return n < 2 ? "" : i === 0 ? "AM" : i === 1 && n > 2 ? "MID AM" : "PM"; }
+  window.Dept12SlotName = slotName;
+  var timer = null, working = false;
+  function layout() {
+    if (working) return; working = true;
+    try {
+      // 1. read every day's row heights first, then write (no layout thrash on a long Scheduler)
+      var jobs = [];
+      [].forEach.call(document.querySelectorAll("table.grid td.rowhd"), function (td) {
+        var n = td.rowSpan || 1, box = td.querySelector(":scope > .slot-lbls");
+        if (n < 2) { if (box) jobs.push({ box: box, drop: true }); return; }
+        // each row's bottom edge, measured from the top of the date cell's inside, to a fraction of a pixel and with any zoom
+        // divided out; each label is then centred on its own row (no lines are drawn in the date column: owner's choice)
+        var tr = td.parentNode, box0 = td.getBoundingClientRect(), scale = td.offsetHeight ? box0.height / td.offsetHeight : 1, prev = 0, hs = [], line = "";
+        if (!scale) return;
+        for (var i = 0; i < n && tr; i++, tr = tr.nextElementSibling) {
+          var bottom = Math.round(((tr.getBoundingClientRect().bottom - box0.top) / scale - td.clientTop) * 100) / 100; hs.push(Math.round((bottom - prev) * 100) / 100); prev = bottom;
+        }
+        // one label per name: several PM rows share one "PM"
+        var parts = [];
+        hs.forEach(function (h, i2) { var nm = slotName(i2, n), last = parts[parts.length - 1]; if (last && last.nm === nm) last.h += h; else parts.push({ nm: nm, h: h }); });
+        var sig = line + "|" + parts.map(function (p) { return p.nm + p.h; }).join("|");
+        if (box && box.getAttribute("data-sig") === sig) return;
+        jobs.push({ td: td, box: box, sig: sig, parts: parts, line: line });
+      });
+      jobs.forEach(function (j) {
+        if (j.drop) { j.box.remove(); return; }
+        var box = j.box;
+        if (!box) { box = document.createElement("div"); box.className = "slot-lbls"; box.setAttribute("aria-hidden", "true"); j.td.appendChild(box); }
+        box.setAttribute("data-sig", j.sig);
+        box.innerHTML = j.parts.map(function (p) {
+          return '<span style="height:' + p.h + 'px">' + p.nm + "</span>";
+        }).join("");
+      });
+      watch();
+      // 2. Driver Tabs on the dashboard: each row's first cell carries its name (drawn by CSS)
+      var count = {};
+      var cells = [].slice.call(document.querySelectorAll(".dv > .dv-cell[data-key]"));
+      cells.forEach(function (c) { var k = c.getAttribute("data-key").split("|"); count[k[0] + "|" + k[1]] = Math.max(count[k[0] + "|" + k[1]] || 0, +k[2] || 0); });
+      cells.forEach(function (c) {
+        var k = c.getAttribute("data-key").split("|"), nm = slotName((+k[2] || 1) - 1, count[k[0] + "|" + k[1]] || 3);
+        if (c.getAttribute("data-slot") !== nm) c.setAttribute("data-slot", nm);
+      });
+    } finally { working = false; }
+  }
+  function soon() { clearTimeout(timer); timer = setTimeout(layout, 80); }
+  // rows can change height with no redraw (zoom, a font or row-height setting, text wrapping): watch each grid's size too
+  var sizes = typeof ResizeObserver === "function" ? new ResizeObserver(soon) : null;
+  function watch() {
+    if (!sizes) return;
+    [].forEach.call(document.querySelectorAll("table.grid"), function (t) { if (!t.__slotWatch) { t.__slotWatch = 1; sizes.observe(t); } });
+  }
+  function start() {
+    new MutationObserver(soon).observe(document.body, { childList: true, subtree: true });
+    window.addEventListener("resize", soon);
+    soon();
+  }
+  if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
+})();
