@@ -560,3 +560,8 @@ body.driver-app:not(.drv-bagplant) .scan-big{min-height:56px;font-size:var(--fs-
 .day-note{font:650 var(--fs-caption)/1.3 var(--font);color:var(--ink);background:color-mix(in srgb,var(--warn) 18%,var(--panel));border:1px solid color-mix(in srgb,var(--warn) 55%,transparent);border-radius:var(--r-sm);padding:2px 6px;white-space:pre-line;overflow-wrap:anywhere}
 .driver-app td.rowhd .day-note{margin-top:5px;text-align:left}
 .dvx-hd .day-note,.drv-day-hd .day-note,.day-bar .day-note{margin-left:10px;font-size:var(--fs-body-sm)}
+/* Drivers' Current Week and the bag plant page: the black LOAD / DELIVER tag on a half is larger, like on a driver's own tab (2026-12-17) */
+.driver-app .dropchip.leg2 .drop-tag.leg-tag{border-radius:0;font-size:9.5px;line-height:1.4;padding:0 5px;margin-right:5px}
+.drv-bagplant .dropchip.leg2 .drop-tag.leg-tag{font-size:clamp(9.5px,calc(var(--col-w,150px) / 20),11px)}
+/* with the larger tag a store name wraps to a second line on the bag plant page instead of being cut (the store number must stay readable) */
+.drv-bagplant .dropchip.leg2 .leg-l1{white-space:normal;overflow-wrap:anywhere}
