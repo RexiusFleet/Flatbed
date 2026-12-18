@@ -567,10 +567,16 @@ body.driver-app:not(.drv-bagplant) .scan-big{min-height:56px;font-size:var(--fs-
 .drv-bagplant .dropchip.leg2 .leg-l1{white-space:normal;overflow-wrap:anywhere}
 /* ── A driver's own tab (2026-12-18): every row of the day keeps its place, named AM / MID AM / PM at its left; an empty row says
    a blank box (solid thin outline) as tall as a small load, so a lone PM load is never read as the first job of the day. ── */
-.slot-row{display:flex;align-items:stretch}
-.slot-lbl{flex:none;width:48px;box-sizing:border-box;padding:0 3px;display:flex;align-items:center;justify-content:center;text-align:center;
-  font:700 11px/1.25 var(--mono);letter-spacing:.08em;color:var(--ink-2)}
-.slot-row > .drv-card{flex:1;min-width:0}
+.slot-row{position:relative}
+/* The label sits OUTSIDE the day box, upright, in the page's left margin. On the stacked layout that margin is 30px on BOTH
+   sides (wide enough for the label, and even), so the box keeps its round corners and a load keeps the box's full width. */
+.slot-lbl{position:absolute;right:100%;top:0;bottom:0;width:30px;margin-right:1px;box-sizing:border-box;padding:0 2px;display:flex;align-items:center;justify-content:center;
+  text-align:center;font:700 9.5px/1.25 var(--mono);letter-spacing:.06em;color:var(--ink-2)}
+.driver-app .drv-pad:has(.drv-days){padding-left:30px;padding-right:30px}
+/* the day box lets the labels show past its left edge; its round corners are kept by rounding its first and last parts instead */
+.drv-day{overflow:visible}
+.drv-day > .drv-day-hd{border-radius:11px 11px 0 0}
+.drv-day > .slot-row:last-child > .drv-card{border-radius:0 0 11px 11px}
 .drv-card.slot-open{display:flex;align-items:center;min-height:96px;padding:0 14px;border:1px solid var(--rule-2);background:transparent;box-shadow:none;
   color:var(--ink-2);font-size:var(--fs-body)}
 .dv > .dvx-open{grid-column:1/-1;display:flex;align-items:center;min-height:96px;color:var(--ink-2);font-size:var(--fs-body);background:var(--paper)}
@@ -581,7 +587,6 @@ body.driver-app:not(.drv-bagplant) .scan-big{min-height:56px;font-size:var(--fs-
   .driver-app:not(.drv-bagplant) table.grid td.rowhd,.driver-app:not(.drv-bagplant) table.grid th.corner{width:5.2rem;min-width:5.2rem;padding-right:30px}
   .driver-app:not(.drv-bagplant) .slot-lbls{width:22px}
   .driver-app:not(.drv-bagplant) .slot-lbls span{font-size:8.5px;letter-spacing:.04em}
-  .slot-lbl{width:40px;font-size:10px}
 }
 /* A driver's own tab (2026-12-18): the load's numbers sit two per row, the name over the number, instead of one long stack. */
 .drv-card dl{grid-template-columns:1fr 1fr;gap:1px 14px}

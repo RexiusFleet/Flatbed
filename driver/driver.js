@@ -1281,7 +1281,11 @@
         p.dates.forEach(function (ds, di) {
             var rows = d.rows.slice(di * p.slots_per_day, di * p.slots_per_day + daySlots(p, di)), keys = dayLoadKeys(d, ds, rows), total = keys.length;
             h += '<div class="dvx-wrap"><section class="dvx-day">' + dayHeadHtml(ds, today, "dvx-hd", total);
-            if (rows.some(function (r) { return r.off; })) { h += '<div class="off-cell off-hatch"><div class="off-label">OFF</div></div></section></div>'; return; }
+            // a day off: every row of the day says OFF, each under its own time label
+            if (rows.some(function (r) { return r.off; })) {
+                h += '<div class="dv dvx-body">' + rows.map(function (r, s) { return slotGridHtml(s, rows.length, '<div class="off-cell off-hatch"><div class="off-label">OFF</div></div>'); }).join("") + "</div></section></div>";
+                return;
+            }
             h += '<div class="dv dvx-body">';
             rows.forEach(function (r, s) {
                 var keep = h; h = "";
@@ -1320,7 +1324,10 @@
         p.dates.forEach(function (ds, di) {
             var rows = d.rows.slice(di * p.slots_per_day, di * p.slots_per_day + daySlots(p, di)), keys = dayLoadKeys(d, ds, rows), total = keys.length;
             h += '<div class="dvx-wrap"><section class="drv-day">' + dayHeadHtml(ds, today, "drv-day-hd", total);
-            if (rows.some(function (r) { return r.off; })) { h += '<div class="drv-card off off-hatch"><div class="off-label">OFF</div></div></section></div>'; return; }
+            if (rows.some(function (r) { return r.off; })) {
+                h += rows.map(function (r, s) { return slotCardHtml(s, rows.length, '<div class="drv-card off off-hatch"><div class="off-label">OFF</div></div>'); }).join("") + "</section></div>";
+                return;
+            }
             var any = false;
             rows.forEach(function (r, s) {
                 var keep = h; h = "";

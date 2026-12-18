@@ -2730,3 +2730,5 @@ tr.weekend-collapsed .slot-lbls{display:none}
 .dv > [data-slot]:not([data-slot=""])::before{content:attr(data-slot);position:absolute;left:0;top:0;bottom:0;width:36px;display:flex;align-items:center;justify-content:center;
   text-align:center;white-space:normal;font:600 9.5px/1.25 var(--mono);letter-spacing:.08em;color:var(--ink-3);border-right:1px solid var(--rule)}
 .dv > .dv-cell[data-slot]:not([data-slot=""]){min-height:30px;box-sizing:border-box}
+/* a day off on the tab views: OFF in each time row, the word centred across the row (the label sits over the left edge) */
+.dv > .off-cell[data-slot]:not([data-slot=""]){padding-left:0!important}

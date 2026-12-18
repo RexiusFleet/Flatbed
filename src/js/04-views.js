@@ -1125,7 +1125,10 @@ function vDriverView() {
     h += '<div class="day-bar' + (ds === TODAY ? " today" : "") + '" id="d-' + ds + '"><span class="dwk">' + DOW[day.getUTCDay()] +
       '</span><span class="dnum">' + isoToMdy(ds) + "</span>" + (holidayOf(ds) ? '<span class="holiday-tag">' + esc(holidayOf(ds)) + "</span>" : "") + (ds === TODAY ? '<span class="today-tag">Today</span>' : "") +
       (dayNote(ds) && dayNote(ds).driver_text ? '<div class="day-note">' + esc(dayNote(ds).driver_text) + "</div>" : "") + "</div>";
-    if (OFFDAYS[dvTruck.id + "|" + ds]) { h += '<div class="off-cell off-hatch"><div class="off-label">OFF</div></div>'; continue; }
+    if (OFFDAYS[dvTruck.id + "|" + ds]) {   // a day off: every row of the day says OFF, each under its own time label
+      for (var so = 1, nO = Math.max(3, DAYSLOT[ds] || 0); so <= nO; so++) h += '<div class="off-cell off-hatch" data-slot="' + (window.Dept12SlotName ? window.Dept12SlotName(so - 1, nO) : "") + '"><div class="off-label">OFF</div></div>';
+      continue;
+    }
     // 3 rows, or as many as the day has on the Scheduler (a 4th row shows here and on the driver's own page).
     for (var s = 1, nS = Math.max(3, DAYSLOT[ds] || 0); s <= nS; s++) h += dvSlotCellsHtml(cellKey(dvTruck.id, ds, s));
   }
