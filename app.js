@@ -1497,10 +1497,16 @@ function sheetImportUnresolved(o) {
 }
 /* Truck-off lookup, keyed "truck|date" -> note (D65). */
 var OFFDAYS = {};
+var OFF_LOCAL = {};   // "truck|date" -> { on, note, until }: a day off you just set, kept over a load that may predate it (09-color.js setTruckOff)
 function buildOffDays() {
   OFFDAYS = {};
   (DB.truck_off_days || []).forEach(function (o) {
     OFFDAYS[o.truck_id + "|" + String(o.off_date).slice(0, 10)] = o.note || "Off";
+  });
+  Object.keys(OFF_LOCAL).forEach(function (k) {
+    var l = OFF_LOCAL[k];
+    if (l.until && Date.now() > l.until) { delete OFF_LOCAL[k]; return; }   // saved a while ago: the load is right by now
+    if (l.on) OFFDAYS[k] = l.note; else delete OFFDAYS[k];
   });
 }
 /* Day-note lookup, keyed by date -> {id, text} (D230). A dispatcher-only
@@ -13354,12 +13360,24 @@ function setCellColor(key, catId) {
   });
 }
 /* Toggle a truck off for a day; records undo. */
+/* The day shows as off (or back on) at once; the save runs behind it, one at a time so days marked quickly in a row can't
+   trip over each other. Until the save is in and a fresh load has had time to carry it, OFF_LOCAL keeps what you chose, so a
+   refresh that started earlier can't put the old answer back (buildOffDays). A failed save puts the day back and says so. */
+var OFF_QUEUE = Promise.resolve();
+function offPaint(truckId, ds, on, note) {
+  if (on) OFFDAYS[truckId + "|" + ds] = note || "Off"; else delete OFFDAYS[truckId + "|" + ds];
+  var n = Math.max(3, DAYSLOT[ds] || 0);
+  for (var s = 1; s <= n; s++) repaintCell(cellKey(truckId, ds, s));   // that truck's cells for the day (all rows)
+}
 function setTruckOff(truckId, ds, on, note) {
-  return api("truck/off", { truck_id: truckId, off_date: ds, on: on, note: note || "Off" }).then(function () {
-    if (on) OFFDAYS[truckId + "|" + ds] = note || "Off"; else delete OFFDAYS[truckId + "|" + ds];
-    // repaint that truck's cells for the day (all slots)
-    var n = Math.max(3, DAYSLOT[ds] || 0);
-    for (var s = 1; s <= n; s++) repaintCell(cellKey(truckId, ds, s));
+  var k = truckId + "|" + ds, was = OFFDAYS[k] || "", mine = { on: !!on, note: note || "Off", until: 0 };
+  OFF_LOCAL[k] = mine;
+  offPaint(truckId, ds, on, note);
+  var run = OFF_QUEUE.then(function () { return api("truck/off", { truck_id: truckId, off_date: ds, on: on, note: note || "Off" }); });
+  OFF_QUEUE = run.catch(function () {});
+  return run.then(function () { mine.until = Date.now() + 15000; }, function (e) {
+    if (OFF_LOCAL[k] === mine) { delete OFF_LOCAL[k]; offPaint(truckId, ds, !!was, was); }
+    throw e;
   });
 }
 /* The distinct truck+day pairs covered by a set of cell keys — a marquee can
@@ -13517,19 +13535,20 @@ function openCtxMenu(x, y, key) {
   } else if (dropO) {
     // a half: no Pickup Load / Deliver Load here (only a full load starts one)
     items.push({ a: "dropopen", t: "Open order" }, { a: "dropdel", t: legWhich(key) === "pick" ? "Remove load" : "Remove drop" });
-    items.push({ a: "off", t: isOff ? "Clear whole day off" : "Mark whole day off" });
+    items.push({ a: "off", t: isOff ? "Remove day off" : "Mark whole day off" });
   } else {
   if (hasChip) items.push({ a: "pickcopy", pill: "Pickup Load" }, { a: "dropcopy", pill: "Deliver Load" }, { sep: 1 });
   // An empty cell: make a new order that goes right in it.
   if (!hasChip && !cellOff && !isOff && !many && !(cv && cv.text && String(cv.text).trim())) items.push({ a: "neworder", t: "New order" });
   // two ways to give time off: just these cells (a partial day), or the truck's whole day
-  if (!hasChip) items.push({ a: "celloff", t: (cellOff ? "Clear " : "Mark ") + (many ? "selected cells" : "this cell") + " off" });
-  items.push({ a: "off", t: isOff ? "Clear whole day off" : "Mark whole day off" });
+  if (!hasChip) items.push({ a: "celloff", t: cellOff ? "Remove off from " + (many ? "selected cells" : "this cell") : "Mark " + (many ? "selected cells" : "this cell") + " off" });
+  items.push({ a: "off", t: isOff ? "Remove day off" : "Mark whole day off" });
   if (hasChip) items.push({ a: "open", t: "Open order" }, { a: "copy", t: "Copy chip" }, { a: "clear", t: "Clear cell" });
-  else items.push({ a: "paste", t: "Paste chip" });
+  else if (CELLCLIP && !cv) items.push({ a: "paste", t: "Paste chip" });   // only with a chip copied, and only on a cell it can go in
   if (!hasChip && cv && cv.text && String(cv.text).trim() && !cellOff) items.push({ a: "toload", t: "Turn into load" });
   // A note can carry a PO / PU # and Delivery # for the driver; they go out with Publish Schedule.
-  if (!hasChip && !cellOff && !isOff && realTruck && !many) items.push({ a: "nums", t: fmN.pu || fmN.del ? "Edit numbers" : "Add numbers" });
+  // (2026-12-18) "Add numbers" is off the menu, not used; a note that already has numbers can still edit them.
+  if (!hasChip && !cellOff && !isOff && realTruck && !many && (fmN.pu || fmN.del)) items.push({ a: "nums", t: "Edit numbers" });
   }
   var m = document.createElement("div");
   m.id = "ctxmenu"; m.className = "ctxmenu";

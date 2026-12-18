@@ -403,10 +403,16 @@ function sheetImportUnresolved(o) {
 }
 /* Truck-off lookup, keyed "truck|date" -> note (D65). */
 var OFFDAYS = {};
+var OFF_LOCAL = {};   // "truck|date" -> { on, note, until }: a day off you just set, kept over a load that may predate it (09-color.js setTruckOff)
 function buildOffDays() {
   OFFDAYS = {};
   (DB.truck_off_days || []).forEach(function (o) {
     OFFDAYS[o.truck_id + "|" + String(o.off_date).slice(0, 10)] = o.note || "Off";
+  });
+  Object.keys(OFF_LOCAL).forEach(function (k) {
+    var l = OFF_LOCAL[k];
+    if (l.until && Date.now() > l.until) { delete OFF_LOCAL[k]; return; }   // saved a while ago: the load is right by now
+    if (l.on) OFFDAYS[k] = l.note; else delete OFFDAYS[k];
   });
 }
 /* Day-note lookup, keyed by date -> {id, text} (D230). A dispatcher-only
