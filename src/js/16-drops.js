@@ -166,6 +166,7 @@ window.dept12DropOrders = function (ids) {
       pickup_phone: pl.phone || null, pickup_map_url: pl.map_url || null, pickup_chip: (pl.id && locChipName(pl)) || null, delivery_chip: (dp.id && locChipName(dp)) || null,
       delivery_name: dp.name || null, delivery_address: dp.address || null, delivery_city: dp.city || null, delivery_state: dp.state || null,
       delivery_phone: dp.phone || null, delivery_map_url: dp.map_url || null,
+      customer_map_url: il.map_url || null,   // the store picture, so the Store Map button shows on a half too
       cust_city: il.city || null, cust_state: il.state || null, cust_forklift: il.forklift || null, cust_timing: il.timing_window || null, cust_umatilla: !!il.is_umatilla
     };
   }).filter(Boolean);
