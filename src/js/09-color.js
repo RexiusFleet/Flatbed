@@ -28,15 +28,15 @@ function setCellColor(key, catId) {
    refresh that started earlier can't put the old answer back (buildOffDays). A failed save puts the day back and says so. */
 var OFF_QUEUE = Promise.resolve();
 function offPaint(truckId, ds, on, note) {
-  if (on) OFFDAYS[truckId + "|" + ds] = note || "Off"; else delete OFFDAYS[truckId + "|" + ds];
+  if (on) OFFDAYS[truckId + "|" + ds] = note || "OFF"; else delete OFFDAYS[truckId + "|" + ds];
   var n = Math.max(3, DAYSLOT[ds] || 0);
   for (var s = 1; s <= n; s++) repaintCell(cellKey(truckId, ds, s));   // that truck's cells for the day (all rows)
 }
 function setTruckOff(truckId, ds, on, note) {
-  var k = truckId + "|" + ds, was = OFFDAYS[k] || "", mine = { on: !!on, note: note || "Off", until: 0 };
+  var k = truckId + "|" + ds, was = OFFDAYS[k] || "", mine = { on: !!on, note: note || "OFF", until: 0 };
   OFF_LOCAL[k] = mine;
   offPaint(truckId, ds, on, note);
-  var run = OFF_QUEUE.then(function () { return api("truck/off", { truck_id: truckId, off_date: ds, on: on, note: note || "Off" }); });
+  var run = OFF_QUEUE.then(function () { return api("truck/off", { truck_id: truckId, off_date: ds, on: on, note: note || "OFF" }); });
   OFF_QUEUE = run.catch(function () {});
   return run.then(function () { mine.until = Date.now() + 15000; }, function (e) {
     if (OFF_LOCAL[k] === mine) { delete OFF_LOCAL[k]; offPaint(truckId, ds, !!was, was); }
@@ -56,8 +56,8 @@ function truckOffPairsFor(keys) {
   });
   return pairs;
 }
-function setTruckOffMany(pairs, on) {
-  return Promise.all(pairs.map(function (p) { return setTruckOff(p.truckId, p.ds, on); }));
+function setTruckOffMany(days) {   // [{ truckId, ds, on, note }]
+  return Promise.all(days.map(function (p) { return setTruckOff(p.truckId, p.ds, p.on, p.note); }));
 }
 /* Mark/clear truck-off across whichever cells are selected, or just the
    right-clicked cell's own truck+day if nothing is selected (Nate: "it
@@ -65,16 +65,34 @@ function setTruckOffMany(pairs, on) {
    i have selected, if i dont have it selected its the day im right clicking
    in"). The clicked cell's current off state decides the direction applied
    to the whole set, matching how colorCells (D66) used to apply one action
-   uniformly across a selection. */
-function truckOffToggleCells(keys, truckId, ds) {
-  var on = !OFFDAYS[truckId + "|" + ds];
+   uniformly across a selection. word: "OFF" or "PTO" marks (or changes) the days to that; none takes the day off away. */
+function truckOffDays(keys, word) {
   var pairs = truckOffPairsFor(keys);
-  setTruckOffMany(pairs, on).then(function () {
-    var label = (on ? "mark" : "clear") + " truck off" + (pairs.length > 1 ? " (" + pairs.length + ")" : "");
-    histPush(label,
-      function () { return setTruckOffMany(pairs, !on); },
-      function () { return setTruckOffMany(pairs, on); });
+  var was = pairs.map(function (p) { var n = OFFDAYS[p.truckId + "|" + p.ds]; return { truckId: p.truckId, ds: p.ds, on: !!n, note: n }; });
+  var now = pairs.map(function (p) { return { truckId: p.truckId, ds: p.ds, on: !!word, note: word }; });
+  setTruckOffMany(now).then(function () {
+    histPush((word ? "mark day " + word : "clear truck off") + (pairs.length > 1 ? " (" + pairs.length + ")" : ""),
+      function () { return setTruckOffMany(was); }, function () { return setTruckOffMany(now); });
   }).catch(function (e) { toast(e.message, true); });
+}
+/* Typing in a cell of a day off. OFF or PTO in any of its rows, or anything typed over the word itself, becomes the day's word;
+   clearing it goes back to OFF. Other text in the other rows stays in its own cell, in the same look (cellInner). True = handled. */
+function offDayType(key, val, prevT) {
+  var p = key.split("|"), day = p[0] + "|" + p[1], was = OFFDAYS[day], word = offWord(val), midKey = cellKey(p[0], p[1], offMidSlot(p[1]));
+  if (!was) return false;
+  var mid = key === midKey, midText = !mid && CELLS[midKey] && String(CELLS[midKey].text || "").trim();
+  if (!word && !(mid && !prevT)) return false;
+  var next = word || val || "OFF", keep = midText ? word : "";   // the middle row has its own text over the word: show it here too
+  if (next === dayOffWord(day) && prevT === keep) return true;
+  var set = function (note, text) {
+    var ops = [setTruckOff(p[0], p[1], true, note)];
+    if (prevT !== keep) ops.push(scheduleNote(key, text));
+    return Promise.all(ops);
+  };
+  set(next, keep).then(function () {
+    histPush("change day off", function () { return set(was, prevT); }, function () { return set(next, keep); });
+  }).catch(function (e) { toast(e.message, true); });
+  return true;
 }
 
 /* A partial day off: mark (or clear) just the selected cells, or the one right-clicked when nothing is selected. Cells holding
@@ -84,11 +102,16 @@ function cellOffToggleCells(keys, key) {
   var ts = keys.filter(function (k) { return !cellHasLoad(k) && k.indexOf(CARRIER_TID + "|") !== 0; }).map(function (k) { return { key: k }; });
   var skipped = keys.length - ts.length;
   if (!ts.length) { toast("A cell with a load can't be marked off. Move the load first.", true); return; }
-  var before = ts.map(function (t) { return { t: t, fmt: JSON.parse(JSON.stringify((CELLS[t.key] && CELLS[t.key].fmt) || {})) }; });
-  function apply1(t) { return fmtApply(t, { off: on ? true : null }, false); }
+  var before = ts.map(function (t) { var c = CELLS[t.key] || {}; return { t: t, fmt: JSON.parse(JSON.stringify(c.fmt || {})), text: c.text || "" }; });
+  // Taking the off away also clears an OFF or PTO typed in the cell (that word alone makes it off).
+  function apply1(t) {
+    var clear = !on && CELLS[t.key] && offWord(CELLS[t.key].text) ? scheduleNote(t.key, "") : Promise.resolve();
+    return clear.then(function () { return CELLS[t.key] || on ? fmtApply(t, { off: on ? true : null }, false) : null; });
+  }
+  function back(b) { return (offWord(b.text) ? scheduleNote(b.t.key, b.text) : Promise.resolve()).then(function () { return fmtSetFull(b.t, b.fmt); }); }
   Promise.all(ts.map(apply1)).then(function () {
     histPush((on ? "mark " : "clear ") + ts.length + " cell" + (ts.length > 1 ? "s" : "") + " off",
-      function () { return Promise.all(before.map(function (b) { return fmtSetFull(b.t, b.fmt); })); },
+      function () { return Promise.all(before.map(back)); },
       function () { return Promise.all(ts.map(apply1)); });
     if (skipped) toast(skipped + " cell" + (skipped > 1 ? "s" : "") + " with a load " + (skipped > 1 ? "were" : "was") + " left alone");
   }).catch(function (e) { toast(e.message, true); });
@@ -187,6 +210,9 @@ function openCtxMenu(x, y, key) {
   var many = selectedKeys(key).length > 1, cellOff = cellIsOff(key);
   var items = [], dropOid = dropOf(key), dropO = dropOid && order(dropOid);
   var realTruck = DB.trucks.some(function (t) { return t.id === truckId; }), fmN = (cv && cv.fmt) || {};
+  var isPto = isOff && dayOffWord(truckId + "|" + ds) === "PTO";
+  var dayOffItems = isOff ? [{ a: isPto ? "off" : "pto", t: isPto ? "Change day to OFF" : "Change day to PTO" }, { a: "offclear", t: isPto ? "Remove PTO day" : "Remove day off" }]
+    : [{ a: "off", t: "Mark whole day off" }, { a: "pto", t: "Mark whole day PTO" }];
   // Load / Deliver halves (16-drops.js). After Load or Deliver Load, the next right-click is only for placing it (or cancelling):
   // a deliberate step.
   var clipO = DROP_CLIP && order(DROP_CLIP.oid);
@@ -198,14 +224,14 @@ function openCtxMenu(x, y, key) {
   } else if (dropO) {
     // a half: no Pickup Load / Deliver Load here (only a full load starts one)
     items.push({ a: "dropopen", t: "Open order" }, { a: "dropdel", t: legWhich(key) === "pick" ? "Remove load" : "Remove drop" });
-    items.push({ a: "off", t: isOff ? "Remove day off" : "Mark whole day off" });
+    items = items.concat(dayOffItems);
   } else {
   if (hasChip) items.push({ a: "pickcopy", pill: "Pickup Load" }, { a: "dropcopy", pill: "Deliver Load" }, { sep: 1 });
   // An empty cell: make a new order that goes right in it.
   if (!hasChip && !cellOff && !isOff && !many && !(cv && cv.text && String(cv.text).trim())) items.push({ a: "neworder", t: "New order" });
   // two ways to give time off: just these cells (a partial day), or the truck's whole day
-  if (!hasChip) items.push({ a: "celloff", t: cellOff ? "Remove off from " + (many ? "selected cells" : "this cell") : "Mark " + (many ? "selected cells" : "this cell") + " off" });
-  items.push({ a: "off", t: isOff ? "Remove day off" : "Mark whole day off" });
+  if (!hasChip && (!isOff || cellOff)) items.push({ a: "celloff", t: cellOff ? "Remove off from " + (many ? "selected cells" : "this cell") : "Mark " + (many ? "selected cells" : "this cell") + " off" });
+  items = items.concat(dayOffItems);
   if (hasChip) items.push({ a: "open", t: "Open order" }, { a: "copy", t: "Copy chip" }, { a: "clear", t: "Clear cell" });
   else if (CELLCLIP && !cv) items.push({ a: "paste", t: "Paste chip" });   // only with a chip copied, and only on a cell it can go in
   if (!hasChip && cv && cv.text && String(cv.text).trim() && !cellOff) items.push({ a: "toload", t: "Turn into load" });
@@ -229,7 +255,7 @@ function openCtxMenu(x, y, key) {
     var a = b.getAttribute("data-a");
     closeCtxMenu();
     if (a === "celloff") cellOffToggleCells(selectedKeys(key), key);
-    else if (a === "off") truckOffToggleCells(selectedKeys(key), truckId, ds);
+    else if (a === "off" || a === "pto" || a === "offclear") truckOffDays(selectedKeys(key), a === "off" ? "OFF" : a === "pto" ? "PTO" : "");
     else if (a === "open" && cv && cv.oid) openOrder(cv.oid);
     else if (a === "copy") copyCell(key);
     else if (a === "paste") pasteCell(key);
@@ -304,7 +330,7 @@ function dayBaseRows(ds) {
 function showDayRows(ds, count) {
   var base = dayBaseRows(ds);
   if (count > base) DAYADD[ds] = count; else delete DAYADD[ds];
-  schedNode = null; render();
+  SCHED_STALE = true; render();
   requestAnimationFrame(function () {
     var el = document.getElementById("row-" + ds); if (el) el.scrollIntoView({ block: "center" });
   });
@@ -399,7 +425,7 @@ function openDayMenu(x, y, rowhd) {
       var tds = toggle.dataset.weekendToggle;
       if (weekendOpen(tds)) delete WEEKEND_ON[tds]; else WEEKEND_ON[tds] = true;
       localStorage.setItem("weekendActive", JSON.stringify(WEEKEND_ON));
-      schedNode = null; render(); requestAnimationFrame(function () {
+      SCHED_STALE = true; render(); requestAnimationFrame(function () {
         var el = document.getElementById("row-" + tds); if (el) el.scrollIntoView({ block: "center" });
       });
     } else if (add) addDayRow(add.dataset.dayAdd);
@@ -543,29 +569,8 @@ document.addEventListener("contextmenu", function (e) {
     }
   }
 
-  /* A load in Staging: put it on hold (or back). */
-  var stChip = e.target.closest && e.target.closest('#rail [data-from="STAGE"][data-oid]');
-  if (stChip) {
-    var so = order(stChip.dataset.oid);
-    if (so) {
-      e.preventDefault();
-      var held = stageOnHold(so), sid = so.id, items = [
-        { label: "Open order", run: function () { openOrder(sid); } },
-        { label: "Copy order", run: function () { copyOrderRun(sid); } },
-        { label: held ? "Take off hold" : "Put on hold", run: function () { stageHold(sid, !held); } },
-        { label: "Remove from Staging", run: function () { STAGED = STAGED.filter(function (x) { return x !== sid; }); renderRail(); } }
-      ];
-      if (canCancelOrder(so)) items.push({ label: "Cancel order", danger: true, run: function () {
-        confirmModal("Cancel " + (so.rexius_order_no || so.broker_load_no || buildChip(so).title || "this order") + "? It stays on file, comes off Staging and every report, and can be restored later.", function () {
-          api("order/cancel", { id: sid, cancelled: true }).then(function () { STAGED = STAGED.filter(function (x) { return x !== sid; }); return reload(); })
-            .then(function () { toast("Order cancelled. It stays on file."); }).catch(function (err) { toast(err.message, true); });
-        }, "Cancel Order", false, "Never Mind");
-      } });
-      if (canDeleteOrder(so)) items.push({ label: "Delete order…", danger: true, run: function () { delOrderModal(sid); } });
-      openMenu(e.clientX, e.clientY, items);
-      return;
-    }
-  }
+  // Staging: one load, the picked ones, or a group's label (05b-staging.js).
+  if (e.target.closest && e.target.closest("#rail") && railMenu(e)) { e.preventDefault(); return; }
   var td = e.target.closest && e.target.closest("td[data-key]:not([data-field])");
   if (!td) return;
   e.preventDefault();

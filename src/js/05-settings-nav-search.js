@@ -299,14 +299,6 @@ function stageSyncUp() {
    so it doesn't crowd the loads being worked. Saved on the order next to the Staging mark (orders.autofill._hold), so both
    dispatchers see it; it ends when the load leaves Staging. */
 function stageOnHold(o) { return !!(o && o.autofill && o.autofill._hold); }
-function stageHold(id, on) {
-  var o = order(id); if (!o) return;
-  var cur = Object.assign({}, o.autofill || {});
-  if (on) cur._hold = true; else delete cur._hold;
-  var next = Object.keys(cur).length ? cur : null, was = o.autofill;
-  o.autofill = next; renderRail();
-  api("order/update", { id: id, autofill: next }).catch(function (e) { o.autofill = was; renderRail(); toast(e.message, true); });
-}
 function railCompare(a, b) {
   var oa = order(a), ob = order(b);
   var da = oa && oa.order_date ? String(oa.order_date).slice(0, 10) : "", db = ob && ob.order_date ? String(ob.order_date).slice(0, 10) : "";
@@ -405,6 +397,7 @@ function renderRail() {
   }).join("") : emptyStateHtml(Q ? "No matches for “" + Q + "”" : "Nothing staged");
   $("#stage-ct").textContent = STAGED.filter(function (id) { return order(id); }).length;
   if ($("#rail-fab-n")) $("#rail-fab-n").textContent = $("#stage-ct").textContent;
+  railSelKeep();
   stageSyncUp();
 }
 /* Reorder within the Staging rail by drag (D197, Nate: "id also like to be
@@ -477,7 +470,7 @@ function internalFreightRateHtml() {
    One pull saves each truck-day to Supabase (motive_daily) and records the day as pulled, so a day is asked
    from Motive once. Today is never pulled (it is not finished). Sync Delivery Dates syncs the dates, makes sure
    Motive's days are saved, then opens the review window for delivered orders whose mileage is not confirmed. */
-var MOT = { rows: {}, pulled: {}, from: "", to: "", loading: false, err: "", view: "range", per: "lastwk", mode: "sum", open: {}, day: "", pick: null, week: "" };
+var MOT = { rows: {}, pulled: {}, from: "", to: "", loading: false, err: "", view: "range", per: "lastwk", mode: "sum", open: {}, day: "", pick: null, week: "", who: null, idle: null };
 try { var _mp = localStorage.getItem("dept12MotPer"); if (/^(yday|thiswk|lastwk|month|lastmonth)$/.test(_mp || "")) MOT.per = _mp; } catch (e) { /* not saved on this device */ }
 try { if (localStorage.getItem("dept12MotMode") === "daily") MOT.mode = "daily"; } catch (e) { /* not saved on this device */ }
 function motAddDays(iso, n) { var d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() + n); return rptIso(d); }
@@ -856,7 +849,11 @@ function renderPage() {
   var keepFocus = keepScroll && typeof drawerFocusKey === "function" ? drawerFocusKey(document.activeElement, main) : null;
   LAST_VIEW_KEY = viewKey;
   if (!keepScroll) requestAnimationFrame(function () { [].forEach.call(main.querySelectorAll(".grid-wrap, .rpt-page"), function (el) { el.classList.add("page-in"); }); });
-  main.innerHTML = ""; applyZoom();
+  // The Scheduler already on screen stays where it is (only its toolbar is drawn again), so the board never blinks.
+  var schedStay = keepScroll && SUB === "sched" && schedNode && schedNode.parentNode === main;
+  if (schedStay) [].slice.call(main.children).forEach(function (el) { if (el !== schedNode) el.remove(); });
+  else main.innerHTML = "";
+  applyZoom();
   shopShow(SUB === "shop");   // DVIR & Shop lives beside #main (it must not reload on every redraw), so #main stays empty there
   if (SEC === "database") main.insertAdjacentHTML("beforeend", databaseTabsHtml());
   if (SEC === "settings") main.insertAdjacentHTML("beforeend", settingsTabsHtml());
@@ -865,10 +862,12 @@ function renderPage() {
   $("#rail-wrap").style.display = railOn ? "flex" : "none";
 
   if (SUB === "sched") {
-    main.insertAdjacentHTML("beforeend", vScheduler());
+    main.insertAdjacentHTML(schedStay ? "afterbegin" : "beforeend", vScheduler());
+    if (schedNode && SCHED_STALE && !schedRefresh()) { schedNode.remove(); schedNode = null; schedStay = false; }
+    SCHED_STALE = false;
     if (!schedNode) { schedNode = buildScheduler(); if (SCHED_KEEP) schedNeedsScroll = false; }
     SCHED_KEEP = false;
-    main.appendChild(schedNode);
+    if (!schedStay) main.appendChild(schedNode);
     /* On a fresh build, land the viewport on today once it's in the DOM (D53).
        Reusing the cached node instead just restores wherever it was (D141). */
     if (schedNeedsScroll) {
@@ -877,7 +876,7 @@ function renderPage() {
         var el = document.getElementById("row-" + TODAY);
         if (el) el.scrollIntoView({ block: "center" });
       });
-    } else {
+    } else if (!schedStay) {
       // a live update can drop the cached grid before this frame runs; then there is nothing to restore
       var keepNode = schedNode; requestAnimationFrame(function () { if (keepNode) keepNode.scrollTop = schedScrollTop; });
     }
@@ -956,8 +955,8 @@ function placeNewOrder(oid, key) {
 var LAST_VIEW_KEY = null, SCHED_KEEP = false, DRIVER_BOOTED = false;
 var AUTOSTAGE_OFF = false;
 function reload() { RELOADING++; return api("bootstrap").then(function (d) {
-  // A reload rebuilds the Scheduler; keep the spot you were at instead of
-  // snapping back to today.
+  // A reload brings the Scheduler up to date in place (schedRefresh). If it has to be built again (the trucks changed),
+  // keep the spot you were at instead of snapping back to today.
   if (schedNode && schedNode.parentNode) { schedScrollTop = schedNode.scrollTop; SCHED_KEEP = true; }
   // Any order that wasn't here before this reload (a rate con, a pasted load, New Order, a copy) goes straight into the
   // Staging rail. Reserving a block of numbers or bulk-adding blanks turns this off for that one reload.
@@ -982,7 +981,7 @@ function reload() { RELOADING++; return api("bootstrap").then(function (d) {
       }, 0);
     }
   }
-  schedNode = null; render();
+  SCHED_STALE = true; render();
   if (typeof rptOnReload === "function") rptOnReload();
   if (!DRIVER_BOOTED) { DRIVER_BOOTED = true; loadDriverActivity(); }   // first load: bring in notes, scans, views
   if (typeof refreshDrawerChipPreview === "function") refreshDrawerChipPreview();

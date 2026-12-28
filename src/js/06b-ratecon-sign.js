@@ -252,7 +252,7 @@ function sgnOpen(opts) {
       '<p class="note" style="margin-top:12px">Is this a rate con you want read? <button class="btn sm" id="sgn-read" type="button">Read As Rate Con</button></p>';
     loadVendor("pdfjs").then(function () {
       loadVendor("pdflib").catch(function () {});   // ready for Save before it's clicked
-      return pdfjsLib.getDocument({ data: opts.bytes.slice(0) }).promise;
+      return pdfjsLib.getDocument({ data: opts.bytes.slice(0), isEvalSupported: false }).promise;
     }).then(function (pdf) {
       SGN.pdf = pdf; var jobs = []; for (var i = 1; i <= pdf.numPages; i++) jobs.push(pdf.getPage(i)); return Promise.all(jobs);
     }).then(function (pgs) {

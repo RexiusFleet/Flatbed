@@ -799,7 +799,7 @@ function cycleNavSectionWithSettings(delta) {
    like Database's does, and Shift+Up/Down should still be able to cycle
    back out of it. */
 function navArrowShortcutAvailable(e, axis, allowShift) {
-  if (e.altKey || e.ctrlKey || e.metaKey || (e.shiftKey && !allowShift) || EDITING || DRAWER_OID || MOBILE_NAV_OPEN) return false;
+  if (e.altKey || e.ctrlKey || e.metaKey || (e.shiftKey && !allowShift) || EDITING || DRAWER_OID || MOT.who || MOBILE_NAV_OPEN) return false;
   var combo = comboFromEvent(e);
   if (Object.keys(KEYMAP).some(function (id) { return KEYMAP[id] === combo; })) return false;
   if (SEL || (typeof SELSET !== "undefined" && SELSET.length)) return false;

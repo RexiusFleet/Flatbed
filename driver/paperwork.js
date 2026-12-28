@@ -344,7 +344,7 @@ function open(opts) {
   }
   opts.getBytes().then(function (b) {
     bytes = b;
-    return loadPdfJs().then(function () { return window.pdfjsLib.getDocument({ data: new Uint8Array(bytes.slice(0)) }).promise; });
+    return loadPdfJs().then(function () { return window.pdfjsLib.getDocument({ data: new Uint8Array(bytes.slice(0)), isEvalSupported: false }).promise; });
   }).then(render).then(function () { if (!dead) sync(); }, function (err) {
     plain();
     if (!dead) say("Couldn't open it: " + ((err && err.message) || "try again") + ".");

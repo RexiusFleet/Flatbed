@@ -99,7 +99,7 @@ function dropChipHtml(o, note, key) {
 function dropCellFree(key) {
   var p = key.split("|"), cv = CELLS[key];
   if (OFFDAYS[p[0] + "|" + p[1]]) return false;
-  return !(cv && (cv.oid || (cv.fmt && (cv.fmt.off || cv.fmt.drop || cv.fmt.pick))));   // a typed note is fine: it stays on top, the half goes under it
+  return !(cv && (cv.oid || cellIsOff(key) || (cv.fmt && (cv.fmt.drop || cv.fmt.pick))));   // a typed note is fine: it stays on top, the half goes under it
 }
 function dropTruckName(tid) { var t = truckById(tid); return t ? (dFirst(t.driver_name) || "Truck " + t.number) + (t.number ? " (" + t.number + ")" : "") : "Truck"; }
 function legPatch(which, oid) { var p = {}; p[which] = oid; return p; }

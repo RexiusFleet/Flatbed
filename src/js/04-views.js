@@ -92,18 +92,27 @@ function reorderDatabaseColumns(grid, draggedRef, targetRef) {
       function () { return applyDatabaseColumnOrder(grid, after); });
   }).catch(function (err) { toast(err.message, true); reload(); });
 }
-/* OFF day: the truck's cells are red-striped (td.offday) and one bold "OFF"
-   sits in the middle slot of that day, centered — the same OFF on every
-   screen (Scheduler, Current Week, the drivers' and bag plant pages). */
+/* A day off: the truck's cells are red-striped (td.offday) and its word (OFF, PTO, or whatever was typed over it) sits in
+   the middle row of that day, centered, the same on every screen (Scheduler, Current Week, the drivers' and bag plant
+   pages). The word is the day's own note (truck_off_days.note), typed right in the cell (offDayType). */
+function offWord(t) { return window.Dept12OffWord(t); }   // "OFF" / "PTO" when that is all the text says, else ""
+function dayOffWord(truckDay) {
+  var note = String(OFFDAYS[truckDay] || "").trim();
+  // Days brought in from the old spreadsheets carry its own wording ("sheet2025: ..."): only OFF or PTO is shown from those.
+  var m = /^sheet\d{4}:\s*(.*)$/i.exec(note);
+  return offWord(m ? m[1] : note) || (m ? "" : note) || "OFF";
+}
+window.dept12DayOffWord = function (truckId, ds) { return OFFDAYS[truckId + "|" + ds] ? dayOffWord(truckId + "|" + ds) : ""; };   // for Publish
+function offMidSlot(ds) { return Math.ceil(Math.max(3, DAYSLOT[ds] || 0, DAYADD[ds] || 0) / 2); }
+function offLabelHtml(t) { return '<div class="off-label">' + esc(t) + "</div>"; }
 function offLabelFor(key) {
-  var p = key.split("|"), ds = p[1], slot = +p[2];
-  if (!OFFDAYS[p[0] + "|" + ds]) return "";
-  var n = Math.max(3, DAYSLOT[ds] || 0, DAYADD[ds] || 0);
-  return slot === Math.ceil(n / 2) ? '<div class="off-label">OFF</div>' : "";
+  var p = key.split("|"), day = p[0] + "|" + p[1];
+  return OFFDAYS[day] && +p[2] === offMidSlot(p[1]) ? offLabelHtml(dayOffWord(day)) : "";
 }
 /* One cell marked off (a partial day off): fmt.off on that cell's own schedule note, set from the right-click menu.
-   It gets the same stripes and OFF word as a whole day off, in that cell only, and publishes that way. */
-function cellIsOff(key) { var v = CELLS[key]; return !!(v && !v.oid && v.fmt && v.fmt.off); }
+   It gets the same stripes and word as a whole day off, in that cell only, and publishes that way. Typing just OFF or PTO in
+   an ordinary cell does the same (publish-schedule.js reads it the same way). */
+function cellIsOff(key) { var v = CELLS[key], f = (v && v.fmt) || {}; return !!(v && !v.oid && (f.off || (offWord(v.text) && !f.drop && !f.pick))); }
 function cellInner(key, drv) {
   var v = CELLS[key];
   if (!v) return offLabelFor(key);
@@ -117,7 +126,9 @@ function cellInner(key, drv) {
   var dOid = dropOf(key), dro = dOid && order(dOid);
   if (dro && drv) return dropChipHtml(dro, v.text, key);   // Current Week: one chip, the note inside, like the drivers' page
   var dropH = dro ? '<div class="drop-half">' + dropChipHtml(dro, "", key) + "</div>" : "";   // a Deliver (16-drops.js), under the typed text
-  if (v.fmt && v.fmt.off) return '<div class="off-label">' + esc((v.text || "").trim() || "OFF") + "</div>";
+  if (cellIsOff(key)) return offLabelHtml((v.text || "").trim() || "OFF");
+  // anything typed on a day off takes the day's own look; a cell that is only colored still shows the day's word
+  if (!dropH && OFFDAYS[key.split("|").slice(0, 2).join("|")]) return (v.text || "").trim() ? offLabelHtml(v.text.trim()) : offLabelFor(key);
   var fill = effFill(v), fm = v.fmt || {};
   var st = "";
   if (isHex(fm.text)) st += "color:" + fm.text + ";";
@@ -226,36 +237,72 @@ function schedWinInit() {
   /* One month of history above today, five ahead — today lands near the top. */
   SCHED_WIN = { start: addMonths(monthStart(t), -1), end: addMonths(monthStart(t), 5) };
 }
+/* What the Scheduler last drew, so a save or a live update changes only what is different on the board instead of building it all
+   again (schedRefresh): the header row, each day's shape (rows, weekend open or closed) and date cell, and every cell. */
+var SCHED_DRAWN = { head: "", days: {}, cells: {} }, SCHED_STALE = false;
+function schedDay(ds) {
+  var dow = new Date(ds + "T00:00:00Z").getUTCDay(), isWeekend = dow === 0 || dow === 6;
+  /* Saturday/Sunday are compact gray rows until activated or a load / typed note is on them (weekendOpen). A closed
+     weekend is one row, whatever colors are on its cells. */
+  var collapsed = isWeekend && !weekendOpen(ds);
+  var slots = collapsed ? Math.max(1, DAYADD[ds] || 0) : Math.max(3, DAYSLOT[ds] || 0, DAYADD[ds] || 0);
+  var dn = dayNote(ds);
+  return { slots: slots,
+    cls: (ds === TODAY ? "today " : "") + (ds < TODAY ? "past " : "") + (collapsed ? "weekend-collapsed" : "slotrow"),
+    head: '<td class="rowhd' + (dn ? " has-daynote" : "") +
+      '" rowspan="' + slots + '" id="row-' + ds + '"' + (dn ? ' title="' + esc([dn.text, dn.driver_text ? "For drivers: " + dn.driver_text : ""].filter(Boolean).join("\n")) + '"' : "") +
+      '><span class="dwk">' + DOW[dow] + '</span><br><span class="dnum">' + ds.slice(8) +
+      '</span><br><span class="trk">' + isoToMdy(ds) + "</span>" + holidayHtml(ds) +
+      (dn && dn.text ? '<div class="daynote-txt">' + esc(dn.text) + '</div>' : "") +
+      (dn && dn.driver_text ? '<div class="daynote-txt daynote-drv"><span>Drivers</span>' + esc(dn.driver_text) + '</div>' : "") + "</td>" };
+}
+// One Scheduler cell as it should look now (tid: a truck, or the outside-carrier lane).
+function schedCellNow(tid, ds, s) {
+  var key = cellKey(tid, ds, s);
+  return tid === CARRIER_TID ? schedCellHtml(key, null, false, "carriercell") : schedCellHtml(key, OFFDAYS[tid + "|" + ds]);
+}
+function schedLanes() { return DB.trucks.map(function (t) { return t.id; }).concat([CARRIER_TID]); }
+/* One day's rows; what it draws is noted in SCHED_DRAWN. */
+function schedDayHtml(ds) {
+  var day = schedDay(ds), lanes = schedLanes(), h = "";
+  SCHED_DRAWN.days[ds] = { shape: day.slots + "|" + day.cls, head: day.head };
+  for (var s = 1; s <= day.slots; s++) {
+    h += '<tr class="' + day.cls + (s === 1 ? " dstart" : "") + '">' + (s === 1 ? day.head : "");
+    lanes.forEach(function (tid) { h += (SCHED_DRAWN.cells[cellKey(tid, ds, s)] = schedCellNow(tid, ds, s)); });
+    h += "</tr>";
+  }
+  return h;
+}
 /* HTML for one month's rows (a month header + its day/slot rows). */
 function schedMonthHtml(mStart) {
   var y = mStart.getUTCFullYear(), mo = mStart.getUTCMonth(), cols = DB.trucks.length + 1;
   var h = '<tr class="monthrow"><td colspan="' + (cols + 1) + '">' + MON[mo] + " " + y + "</td></tr>";
-  var d = new Date(Date.UTC(y, mo, 1));
-  while (d.getUTCMonth() === mo) {
-    var ds = iso(d), dow = d.getUTCDay(), isWeekend = dow === 0 || dow === 6;
-    /* Saturday/Sunday are compact gray rows until activated or a load / typed note is on them (weekendOpen). A closed
-       weekend is one row, whatever colors are on its cells. */
-    var wkOpen = isWeekend && weekendOpen(ds), collapsed = isWeekend && !wkOpen;
-    var slots = collapsed ? Math.max(1, DAYADD[ds] || 0) : Math.max(3, DAYSLOT[ds] || 0, DAYADD[ds] || 0);
-    for (var s = 1; s <= slots; s++) {
-      h += '<tr class="' + (ds === TODAY ? "today " : "") + (ds < TODAY ? "past " : "") +
-        (collapsed ? "weekend-collapsed" : "slotrow") + (s === 1 ? " dstart" : "") + '">';
-      if (s === 1) { var dn = dayNote(ds); h += '<td class="rowhd' + (dn ? " has-daynote" : "") +
-        '" rowspan="' + slots + '" id="row-' + ds + '"' + (dn ? ' title="' + esc([dn.text, dn.driver_text ? "For drivers: " + dn.driver_text : ""].filter(Boolean).join("\n")) + '"' : "") +
-        '><span class="dwk">' + DOW[dow] + '</span><br><span class="dnum">' + ds.slice(8) +
-        '</span><br><span class="trk">' + isoToMdy(ds) + "</span>" + holidayHtml(ds) +
-        (dn && dn.text ? '<div class="daynote-txt">' + esc(dn.text) + '</div>' : "") +
-        (dn && dn.driver_text ? '<div class="daynote-txt daynote-drv"><span>Drivers</span>' + esc(dn.driver_text) + '</div>' : "") + "</td>"; }
-      DB.trucks.forEach(function (t) {
-        var key = cellKey(t.id, ds, s), off = OFFDAYS[t.id + "|" + ds];
-        h += schedCellHtml(key, off);
-      });
-      h += schedCellHtml(cellKey(CARRIER_TID, ds, s), null, false, "carriercell");
-      h += "</tr>";
-    }
-    d.setUTCDate(d.getUTCDate() + 1);
-  }
+  for (var d = new Date(Date.UTC(y, mo, 1)); d.getUTCMonth() === mo; d.setUTCDate(d.getUTCDate() + 1)) h += schedDayHtml(iso(d));
   return h;
+}
+/* Brings the board that is already on screen up to date, touching only the days and cells that differ (no flash, the scroll
+   position and the selected cell stay). False when the trucks themselves changed: then it has to be built again. */
+function schedRefresh() {
+  if (!schedNode || schedHeadHtml() !== SCHED_DRAWN.head) return false;
+  var lanes = schedLanes();
+  [].forEach.call(schedNode.querySelectorAll("td.rowhd"), function (td) {
+    var ds = td.id.slice(4), was = SCHED_DRAWN.days[ds] || {}, day = schedDay(ds), tr = td.parentNode;
+    if (was.shape !== day.slots + "|" + day.cls) {
+      var old = [], n = td.rowSpan || 1;
+      for (var x = tr; x && n > 0; x = x.nextElementSibling, n--) old.push(x);
+      tr.insertAdjacentHTML("beforebegin", schedDayHtml(ds));
+      old.forEach(function (r) { r.remove(); });
+      return;
+    }
+    if (was.head !== day.head) { was.head = day.head; td.outerHTML = day.head; }
+    for (var s = 1; s <= day.slots && tr; s++, tr = tr.nextElementSibling) {
+      for (var i = 0; i < lanes.length; i++) {
+        var key = cellKey(lanes[i], ds, s);
+        if (SCHED_DRAWN.cells[key] !== schedCellNow(lanes[i], ds, s)) repaintTd(tr.cells[i + (s === 1 ? 1 : 0)], key);
+      }
+    }
+  });
+  return true;
 }
 /* Months resident in the DOM at once before the far edge gets pruned. The
    window only ever grew before this (found live, 2026-09-12): scrolling
@@ -312,10 +359,8 @@ function onSchedScroll(e) {
     schedBusy = false;
   }
 }
-function buildScheduler() {
-  if (!SCHED_WIN) schedWinInit();
-  var cols = DB.trucks.length + 1;
-  var h = '<table class="grid" id="sched-table" style="width:' + (88 + cols * PREFS.colWidth) + 'px"><thead><tr>' +
+function schedHeadHtml() {
+  var h = '<table class="grid" id="sched-table" style="width:' + (88 + (DB.trucks.length + 1) * PREFS.colWidth) + 'px"><thead><tr>' +
        '<th class="corner"><span class="lbl">Date</span></th>';
   DB.trucks.forEach(function (t) {
     h += '<th class="trkcol' + dcClass(t) + '" draggable="true" data-truckid="' + t.id + '" style="' + dcStyle(t) + 'width:var(--col-w,150px)">' +
@@ -323,8 +368,12 @@ function buildScheduler() {
   });
   // Outside-carrier lane (D115) is always last, not part of DB.trucks and
   // not draggable — it's not a real truck to reorder among the fleet.
-  h += '<th class="trkcol carriercol" style="width:var(--col-w,150px)">' + carrierColHeader() + "</th>";
-  h += '</tr></thead><tbody id="sched-body">';
+  return h + '<th class="trkcol carriercol" style="width:var(--col-w,150px)">' + carrierColHeader() + "</th></tr></thead>";
+}
+function buildScheduler() {
+  if (!SCHED_WIN) schedWinInit();
+  SCHED_DRAWN = { head: schedHeadHtml(), days: {}, cells: {} };
+  var h = SCHED_DRAWN.head + '<tbody id="sched-body">';
   for (var m = new Date(SCHED_WIN.start); m < SCHED_WIN.end; m = addMonths(m, 1)) h += schedMonthHtml(m);
   h += "</tbody></table>";
   var wrap = document.createElement("div");
@@ -352,16 +401,21 @@ function repaintCell(key) {
     // a load onto a previously-empty Driver Tabs cell, or dragging one out
     // of a Driver Tabs cell, needed a full page reload to show correctly.
     if (td.classList.contains("dv-cell")) { repaintDvSlot(key); return; }
-    var c = td.querySelector(".cell");
-    if (c) { c.innerHTML = cellInner(key, !!td.closest(".cw-drv")); c.style.cssText = cellBorderCss(CELLS[key]); }
-    var p = key.split("|"), cv = CELLS[key], off = OFFDAYS[p[0] + "|" + p[1]];
-    var cellOff = cellIsOff(key);
-    var fill = (cv && !cv.oid && !cellOff) ? effFill(cv) : "";
-    td.classList.toggle("offday", !!off || cellOff);
-    if (off) td.setAttribute("title", off); else td.removeAttribute("title");
-    td.style.background = "";                    // clear any prior shorthand
-    td.style.backgroundColor = fill || "";       // background-color keeps CSS background-clip (D73)
+    repaintTd(td, key);
   });
+}
+// One table cell (Scheduler or Current Week) drawn again in place.
+function repaintTd(td, key) {
+  var c = td.querySelector(".cell");
+  if (c) { c.innerHTML = cellInner(key, !!td.closest(".cw-drv")); c.style.cssText = cellBorderCss(CELLS[key]); }
+  var p = key.split("|"), cv = CELLS[key], off = OFFDAYS[p[0] + "|" + p[1]];
+  var cellOff = cellIsOff(key);
+  var fill = (cv && !cv.oid && !cellOff) ? effFill(cv) : "";
+  td.classList.toggle("offday", !!off || cellOff);
+  if (off) td.setAttribute("title", off); else td.removeAttribute("title");
+  td.style.background = "";                    // clear any prior shorthand
+  td.style.backgroundColor = fill || "";       // background-color keeps CSS background-clip (D73)
+  if (schedNode && schedNode.contains(td)) SCHED_DRAWN.cells[key] = schedCellNow(p[0], p[1], p[2]);
 }
 /* Older history — 2025 spreadsheet loads/orders and Scheduler notes from
    before DB.history_cutoff (~90 days back) — isn't part of the first load, to
@@ -593,7 +647,7 @@ function pubItems(p, raw) {
     (rows || []).forEach(function (r) {
       var key = (t.truck_id || "") + "|" + r.date + "|" + r.slot, oid = oidAt[key];
       if (oid) { out.loads[oid] = (out.loads[oid] ? out.loads[oid] + "~" : "") + key + "|" + (r.color || "") + "|" + core(oid, r.chip); return; }
-      if (r.off) { out.cells["off|" + (t.truck_id || "") + "|" + r.date] = "OFF"; return; }
+      if (r.off) { out.cells["off|" + (t.truck_id || "") + "|" + r.date] = r.chip || "OFF"; return; }
       if (r.chip || r.color || r.off_cell || r.po_number || r.delivery_number)
         out.cells[key] = JSON.stringify([r.chip || "", r.color || "", !!r.off_cell, r.po_number || "", r.delivery_number || ""]);
     });
@@ -1125,8 +1179,8 @@ function vDriverView() {
     h += '<div class="day-bar' + (ds === TODAY ? " today" : "") + '" id="d-' + ds + '"><span class="dwk">' + DOW[day.getUTCDay()] +
       '</span><span class="dnum">' + isoToMdy(ds) + "</span>" + (holidayOf(ds) ? '<span class="holiday-tag">' + esc(holidayOf(ds)) + "</span>" : "") + (ds === TODAY ? '<span class="today-tag">Today</span>' : "") +
       (dayNote(ds) && dayNote(ds).driver_text ? '<div class="day-note">' + esc(dayNote(ds).driver_text) + "</div>" : "") + "</div>";
-    if (OFFDAYS[dvTruck.id + "|" + ds]) {   // a day off: every row of the day says OFF, each under its own time label
-      for (var so = 1, nO = Math.max(3, DAYSLOT[ds] || 0); so <= nO; so++) h += '<div class="off-cell off-hatch" data-slot="' + (window.Dept12SlotName ? window.Dept12SlotName(so - 1, nO) : "") + '"><div class="off-label">OFF</div></div>';
+    if (OFFDAYS[dvTruck.id + "|" + ds]) {   // a day off: every row of the day says OFF (or PTO, ...), each under its own time label
+      for (var so = 1, nO = Math.max(3, DAYSLOT[ds] || 0); so <= nO; so++) h += '<div class="off-cell off-hatch" data-slot="' + (window.Dept12SlotName ? window.Dept12SlotName(so - 1, nO) : "") + '">' + offLabelHtml(dayOffWord(dvTruck.id + "|" + ds)) + "</div>";
       continue;
     }
     // 3 rows, or as many as the day has on the Scheduler (a 4th row shows here and on the driver's own page).

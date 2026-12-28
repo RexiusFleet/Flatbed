@@ -1448,6 +1448,17 @@ function selectCell(td) {
   if (typeof applyPendingFormat === "function") applyPendingFormat();
   if (typeof positionFillHandle === "function") positionFillHandle();
 }
+// The word showing in a cell with no text of its own (marked off, or the middle of a day off), so it can be typed over.
+function offTextIn(key) {
+  if (!key || key.split("|").length !== 3) return "";
+  var p = key.split("|"), day = p[0] + "|" + p[1];
+  return cellIsOff(key) ? "OFF" : OFFDAYS[day] && +p[2] === offMidSlot(p[1]) ? dayOffWord(day) : "";
+}
+// What typing in a cell saves: pto -> PTO, and OFF over the OFF of a cell marked off is no change.
+function offTyped(cur, val) {
+  val = offWord(val) || val;
+  return val === "OFF" && cur && !String(cur.text || "").trim() && cur.fmt && cur.fmt.off ? "" : val;
+}
 function startEdit(td, seed) {
   if (EDITING) commitEdit();
   EDITING = { td: td };
@@ -1455,7 +1466,7 @@ function startEdit(td, seed) {
   var cellState = CELLS[td.dataset.key] || {};
   var cellO = cellState.oid ? order(cellState.oid) : null;
   var cur = td.dataset.field ? cellRawValue(td) :
-    cellO ? (cellO.driver_note || "") : (cellState.text || "");
+    cellO ? (cellO.driver_note || "") : (cellState.text || offTextIn(td.dataset.key));
   var ta = document.createElement("textarea");
   ta.className = "cell-input";
   ta.value = seed !== undefined ? seed : cur;
@@ -1517,7 +1528,8 @@ function commitEdit() {
       return;
     }
     var prevT = cur && cur.text != null ? cur.text : "";
-    if (val === prevT) return;
+    val = offTyped(cur, val);
+    if (offDayType(key, val, prevT) || val === prevT) return;
     scheduleNote(key, val).then(function () {
       histPush("edit note",
         function () { return scheduleNote(key, prevT); },
@@ -1703,7 +1715,7 @@ function deleteSelection() {
   else execute();
 }
 document.addEventListener("keydown", function (e) {
-  if (e.key === "Escape" && DRAWER_OID && !EDITING) {
+  if (e.key === "Escape" && (DRAWER_OID || MOT.who) && !EDITING) {
     // An open Pickup / Drop suggestion list closes first; the side window on the next press.
     var sug = document.getElementById("loc-suggest-portal");
     if (sug && sug.style.display !== "none") { sug.style.display = "none"; return; }
@@ -1715,7 +1727,7 @@ document.addEventListener("keydown", function (e) {
     else if (e.key === "Tab") { e.preventDefault(); commitEdit(); move(0, e.shiftKey ? -1 : 1); }
     return;
   }
-  if (DRAWER_OID) return;
+  if (DRAWER_OID || MOT.who) return;
   // A popup, the document viewer or the Sign window owns the keyboard: the grid behind it does not delete, type or move.
   if (document.querySelector("#modal.on,#viewer.on,#sgn")) return;
   // A Database/sheet grid's dropdown and combo cells (select.cell-i/

@@ -503,52 +503,14 @@ document.addEventListener("click", function (e) {
      (delivered/billed) in the selection is silently skipped, not errored. */
   if (t.dataset.orderdelrows) {
     var odg = t.dataset.orderdelrows, odSel = (ROWSEL[odg] || []).slice();
-    var odIds = odSel.filter(function (id) { var o = order(id); return o && canDeleteOrder(o); });
-    var odSkipped = odSel.length - odIds.length;
     if (!odSel.length) { toast("Select rows first — click the numbers on the left", true); return; }
-    if (!odIds.length) { toast("Those stay on file: billed external orders and delivered bag orders with an order number can't be deleted", true); return; }
-    var odDelivered = odIds.filter(function (id) { var o = order(id); return o && o.delivery_date; }).length;
-    confirmModal("Permanently delete " + odIds.length + " order" + (odIds.length > 1 ? "s" : "") +
-      "? Scheduler placement and attached documents are also deleted. This cannot be undone." +
-      (odDelivered ? " " + odDelivered + (odDelivered > 1 ? " of them are" : " of them is") + " already delivered." : "") +
-      (odSkipped ? " (" + odSkipped + " selected order" + (odSkipped > 1 ? "s stay" : " stays") + " on file because billed external orders and delivered bag orders with an order number can't be deleted.)" : ""),
-      function () {
-        var odFail = 0, odWhy = "";
-        Promise.all(odIds.map(function (id) {
-          return api("order/delete", { id: id }).catch(function (err) { odFail++; odWhy = err.message; });
-        })).then(function () {
-          STAGED = STAGED.filter(function (id) { return odIds.indexOf(id) < 0; });
-          if (DRAWER_OID && odIds.indexOf(DRAWER_OID) >= 0) closeDrawer();
-          ROWSEL[odg] = [];
-          return reload();
-        }).then(function () {
-          var odOk = odIds.length - odFail;
-          toast(odOk + " order" + (odOk === 1 ? "" : "s") + " deleted" + (odFail ? " · " + odFail + " could not be deleted: " + odWhy : ""), odFail > 0);
-        }).catch(function (err) { toast(err.message, true); });
-      }, "Delete " + odIds.length + " Order" + (odIds.length > 1 ? "s" : ""));
+    ordersDeleteAsk(odSel, function () { ROWSEL[odg] = []; });
     return;
   }
   if (t.dataset.ordercancelrows) {
     var ocg = t.dataset.ordercancelrows, ocSel = (ROWSEL[ocg] || []).slice();
-    var ocIds = ocSel.filter(function (id) { var o = order(id); return o && canCancelOrder(o); });
-    var ocSkipped = ocSel.length - ocIds.length;
     if (!ocSel.length) { toast("Select rows first — click the numbers on the left", true); return; }
-    if (!ocIds.length) { toast("Selected orders can't be cancelled (already cancelled, delivered, or billed)", true); return; }
-    confirmModal("Cancel " + ocIds.length + " order" + (ocIds.length > 1 ? "s" : "") + "? You can restore them later." +
-      (ocSkipped ? " (" + ocSkipped + " selected order" + (ocSkipped > 1 ? "s" : "") + " can't be cancelled and will be skipped.)" : ""),
-      function () {
-        var ocFail = 0, ocWhy = "";
-        Promise.all(ocIds.map(function (id) {
-          return api("order/cancel", { id: id, cancelled: true }).catch(function (err) { ocFail++; ocWhy = err.message; });
-        })).then(function () {
-          STAGED = STAGED.filter(function (id) { return ocIds.indexOf(id) < 0; });
-          ROWSEL[ocg] = [];
-          return reload();
-        }).then(function () {
-          var ocOk = ocIds.length - ocFail;
-          toast(ocOk + " order" + (ocOk === 1 ? "" : "s") + " cancelled" + (ocFail ? " · " + ocFail + " could not be cancelled: " + ocWhy : ""), ocFail > 0);
-        }).catch(function (err) { toast(err.message, true); });
-      }, "Cancel " + ocIds.length + " Order" + (ocIds.length > 1 ? "s" : ""), false, "Never Mind");
+    ordersCancelAsk(ocSel, function () { ROWSEL[ocg] = []; });
     return;
   }
   if (t.dataset.deleteDoc) {
@@ -1415,7 +1377,7 @@ document.addEventListener("keydown", function (e) {
 /* Fleet driver name (D45) — free-text; on blur:
    - unchanged: nothing happens;
    - cleared: the truck is unassigned (the driver stays, in "Drivers without a truck");
-   - the name of ANOTHER existing driver: that driver is put on this truck;
+   - the name of ANOTHER existing driver: that driver is put on this truck (two drivers with trucks trade);
    - any other new name on a truck that has a driver: that driver is RENAMED (it used to create a new driver and unassign the old one);
    - a truck with no driver: the named driver is created / assigned.
    Every case is one undo step. */
@@ -1427,9 +1389,12 @@ document.addEventListener("blur", function (e) {
   var t = truckById(tid), cur = t && t.driver_id ? t.driver_id : "";
   var low = next.toLowerCase();
   var other = next ? (DB.drivers || []).filter(function (d) { return d.id !== cur && String(d.full_name || "").trim().toLowerCase() === low; })[0] : null;
+  // cleared, or another driver's name: the same moves as the buttons at the top (04c-database.js), undo puts everyone back
+  if (cur && !next) { i.value = prev; fleetOut(cur); return; }
+  if (other) { i.value = prev; fleetPut(other.id, tid); return; }
   var assign = function (name) { return api("truck/driver", { truck_id: tid, driver_name: name }); };
   var rename = function (name) { return api("row", { table: "drivers", id: cur, values: { full_name: name } }); };
-  var renaming = !!(cur && next && !other);
+  var renaming = !!cur;
   var doIt = renaming ? function () { return rename(next); } : function () { return assign(next); };
   var undoIt = renaming ? function () { return rename(prev.trim()); } : function () { return assign(prev.trim()); };
   doIt().then(reload).then(function () {
@@ -1497,6 +1462,7 @@ document.addEventListener("blur", function (e) {
     return;
   }
   var cur = CELLS[key], prev = (cur && cur.text) || "";
+  next = offTyped(cur, next);
   if (prev === next) return;
   scheduleNote(key, next).then(function () {
     histPush("edit note",
@@ -1513,8 +1479,8 @@ document.addEventListener("click", function (e) {
   var key = cell.dataset.key, cur = CELLS[key];
   var ta = document.createElement("textarea");
   ta.className = "dv-note dv-inline"; ta.dataset.notekey = key; ta.placeholder = "Note";
-  ta.value = (cur && cur.text) || ""; ta.dataset.was = ta.value;
-  cell.innerHTML = ""; cell.appendChild(ta); ta.focus();
+  ta.value = (cur && cur.text) || offTextIn(key); ta.dataset.was = ta.value;
+  cell.innerHTML = ""; cell.appendChild(ta); ta.focus(); if (cellIsOff(key)) ta.select();   // OFF / PTO: type over it
 });
 document.addEventListener("keydown", function (e) {
   var ta = e.target.closest && e.target.closest(".dv-inline");

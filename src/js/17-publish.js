@@ -47,7 +47,7 @@ function pubSettingsOpen() {
   pubSettingsPaint();
 }
 function pubCellHtml(truckId, ds) {
-  if (OFFDAYS[truckId + "|" + ds]) return '<div class="ps-chip off">OFF</div>';
+  if (OFFDAYS[truckId + "|" + ds]) return '<div class="ps-chip off">' + esc(dayOffWord(truckId + "|" + ds)) + "</div>";
   var lines = "";
   for (var s = 1, nS = Math.max(3, DAYSLOT[ds] || 0); s <= nS; s++) {
     var v = CELLS[cellKey(truckId, ds, s)], txt = "";

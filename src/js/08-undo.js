@@ -105,7 +105,7 @@ function moveLoad(oid, from, to) {
   }
   op = op.catch(function (e) { putBack(); throw e; });
   return op.then(function () {
-    renderRail(); DB.loads = null; return api("bootstrap").then(function (d) { DB = d; });
+    renderRail(); return api("bootstrap").then(function (d) { DB = d; });
   });
 }
 function scheduleNote(key, text) {

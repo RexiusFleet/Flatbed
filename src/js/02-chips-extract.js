@@ -305,6 +305,7 @@ function liveBusy() {
   if (a && a.isContentEditable) return true;
   if (LIVE.drag) return true;
   if (typeof EDITING !== "undefined" && EDITING) return true;
+  if (RAILBOX || RAILSEL.length > 1 && document.getElementById("ctxmenu")) return true;
   if ((typeof MARQ !== "undefined" && MARQ) || (typeof FILL !== "undefined" && FILL) || (typeof NOTEDRAG !== "undefined" && NOTEDRAG) ||
       (typeof ROWDRAG !== "undefined" && ROWDRAG) || (typeof BDRAG !== "undefined" && BDRAG)) return true;
   var m = document.getElementById("modal"); if (m && m.classList.contains("on")) return true;
@@ -315,7 +316,7 @@ function liveApply() {
   var ids = LIVE.ids; LIVE.pending = false; LIVE.ids = {};
   AUTOSTAGE_OFF = true;          // other people's new orders are not staged on this screen
   return reload().then(function () {
-    if (!DRAWER_OID) return;
+    if (!DRAWER_OID) { if (MOT.who) openDriverDay(MOT.who.t, MOT.who.d); return; }
     if (!order(DRAWER_OID)) { closeDrawer(); toast("That order was deleted by someone else", true); return; }
     if (ids[DRAWER_OID] || ids.__all) openOrder(DRAWER_OID);
   });
@@ -407,7 +408,7 @@ var OFF_LOCAL = {};   // "truck|date" -> { on, note, until }: a day off you just
 function buildOffDays() {
   OFFDAYS = {};
   (DB.truck_off_days || []).forEach(function (o) {
-    OFFDAYS[o.truck_id + "|" + String(o.off_date).slice(0, 10)] = o.note || "Off";
+    OFFDAYS[o.truck_id + "|" + String(o.off_date).slice(0, 10)] = o.note || "OFF";
   });
   Object.keys(OFF_LOCAL).forEach(function (k) {
     var l = OFF_LOCAL[k];
@@ -742,7 +743,7 @@ function loadVendor() {
 /* ── PDF extraction — ported from legacy/invoicing-local ─────────────────── */
 function pdfText(b64) {
   return loadVendor("pdfjs").then(function () {
-    return pdfjsLib.getDocument({ data: bytesFromB64(b64) }).promise;
+    return pdfjsLib.getDocument({ data: bytesFromB64(b64), isEvalSupported: false }).promise;
   }).then(function (pdf) {
     var jobs = [];
     for (var p = 1; p <= pdf.numPages; p++) jobs.push(pdf.getPage(p).then(function (pg) {
@@ -785,7 +786,7 @@ function pdfPageImage(pdf, pageNum) {
 function ocrPdf(b64, onProgress, opts) {
   opts = opts || {};
   return loadVendor("pdfjs").then(function () {
-    return pdfjsLib.getDocument({ data: bytesFromB64(b64) }).promise;
+    return pdfjsLib.getDocument({ data: bytesFromB64(b64), isEvalSupported: false }).promise;
   }).then(function (pdf) {
     return getOcrWorker().then(function (worker) {
       var last = opts.maxPages ? Math.min(pdf.numPages, opts.maxPages) : pdf.numPages;
@@ -888,7 +889,7 @@ function loadImageEl(src) {
 }
 function readInvoiceBands(b64) {
   return loadVendor("pdfjs").then(function () {
-    return pdfjsLib.getDocument({ data: bytesFromB64(b64) }).promise;
+    return pdfjsLib.getDocument({ data: bytesFromB64(b64), isEvalSupported: false }).promise;
   }).then(function (pdf) {
     return pdfPageImage(pdf, 1);
   }).then(loadImageEl).then(function (img) {
@@ -962,7 +963,7 @@ function invoiceCandidates(info) {
    text layer, so it's skipped on the OCR path. */
 function extractInvoiceInfo(b64) {
   return loadVendor("pdfjs").then(function () {
-    return pdfjsLib.getDocument({ data: bytesFromB64(b64) }).promise;
+    return pdfjsLib.getDocument({ data: bytesFromB64(b64), isEvalSupported: false }).promise;
   }).then(function (pdf) {
     return pdf.getPage(1).then(function (page) {
       return page.getTextContent().then(function (content) {

@@ -128,11 +128,14 @@ function chipFill(o, driverColor) {
   if (o.kind === "external") return driverColor ? lightenHex(driverColor) : null;
   return LEGEND_COLORS[`${o.cust_timing}|${!!o.cust_umatilla}`] || null;
 }
+// OFF or PTO typed on its own marks that cell off (the dashboard draws it with the same test: 04-views.js cellIsOff).
+function offWord(t) { t = String(t == null ? "" : t).trim().toUpperCase(); return t === "OFF" || t === "PTO" ? t : ""; }
+window.Dept12OffWord = offWord;
 function buildPayload(dates, data) {
   const inRange = new Set(dates);
   const notesByKey = /* @__PURE__ */ new Map();
   for (const n of data.notes) notesByKey.set(`${n.truck_id}|${n.scheduled_date}|${n.slot}`, n);
-  const offByKey = new Set(data.off_days.map((o) => `${o.truck_id}|${o.off_date}`));
+  const offByKey = new Map(data.off_days.map((o) => [`${o.truck_id}|${o.off_date}`, o.word || "OFF"]));   // the day's word: OFF, PTO, ...
   const orders = new Map(data.orders.map((o) => [o.id, o]));
   const drops = {}, picks = {};   // "truck|date|slot" -> order id, for the drivers' page (a Deliver / Load half's card, Scan POD saved to the load)
   const stopsByLoad = /* @__PURE__ */ new Map();
@@ -203,7 +206,7 @@ function buildPayload(dates, data) {
           }
         } else if (!ld) {
           if (offByKey.has(`${t.truck_id}|${dt}`)) {
-            row.chip = "OFF";
+            row.chip = offByKey.get(`${t.truck_id}|${dt}`);
             row.color = TRUCK_OFF_COLOR;
             row.off = true;
             out.push(row);
@@ -211,8 +214,8 @@ function buildPayload(dates, data) {
           }
           const note = notesByKey.get(`${t.truck_id}|${dt}|${slot}`);
           const nf = note && note.fmt || {};
-          if (note && nf.off) {
-            // one cell marked off (a partial day off): striped with OFF in that cell only. off_cell, not off, so the rest of the day still shows.
+          if (note && (nf.off || (offWord(note.body) && !nf.drop && !nf.pick))) {
+            // one cell marked off (a partial day off), or just OFF / PTO typed in it: striped with the word in that cell only. off_cell, not off, so the rest of the day still shows.
             row.chip = s(note.body) || "OFF";
             row.color = TRUCK_OFF_COLOR;
             row.off_cell = true;
@@ -298,6 +301,8 @@ async function push(d, rpc) {
   if (start !== null && !/^\d{4}-\d{2}-\d{2}$/.test(String(start))) throw new Error("start_date must be YYYY-MM-DD");
   var dates = await rpc("driver_week_dates", { p_start: start, p_count: parseInt(d.days == null ? 3 : d.days, 10) || 3 });
   var data = await rpc("driver_week_data", { p_from: dates[0], p_to: dates[dates.length - 1] });
+  // What each day off says (OFF, PTO, or what was typed over it): the dashboard knows.
+  if (window.dept12DayOffWord && data && data.off_days) data.off_days.forEach(function (o) { o.word = window.dept12DayOffWord(o.truck_id, String(o.off_date).slice(0, 10)); });
   // A drop day whose load isn't in these days: the dashboard adds the load's details (they go out with the published copy).
   if (window.dept12DropOrders && data && data.notes && data.orders) {
     var have = {}; data.orders.forEach(function (o) { have[o.id] = 1; });
@@ -385,13 +390,20 @@ window.Dept12BuildSchedule = push;
   }
   function soon() { clearTimeout(timer); timer = setTimeout(layout, 80); }
   // rows can change height with no redraw (zoom, a font or row-height setting, text wrapping): watch each grid's size too
-  var sizes = typeof ResizeObserver === "function" ? new ResizeObserver(soon) : null;
+  // (measured in the same frame, so the labels never lag behind their rows)
+  var sizes = typeof ResizeObserver === "function" ? new ResizeObserver(function () { layout(); }) : null;
   function watch() {
     if (!sizes) return;
     [].forEach.call(document.querySelectorAll("table.grid"), function (t) { if (!t.__slotWatch) { t.__slotWatch = 1; sizes.observe(t); } });
   }
   function start() {
-    new MutationObserver(soon).observe(document.body, { childList: true, subtree: true });
+    // A date cell that was just drawn gets its labels before the browser paints it, so they never blink out; anything else can wait.
+    new MutationObserver(function (list) {
+      for (var i = 0; i < list.length; i++) for (var a = list[i].addedNodes, j = 0; j < a.length; j++) {
+        if (a[j].nodeType === 1 && a[j].isConnected && (a[j].matches("td.rowhd") || a[j].querySelector("td.rowhd"))) { layout(); return; }
+      }
+      soon();
+    }).observe(document.body, { childList: true, subtree: true });
     window.addEventListener("resize", soon);
     soon();
   }

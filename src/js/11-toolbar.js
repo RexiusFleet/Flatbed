@@ -708,7 +708,7 @@ document.addEventListener("drop", function (e) {
     if (e.target.closest("#rail")) {
       var toHold = !!(e.target.closest("#rail .rail-held") || e.target.closest('#rail .rail-div[data-railgrp="On Hold"]'));
       var dro = order(DRAG.oid);
-      if (dro && stageOnHold(dro) !== toHold) { e.preventDefault(); if (overChip) overChip.classList.remove("over"); stageHold(DRAG.oid, toHold); DRAG = null; return; }
+      if (dro && stageOnHold(dro) !== toHold) { e.preventDefault(); if (overChip) overChip.classList.remove("over"); stageHoldMany(RAILSEL.indexOf(DRAG.oid) >= 0 ? RAILSEL.slice() : [DRAG.oid], toHold); DRAG = null; return; }
     }
     if (overChip && overChip.dataset.oid !== DRAG.oid) {
       e.preventDefault(); overChip.classList.remove("over");

@@ -916,6 +916,9 @@ function setDrawerHtml(h) {
   // order-number bar going away, used to move every box under the mouse).
   var anchorY = keep && document.activeElement ? document.activeElement.getBoundingClientRect().top : null;
   d.innerHTML = h; DRAWER_SHOWN = DRAWER_OID;
+  // An order opened from a driver's ELD day: a button back to that day.
+  var dwX = MOT.who && DRAWER_OID && d.querySelector(".dw-hd #dw-close");
+  if (dwX) dwX.insertAdjacentHTML("beforebegin", '<button class="btn" data-motback>&larr; ' + esc(motWhoName()) + "</button>");
   if (top) { var nb = d.querySelector(".dw-body"); if (nb) nb.scrollTop = top; }
   if (keep) {
     var el = d.querySelectorAll(keep.sel)[keep.i];
@@ -932,6 +935,7 @@ function setDrawerHtml(h) {
 function closeDrawer() {
   $("#drawer").classList.remove("on"); $("#scrim").classList.remove("on");
   $("#drawer").setAttribute("aria-hidden", "true"); DRAWER_OID = null; DRAWER_SHOWN = null; ROUTE_SEL = null;
+  if (MOT.who) { MOT.who = null; motWhoMark(); }
   var sug = document.getElementById("loc-suggest-portal"); if (sug) sug.style.display = "none";
 }
 function packageDocs(oid) {

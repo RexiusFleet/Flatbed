@@ -11,7 +11,7 @@ var ROOT = __dirname, check = process.argv.includes("--check");
 // In order. head.js opens the one shared IIFE, tail.js closes it.
 var JS_PARTS = ["head.js", "01-core.js", "02-chips-extract.js", "03-drawer-billing.js",
   "04-views.js", "04b-orders.js", "04c-database.js", "04d-reports-eld.js", "04e-transfers.js", "04f-shop.js",
-  "05-settings-nav-search.js", "06-modals-grids.js", "06b-ratecon-sign.js", "06c-neworder-invoices.js", "07-events.js",
+  "05-settings-nav-search.js", "05b-staging.js", "06-modals-grids.js", "06b-ratecon-sign.js", "06c-neworder-invoices.js", "07-events.js",
   "08-undo.js", "09-color.js", "10-select.js", "11-toolbar.js", "12-touch-boot.js",
   "13-history.js", "14-driver-inbox.js", "15-sheet-formulas.js", "16-drops.js", "17-publish.js", "18-trackers.js", "tail.js"];
 

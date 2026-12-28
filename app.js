@@ -805,7 +805,7 @@ function cycleNavSectionWithSettings(delta) {
    like Database's does, and Shift+Up/Down should still be able to cycle
    back out of it. */
 function navArrowShortcutAvailable(e, axis, allowShift) {
-  if (e.altKey || e.ctrlKey || e.metaKey || (e.shiftKey && !allowShift) || EDITING || DRAWER_OID || MOBILE_NAV_OPEN) return false;
+  if (e.altKey || e.ctrlKey || e.metaKey || (e.shiftKey && !allowShift) || EDITING || DRAWER_OID || MOT.who || MOBILE_NAV_OPEN) return false;
   var combo = comboFromEvent(e);
   if (Object.keys(KEYMAP).some(function (id) { return KEYMAP[id] === combo; })) return false;
   if (SEL || (typeof SELSET !== "undefined" && SELSET.length)) return false;
@@ -1399,6 +1399,7 @@ function liveBusy() {
   if (a && a.isContentEditable) return true;
   if (LIVE.drag) return true;
   if (typeof EDITING !== "undefined" && EDITING) return true;
+  if (RAILBOX || RAILSEL.length > 1 && document.getElementById("ctxmenu")) return true;
   if ((typeof MARQ !== "undefined" && MARQ) || (typeof FILL !== "undefined" && FILL) || (typeof NOTEDRAG !== "undefined" && NOTEDRAG) ||
       (typeof ROWDRAG !== "undefined" && ROWDRAG) || (typeof BDRAG !== "undefined" && BDRAG)) return true;
   var m = document.getElementById("modal"); if (m && m.classList.contains("on")) return true;
@@ -1409,7 +1410,7 @@ function liveApply() {
   var ids = LIVE.ids; LIVE.pending = false; LIVE.ids = {};
   AUTOSTAGE_OFF = true;          // other people's new orders are not staged on this screen
   return reload().then(function () {
-    if (!DRAWER_OID) return;
+    if (!DRAWER_OID) { if (MOT.who) openDriverDay(MOT.who.t, MOT.who.d); return; }
     if (!order(DRAWER_OID)) { closeDrawer(); toast("That order was deleted by someone else", true); return; }
     if (ids[DRAWER_OID] || ids.__all) openOrder(DRAWER_OID);
   });
@@ -1501,7 +1502,7 @@ var OFF_LOCAL = {};   // "truck|date" -> { on, note, until }: a day off you just
 function buildOffDays() {
   OFFDAYS = {};
   (DB.truck_off_days || []).forEach(function (o) {
-    OFFDAYS[o.truck_id + "|" + String(o.off_date).slice(0, 10)] = o.note || "Off";
+    OFFDAYS[o.truck_id + "|" + String(o.off_date).slice(0, 10)] = o.note || "OFF";
   });
   Object.keys(OFF_LOCAL).forEach(function (k) {
     var l = OFF_LOCAL[k];
@@ -1836,7 +1837,7 @@ function loadVendor() {
 /* ── PDF extraction — ported from legacy/invoicing-local ─────────────────── */
 function pdfText(b64) {
   return loadVendor("pdfjs").then(function () {
-    return pdfjsLib.getDocument({ data: bytesFromB64(b64) }).promise;
+    return pdfjsLib.getDocument({ data: bytesFromB64(b64), isEvalSupported: false }).promise;
   }).then(function (pdf) {
     var jobs = [];
     for (var p = 1; p <= pdf.numPages; p++) jobs.push(pdf.getPage(p).then(function (pg) {
@@ -1879,7 +1880,7 @@ function pdfPageImage(pdf, pageNum) {
 function ocrPdf(b64, onProgress, opts) {
   opts = opts || {};
   return loadVendor("pdfjs").then(function () {
-    return pdfjsLib.getDocument({ data: bytesFromB64(b64) }).promise;
+    return pdfjsLib.getDocument({ data: bytesFromB64(b64), isEvalSupported: false }).promise;
   }).then(function (pdf) {
     return getOcrWorker().then(function (worker) {
       var last = opts.maxPages ? Math.min(pdf.numPages, opts.maxPages) : pdf.numPages;
@@ -1982,7 +1983,7 @@ function loadImageEl(src) {
 }
 function readInvoiceBands(b64) {
   return loadVendor("pdfjs").then(function () {
-    return pdfjsLib.getDocument({ data: bytesFromB64(b64) }).promise;
+    return pdfjsLib.getDocument({ data: bytesFromB64(b64), isEvalSupported: false }).promise;
   }).then(function (pdf) {
     return pdfPageImage(pdf, 1);
   }).then(loadImageEl).then(function (img) {
@@ -2056,7 +2057,7 @@ function invoiceCandidates(info) {
    text layer, so it's skipped on the OCR path. */
 function extractInvoiceInfo(b64) {
   return loadVendor("pdfjs").then(function () {
-    return pdfjsLib.getDocument({ data: bytesFromB64(b64) }).promise;
+    return pdfjsLib.getDocument({ data: bytesFromB64(b64), isEvalSupported: false }).promise;
   }).then(function (pdf) {
     return pdf.getPage(1).then(function (page) {
       return page.getTextContent().then(function (content) {
@@ -3049,6 +3050,9 @@ function setDrawerHtml(h) {
   // order-number bar going away, used to move every box under the mouse).
   var anchorY = keep && document.activeElement ? document.activeElement.getBoundingClientRect().top : null;
   d.innerHTML = h; DRAWER_SHOWN = DRAWER_OID;
+  // An order opened from a driver's ELD day: a button back to that day.
+  var dwX = MOT.who && DRAWER_OID && d.querySelector(".dw-hd #dw-close");
+  if (dwX) dwX.insertAdjacentHTML("beforebegin", '<button class="btn" data-motback>&larr; ' + esc(motWhoName()) + "</button>");
   if (top) { var nb = d.querySelector(".dw-body"); if (nb) nb.scrollTop = top; }
   if (keep) {
     var el = d.querySelectorAll(keep.sel)[keep.i];
@@ -3065,6 +3069,7 @@ function setDrawerHtml(h) {
 function closeDrawer() {
   $("#drawer").classList.remove("on"); $("#scrim").classList.remove("on");
   $("#drawer").setAttribute("aria-hidden", "true"); DRAWER_OID = null; DRAWER_SHOWN = null; ROUTE_SEL = null;
+  if (MOT.who) { MOT.who = null; motWhoMark(); }
   var sug = document.getElementById("loc-suggest-portal"); if (sug) sug.style.display = "none";
 }
 function packageDocs(oid) {
@@ -3276,18 +3281,27 @@ function reorderDatabaseColumns(grid, draggedRef, targetRef) {
       function () { return applyDatabaseColumnOrder(grid, after); });
   }).catch(function (err) { toast(err.message, true); reload(); });
 }
-/* OFF day: the truck's cells are red-striped (td.offday) and one bold "OFF"
-   sits in the middle slot of that day, centered — the same OFF on every
-   screen (Scheduler, Current Week, the drivers' and bag plant pages). */
+/* A day off: the truck's cells are red-striped (td.offday) and its word (OFF, PTO, or whatever was typed over it) sits in
+   the middle row of that day, centered, the same on every screen (Scheduler, Current Week, the drivers' and bag plant
+   pages). The word is the day's own note (truck_off_days.note), typed right in the cell (offDayType). */
+function offWord(t) { return window.Dept12OffWord(t); }   // "OFF" / "PTO" when that is all the text says, else ""
+function dayOffWord(truckDay) {
+  var note = String(OFFDAYS[truckDay] || "").trim();
+  // Days brought in from the old spreadsheets carry its own wording ("sheet2025: ..."): only OFF or PTO is shown from those.
+  var m = /^sheet\d{4}:\s*(.*)$/i.exec(note);
+  return offWord(m ? m[1] : note) || (m ? "" : note) || "OFF";
+}
+window.dept12DayOffWord = function (truckId, ds) { return OFFDAYS[truckId + "|" + ds] ? dayOffWord(truckId + "|" + ds) : ""; };   // for Publish
+function offMidSlot(ds) { return Math.ceil(Math.max(3, DAYSLOT[ds] || 0, DAYADD[ds] || 0) / 2); }
+function offLabelHtml(t) { return '<div class="off-label">' + esc(t) + "</div>"; }
 function offLabelFor(key) {
-  var p = key.split("|"), ds = p[1], slot = +p[2];
-  if (!OFFDAYS[p[0] + "|" + ds]) return "";
-  var n = Math.max(3, DAYSLOT[ds] || 0, DAYADD[ds] || 0);
-  return slot === Math.ceil(n / 2) ? '<div class="off-label">OFF</div>' : "";
+  var p = key.split("|"), day = p[0] + "|" + p[1];
+  return OFFDAYS[day] && +p[2] === offMidSlot(p[1]) ? offLabelHtml(dayOffWord(day)) : "";
 }
 /* One cell marked off (a partial day off): fmt.off on that cell's own schedule note, set from the right-click menu.
-   It gets the same stripes and OFF word as a whole day off, in that cell only, and publishes that way. */
-function cellIsOff(key) { var v = CELLS[key]; return !!(v && !v.oid && v.fmt && v.fmt.off); }
+   It gets the same stripes and word as a whole day off, in that cell only, and publishes that way. Typing just OFF or PTO in
+   an ordinary cell does the same (publish-schedule.js reads it the same way). */
+function cellIsOff(key) { var v = CELLS[key], f = (v && v.fmt) || {}; return !!(v && !v.oid && (f.off || (offWord(v.text) && !f.drop && !f.pick))); }
 function cellInner(key, drv) {
   var v = CELLS[key];
   if (!v) return offLabelFor(key);
@@ -3301,7 +3315,9 @@ function cellInner(key, drv) {
   var dOid = dropOf(key), dro = dOid && order(dOid);
   if (dro && drv) return dropChipHtml(dro, v.text, key);   // Current Week: one chip, the note inside, like the drivers' page
   var dropH = dro ? '<div class="drop-half">' + dropChipHtml(dro, "", key) + "</div>" : "";   // a Deliver (16-drops.js), under the typed text
-  if (v.fmt && v.fmt.off) return '<div class="off-label">' + esc((v.text || "").trim() || "OFF") + "</div>";
+  if (cellIsOff(key)) return offLabelHtml((v.text || "").trim() || "OFF");
+  // anything typed on a day off takes the day's own look; a cell that is only colored still shows the day's word
+  if (!dropH && OFFDAYS[key.split("|").slice(0, 2).join("|")]) return (v.text || "").trim() ? offLabelHtml(v.text.trim()) : offLabelFor(key);
   var fill = effFill(v), fm = v.fmt || {};
   var st = "";
   if (isHex(fm.text)) st += "color:" + fm.text + ";";
@@ -3410,36 +3426,72 @@ function schedWinInit() {
   /* One month of history above today, five ahead — today lands near the top. */
   SCHED_WIN = { start: addMonths(monthStart(t), -1), end: addMonths(monthStart(t), 5) };
 }
+/* What the Scheduler last drew, so a save or a live update changes only what is different on the board instead of building it all
+   again (schedRefresh): the header row, each day's shape (rows, weekend open or closed) and date cell, and every cell. */
+var SCHED_DRAWN = { head: "", days: {}, cells: {} }, SCHED_STALE = false;
+function schedDay(ds) {
+  var dow = new Date(ds + "T00:00:00Z").getUTCDay(), isWeekend = dow === 0 || dow === 6;
+  /* Saturday/Sunday are compact gray rows until activated or a load / typed note is on them (weekendOpen). A closed
+     weekend is one row, whatever colors are on its cells. */
+  var collapsed = isWeekend && !weekendOpen(ds);
+  var slots = collapsed ? Math.max(1, DAYADD[ds] || 0) : Math.max(3, DAYSLOT[ds] || 0, DAYADD[ds] || 0);
+  var dn = dayNote(ds);
+  return { slots: slots,
+    cls: (ds === TODAY ? "today " : "") + (ds < TODAY ? "past " : "") + (collapsed ? "weekend-collapsed" : "slotrow"),
+    head: '<td class="rowhd' + (dn ? " has-daynote" : "") +
+      '" rowspan="' + slots + '" id="row-' + ds + '"' + (dn ? ' title="' + esc([dn.text, dn.driver_text ? "For drivers: " + dn.driver_text : ""].filter(Boolean).join("\n")) + '"' : "") +
+      '><span class="dwk">' + DOW[dow] + '</span><br><span class="dnum">' + ds.slice(8) +
+      '</span><br><span class="trk">' + isoToMdy(ds) + "</span>" + holidayHtml(ds) +
+      (dn && dn.text ? '<div class="daynote-txt">' + esc(dn.text) + '</div>' : "") +
+      (dn && dn.driver_text ? '<div class="daynote-txt daynote-drv"><span>Drivers</span>' + esc(dn.driver_text) + '</div>' : "") + "</td>" };
+}
+// One Scheduler cell as it should look now (tid: a truck, or the outside-carrier lane).
+function schedCellNow(tid, ds, s) {
+  var key = cellKey(tid, ds, s);
+  return tid === CARRIER_TID ? schedCellHtml(key, null, false, "carriercell") : schedCellHtml(key, OFFDAYS[tid + "|" + ds]);
+}
+function schedLanes() { return DB.trucks.map(function (t) { return t.id; }).concat([CARRIER_TID]); }
+/* One day's rows; what it draws is noted in SCHED_DRAWN. */
+function schedDayHtml(ds) {
+  var day = schedDay(ds), lanes = schedLanes(), h = "";
+  SCHED_DRAWN.days[ds] = { shape: day.slots + "|" + day.cls, head: day.head };
+  for (var s = 1; s <= day.slots; s++) {
+    h += '<tr class="' + day.cls + (s === 1 ? " dstart" : "") + '">' + (s === 1 ? day.head : "");
+    lanes.forEach(function (tid) { h += (SCHED_DRAWN.cells[cellKey(tid, ds, s)] = schedCellNow(tid, ds, s)); });
+    h += "</tr>";
+  }
+  return h;
+}
 /* HTML for one month's rows (a month header + its day/slot rows). */
 function schedMonthHtml(mStart) {
   var y = mStart.getUTCFullYear(), mo = mStart.getUTCMonth(), cols = DB.trucks.length + 1;
   var h = '<tr class="monthrow"><td colspan="' + (cols + 1) + '">' + MON[mo] + " " + y + "</td></tr>";
-  var d = new Date(Date.UTC(y, mo, 1));
-  while (d.getUTCMonth() === mo) {
-    var ds = iso(d), dow = d.getUTCDay(), isWeekend = dow === 0 || dow === 6;
-    /* Saturday/Sunday are compact gray rows until activated or a load / typed note is on them (weekendOpen). A closed
-       weekend is one row, whatever colors are on its cells. */
-    var wkOpen = isWeekend && weekendOpen(ds), collapsed = isWeekend && !wkOpen;
-    var slots = collapsed ? Math.max(1, DAYADD[ds] || 0) : Math.max(3, DAYSLOT[ds] || 0, DAYADD[ds] || 0);
-    for (var s = 1; s <= slots; s++) {
-      h += '<tr class="' + (ds === TODAY ? "today " : "") + (ds < TODAY ? "past " : "") +
-        (collapsed ? "weekend-collapsed" : "slotrow") + (s === 1 ? " dstart" : "") + '">';
-      if (s === 1) { var dn = dayNote(ds); h += '<td class="rowhd' + (dn ? " has-daynote" : "") +
-        '" rowspan="' + slots + '" id="row-' + ds + '"' + (dn ? ' title="' + esc([dn.text, dn.driver_text ? "For drivers: " + dn.driver_text : ""].filter(Boolean).join("\n")) + '"' : "") +
-        '><span class="dwk">' + DOW[dow] + '</span><br><span class="dnum">' + ds.slice(8) +
-        '</span><br><span class="trk">' + isoToMdy(ds) + "</span>" + holidayHtml(ds) +
-        (dn && dn.text ? '<div class="daynote-txt">' + esc(dn.text) + '</div>' : "") +
-        (dn && dn.driver_text ? '<div class="daynote-txt daynote-drv"><span>Drivers</span>' + esc(dn.driver_text) + '</div>' : "") + "</td>"; }
-      DB.trucks.forEach(function (t) {
-        var key = cellKey(t.id, ds, s), off = OFFDAYS[t.id + "|" + ds];
-        h += schedCellHtml(key, off);
-      });
-      h += schedCellHtml(cellKey(CARRIER_TID, ds, s), null, false, "carriercell");
-      h += "</tr>";
-    }
-    d.setUTCDate(d.getUTCDate() + 1);
-  }
+  for (var d = new Date(Date.UTC(y, mo, 1)); d.getUTCMonth() === mo; d.setUTCDate(d.getUTCDate() + 1)) h += schedDayHtml(iso(d));
   return h;
+}
+/* Brings the board that is already on screen up to date, touching only the days and cells that differ (no flash, the scroll
+   position and the selected cell stay). False when the trucks themselves changed: then it has to be built again. */
+function schedRefresh() {
+  if (!schedNode || schedHeadHtml() !== SCHED_DRAWN.head) return false;
+  var lanes = schedLanes();
+  [].forEach.call(schedNode.querySelectorAll("td.rowhd"), function (td) {
+    var ds = td.id.slice(4), was = SCHED_DRAWN.days[ds] || {}, day = schedDay(ds), tr = td.parentNode;
+    if (was.shape !== day.slots + "|" + day.cls) {
+      var old = [], n = td.rowSpan || 1;
+      for (var x = tr; x && n > 0; x = x.nextElementSibling, n--) old.push(x);
+      tr.insertAdjacentHTML("beforebegin", schedDayHtml(ds));
+      old.forEach(function (r) { r.remove(); });
+      return;
+    }
+    if (was.head !== day.head) { was.head = day.head; td.outerHTML = day.head; }
+    for (var s = 1; s <= day.slots && tr; s++, tr = tr.nextElementSibling) {
+      for (var i = 0; i < lanes.length; i++) {
+        var key = cellKey(lanes[i], ds, s);
+        if (SCHED_DRAWN.cells[key] !== schedCellNow(lanes[i], ds, s)) repaintTd(tr.cells[i + (s === 1 ? 1 : 0)], key);
+      }
+    }
+  });
+  return true;
 }
 /* Months resident in the DOM at once before the far edge gets pruned. The
    window only ever grew before this (found live, 2026-09-12): scrolling
@@ -3496,10 +3548,8 @@ function onSchedScroll(e) {
     schedBusy = false;
   }
 }
-function buildScheduler() {
-  if (!SCHED_WIN) schedWinInit();
-  var cols = DB.trucks.length + 1;
-  var h = '<table class="grid" id="sched-table" style="width:' + (88 + cols * PREFS.colWidth) + 'px"><thead><tr>' +
+function schedHeadHtml() {
+  var h = '<table class="grid" id="sched-table" style="width:' + (88 + (DB.trucks.length + 1) * PREFS.colWidth) + 'px"><thead><tr>' +
        '<th class="corner"><span class="lbl">Date</span></th>';
   DB.trucks.forEach(function (t) {
     h += '<th class="trkcol' + dcClass(t) + '" draggable="true" data-truckid="' + t.id + '" style="' + dcStyle(t) + 'width:var(--col-w,150px)">' +
@@ -3507,8 +3557,12 @@ function buildScheduler() {
   });
   // Outside-carrier lane (D115) is always last, not part of DB.trucks and
   // not draggable — it's not a real truck to reorder among the fleet.
-  h += '<th class="trkcol carriercol" style="width:var(--col-w,150px)">' + carrierColHeader() + "</th>";
-  h += '</tr></thead><tbody id="sched-body">';
+  return h + '<th class="trkcol carriercol" style="width:var(--col-w,150px)">' + carrierColHeader() + "</th></tr></thead>";
+}
+function buildScheduler() {
+  if (!SCHED_WIN) schedWinInit();
+  SCHED_DRAWN = { head: schedHeadHtml(), days: {}, cells: {} };
+  var h = SCHED_DRAWN.head + '<tbody id="sched-body">';
   for (var m = new Date(SCHED_WIN.start); m < SCHED_WIN.end; m = addMonths(m, 1)) h += schedMonthHtml(m);
   h += "</tbody></table>";
   var wrap = document.createElement("div");
@@ -3536,16 +3590,21 @@ function repaintCell(key) {
     // a load onto a previously-empty Driver Tabs cell, or dragging one out
     // of a Driver Tabs cell, needed a full page reload to show correctly.
     if (td.classList.contains("dv-cell")) { repaintDvSlot(key); return; }
-    var c = td.querySelector(".cell");
-    if (c) { c.innerHTML = cellInner(key, !!td.closest(".cw-drv")); c.style.cssText = cellBorderCss(CELLS[key]); }
-    var p = key.split("|"), cv = CELLS[key], off = OFFDAYS[p[0] + "|" + p[1]];
-    var cellOff = cellIsOff(key);
-    var fill = (cv && !cv.oid && !cellOff) ? effFill(cv) : "";
-    td.classList.toggle("offday", !!off || cellOff);
-    if (off) td.setAttribute("title", off); else td.removeAttribute("title");
-    td.style.background = "";                    // clear any prior shorthand
-    td.style.backgroundColor = fill || "";       // background-color keeps CSS background-clip (D73)
+    repaintTd(td, key);
   });
+}
+// One table cell (Scheduler or Current Week) drawn again in place.
+function repaintTd(td, key) {
+  var c = td.querySelector(".cell");
+  if (c) { c.innerHTML = cellInner(key, !!td.closest(".cw-drv")); c.style.cssText = cellBorderCss(CELLS[key]); }
+  var p = key.split("|"), cv = CELLS[key], off = OFFDAYS[p[0] + "|" + p[1]];
+  var cellOff = cellIsOff(key);
+  var fill = (cv && !cv.oid && !cellOff) ? effFill(cv) : "";
+  td.classList.toggle("offday", !!off || cellOff);
+  if (off) td.setAttribute("title", off); else td.removeAttribute("title");
+  td.style.background = "";                    // clear any prior shorthand
+  td.style.backgroundColor = fill || "";       // background-color keeps CSS background-clip (D73)
+  if (schedNode && schedNode.contains(td)) SCHED_DRAWN.cells[key] = schedCellNow(p[0], p[1], p[2]);
 }
 /* Older history — 2025 spreadsheet loads/orders and Scheduler notes from
    before DB.history_cutoff (~90 days back) — isn't part of the first load, to
@@ -3777,7 +3836,7 @@ function pubItems(p, raw) {
     (rows || []).forEach(function (r) {
       var key = (t.truck_id || "") + "|" + r.date + "|" + r.slot, oid = oidAt[key];
       if (oid) { out.loads[oid] = (out.loads[oid] ? out.loads[oid] + "~" : "") + key + "|" + (r.color || "") + "|" + core(oid, r.chip); return; }
-      if (r.off) { out.cells["off|" + (t.truck_id || "") + "|" + r.date] = "OFF"; return; }
+      if (r.off) { out.cells["off|" + (t.truck_id || "") + "|" + r.date] = r.chip || "OFF"; return; }
       if (r.chip || r.color || r.off_cell || r.po_number || r.delivery_number)
         out.cells[key] = JSON.stringify([r.chip || "", r.color || "", !!r.off_cell, r.po_number || "", r.delivery_number || ""]);
     });
@@ -4309,8 +4368,8 @@ function vDriverView() {
     h += '<div class="day-bar' + (ds === TODAY ? " today" : "") + '" id="d-' + ds + '"><span class="dwk">' + DOW[day.getUTCDay()] +
       '</span><span class="dnum">' + isoToMdy(ds) + "</span>" + (holidayOf(ds) ? '<span class="holiday-tag">' + esc(holidayOf(ds)) + "</span>" : "") + (ds === TODAY ? '<span class="today-tag">Today</span>' : "") +
       (dayNote(ds) && dayNote(ds).driver_text ? '<div class="day-note">' + esc(dayNote(ds).driver_text) + "</div>" : "") + "</div>";
-    if (OFFDAYS[dvTruck.id + "|" + ds]) {   // a day off: every row of the day says OFF, each under its own time label
-      for (var so = 1, nO = Math.max(3, DAYSLOT[ds] || 0); so <= nO; so++) h += '<div class="off-cell off-hatch" data-slot="' + (window.Dept12SlotName ? window.Dept12SlotName(so - 1, nO) : "") + '"><div class="off-label">OFF</div></div>';
+    if (OFFDAYS[dvTruck.id + "|" + ds]) {   // a day off: every row of the day says OFF (or PTO, ...), each under its own time label
+      for (var so = 1, nO = Math.max(3, DAYSLOT[ds] || 0); so <= nO; so++) h += '<div class="off-cell off-hatch" data-slot="' + (window.Dept12SlotName ? window.Dept12SlotName(so - 1, nO) : "") + '">' + offLabelHtml(dayOffWord(dvTruck.id + "|" + ds)) + "</div>";
       continue;
     }
     // 3 rows, or as many as the day has on the Scheduler (a 4th row shows here and on the driver's own page).
@@ -4372,6 +4431,40 @@ function canDeleteOrder(o) {
   if (o.is_transfer) return true;
   if (o.kind === "internal") return !(o.rexius_order_no && o.delivery_date);
   return !o.billed_date;
+}
+/* Cancel or delete several orders at once (the trackers' picked rows, the picked loads in Staging): asks first, skips the ones
+   that can't be, and says so. after runs once they are done, before the redraw. */
+function ordersManyRun(ids, route, body, word, after) {
+  var fail = 0, why = "";
+  Promise.all(ids.map(function (id) {
+    return api(route, Object.assign({ id: id }, body)).catch(function (err) { fail++; why = err.message; });
+  })).then(function () {
+    STAGED = STAGED.filter(function (id) { return ids.indexOf(id) < 0; });
+    if (word === "deleted" && DRAWER_OID && ids.indexOf(DRAWER_OID) >= 0) closeDrawer();
+    if (after) after();
+    return reload();
+  }).then(function () {
+    var ok = ids.length - fail;
+    toast(ok + " order" + (ok === 1 ? "" : "s") + " " + word + (fail ? " · " + fail + " could not be " + word + ": " + why : ""), fail > 0);
+  }).catch(function (err) { toast(err.message, true); });
+}
+function ordersDeleteAsk(sel, after) {
+  var ids = sel.filter(function (id) { var o = order(id); return o && canDeleteOrder(o); }), skipped = sel.length - ids.length;
+  if (!ids.length) { toast("Those stay on file: billed external orders and delivered bag orders with an order number can't be deleted", true); return; }
+  var delivered = ids.filter(function (id) { return order(id).delivery_date; }).length;
+  confirmModal("Permanently delete " + ids.length + " order" + (ids.length > 1 ? "s" : "") +
+    "? Scheduler placement and attached documents are also deleted. This cannot be undone." +
+    (delivered ? " " + delivered + (delivered > 1 ? " of them are" : " of them is") + " already delivered." : "") +
+    (skipped ? " (" + skipped + " selected order" + (skipped > 1 ? "s stay" : " stays") + " on file because billed external orders and delivered bag orders with an order number can't be deleted.)" : ""),
+    function () { ordersManyRun(ids, "order/delete", {}, "deleted", after); }, "Delete " + ids.length + " Order" + (ids.length > 1 ? "s" : ""));
+}
+function ordersCancelAsk(sel, after) {
+  var ids = sel.filter(function (id) { var o = order(id); return o && canCancelOrder(o); }), skipped = sel.length - ids.length;
+  if (!ids.length) { toast("Selected orders can't be cancelled (already cancelled, delivered, or billed)", true); return; }
+  confirmModal("Cancel " + ids.length + " order" + (ids.length > 1 ? "s" : "") + "? You can restore them later." +
+    (skipped ? " (" + skipped + " selected order" + (skipped > 1 ? "s" : "") + " can't be cancelled and will be skipped.)" : ""),
+    function () { ordersManyRun(ids, "order/cancel", { cancelled: true }, "cancelled", after); },
+    "Cancel " + ids.length + " Order" + (ids.length > 1 ? "s" : ""), false, "Never Mind");
 }
 function trackerOpenTh() {
   return '<th class="tracker-open-col"><span class="tracker-open-head" role="img" aria-label="Open order panel" title="Open order panel">' +
@@ -5230,18 +5323,88 @@ function empBusy() {
 function spareDriversHtml() {
   empEnsure();
   var list = (DB.drivers || []).filter(function (d) { return d.active !== false && !d.truck; });
-  if (!list.length || EMP.ok === false) return "";
+  if (!list.length) return "";
   var open = (DB.trucks || []).filter(function (t) { return !t.driver_id; });
   return '<div class="fleet-spare"><h3>Drivers without a truck</h3>' +
     '<div class="row hdr"><span>Full Name</span><span>Employee #</span><span>Phone</span><span>Truck</span><span></span></div>' +
     list.map(function (d) {
-      return '<div class="row"><input data-sparename="' + esc(d.id) + '" value="' + esc(d.full_name) + '" aria-label="Full name"><div>' + empInput(d.id, "no") + "</div><div>" + empInput(d.id, "phone") + "</div>" +
+      return '<div class="row"><input data-sparename="' + esc(d.id) + '" data-fleetdrv="' + esc(d.id) + '"' + (FLEETSEL === d.id ? ' class="drv-pick"' : "") + ' value="' + esc(d.full_name) + '" aria-label="Full name"><div>' + empInput(d.id, "no") + "</div><div>" + empInput(d.id, "phone") + "</div>" +
         '<select data-sparetruck="' + esc(d.id) + '" data-name="' + esc(d.full_name) + '" aria-label="Put on a truck"><option value="">No truck</option>' +
         open.map(function (t) { return '<option value="' + esc(t.id) + '">Truck ' + esc(t.number) + "</option>"; }).join("") + "</select>" +
         '<span class="btns"><button class="btn sm" type="button" data-driveractive="' + esc(d.id) + '" data-to="0" data-name="' + esc(d.full_name) + '">Make Inactive</button>' +
         '<button class="btn del sm" type="button" data-deldriver="' + esc(d.id) + '" data-name="' + esc(d.full_name) + '">Delete</button></span></div>';
     }).join("") + "</div>";
 }
+/* ── Moving drivers between trucks (Database > Drivers) ───────────────────────────────────────────────────
+   Click a driver's name (in a truck's row or under "Drivers without a truck") and the two buttons at the top right work on
+   that driver: Take Out Of Truck, and Move To Truck (an open truck, or another driver's: two drivers in trucks trade, and a
+   driver without one takes the truck while the other goes without). Each is one undo step. The name box still renames. */
+var FLEETSEL = "";
+function fleetDriver() { return FLEETSEL ? (DB.drivers || []).filter(function (d) { return d.id === FLEETSEL && d.active !== false; })[0] || null : null; }
+function fleetTruckOf(driverId) { return (DB.trucks || []).filter(function (t) { return t.driver_id === driverId; })[0] || null; }
+function fleetButtonsHtml() {
+  var d = fleetDriver();
+  return '<button class="btn sm" type="button" id="drv-out"' + (d && fleetTruckOf(d.id) ? "" : " disabled") + ' title="Click a driver\'s name first">Take Out Of Truck</button>' +
+    '<button class="btn sm" type="button" id="drv-move"' + (d ? "" : " disabled") + ' title="Click a driver\'s name first">Move To Truck</button>';
+}
+function fleetPick(id) {
+  if (FLEETSEL === id) return;
+  FLEETSEL = id;
+  [].forEach.call(document.querySelectorAll("[data-fleetdrv]"), function (i) { i.classList.toggle("drv-pick", i.dataset.fleetdrv === id); });
+  var d = fleetDriver(), out = $("#drv-out"), mv = $("#drv-move");
+  if (out) out.disabled = !(d && fleetTruckOf(d.id));
+  if (mv) mv.disabled = !d;
+}
+/* Puts each truck's driver as listed ([{ truck, driver }], driver null = nobody): trucks being emptied first, one at a time.
+   If one can't be saved, the trucks already changed go back to who they had. */
+function fleetSet(want, label, done) {
+  var was = want.map(function (w) { var t = truckById(w.truck); return { truck: w.truck, driver: (t && t.driver_id) || null }; });
+  var run = function (list) {
+    return serial(list.filter(function (w) { return !w.driver; }).concat(list.filter(function (w) { return w.driver; })),
+      function (w) { return api("assign-truck", { truck_id: w.truck, driver_id: w.driver }); });
+  };
+  return run(want).then(reload, function (err) {
+    return run(was).catch(function () {}).then(reload).then(function () { throw err; });
+  }).then(function () {
+    toast(done);
+    histPush(label, function () { return run(was).then(reload); }, function () { return run(want).then(reload); });
+  }).catch(function (err) { toast(err.message, true); });
+}
+function fleetPut(driverId, truckId) {
+  var d = (DB.drivers || []).filter(function (x) { return x.id === driverId; })[0], from = fleetTruckOf(driverId), to = truckById(truckId);
+  if (!d || !to || (from && from.id === to.id)) return Promise.resolve();
+  var other = to.driver_id ? to.driver_name : "", want = [{ truck: to.id, driver: d.id }];
+  if (from) want.push({ truck: from.id, driver: to.driver_id || null });
+  return fleetSet(want, other && from ? "swap drivers" : "move driver", d.full_name + " is in truck " + to.number +
+    (other ? (from ? ", " + other + " is in truck " + from.number : ". " + other + " has no truck now") : ""));
+}
+function fleetOut(driverId) {
+  var t = fleetTruckOf(driverId); if (!t) return Promise.resolve();
+  return fleetSet([{ truck: t.id, driver: null }], "take driver out of truck", t.driver_name + " is out of truck " + t.number + ", under Drivers without a truck");
+}
+function fleetMoveMenu(btn) {
+  var d = fleetDriver(); if (!d) return;
+  var from = fleetTruckOf(d.id), r = btn.getBoundingClientRect();
+  var list = (DB.trucks || []).filter(function (t) { return !from || t.id !== from.id; });
+  var items = list.filter(function (t) { return !t.driver_id; }).concat(list.filter(function (t) { return t.driver_id; })).map(function (t) {
+    return { label: "Truck " + t.number + (!t.driver_id ? " (open)" : from ? ": swap with " + t.driver_name : ": take " + t.driver_name + "'s place"),
+      run: function () { fleetPut(d.id, t.id); } };
+  });
+  if (items.length) openMenu(r.left, r.bottom + 4, items); else toast("No other truck to move to", true);
+}
+document.addEventListener("focusin", function (e) { var i = e.target.closest && e.target.closest("[data-fleetdrv]"); if (i) fleetPick(i.dataset.fleetdrv); });
+document.addEventListener("pointerdown", function (e) {
+  if (!FLEETSEL || !e.target.closest || e.target.closest("[data-fleetdrv],#drv-out,#drv-move,#ctxmenu,#modal")) return;
+  fleetPick("");
+});
+// Pressing a button keeps the cursor in the name box until the click, so a waiting redraw can't take the button away first.
+document.addEventListener("mousedown", function (e) { if (e.target.closest && e.target.closest("#drv-out,#drv-move")) e.preventDefault(); });
+document.addEventListener("click", function (e) {
+  var b = e.target.closest && e.target.closest("#drv-out,#drv-move"); if (!b || b.disabled) return;
+  if (b.id === "drv-move") fleetMoveMenu(b);
+  var ae = document.activeElement; if (ae && ae.dataset && ae.dataset.fleetdrv) ae.blur();   // saves a name being typed, and lets the page redraw
+  if (b.id === "drv-out") fleetOut(FLEETSEL);
+});
 /* Former drivers: Active = false. They drop out of the normal load, so this list reads them separately. Their orders and Scheduler history stay on file; they
    can no longer open the driver page (the employee number check only finds active drivers). "Last day" is when their last truck assignment ended. */
 var FORMER = { list: null, loading: false };
@@ -5332,7 +5495,7 @@ function fieldCell(f, ctx) {
     if (!t6.driver_id) return '<td><div class="cell" style="color:var(--ink-3)">—</div></td>';
     return '<td><div class="cell">' + empInput(t6.driver_id, "phone") + "</div></td>";
   }
-  if (f.ui === "truckdriver") { var t2 = ctx.trucks.obj; return '<td><div class="cell"><input class="cell-i" list="fleetdrivers" data-truckdriver="' + ctx.trucks.id + '" value="' + esc(t2.driver_name || "") + '"></div></td>'; }
+  if (f.ui === "truckdriver") { var t2 = ctx.trucks.obj; return '<td><div class="cell"><input class="cell-i' + (t2.driver_id && FLEETSEL === t2.driver_id ? " drv-pick" : "") + '" list="fleetdrivers"' + (t2.driver_id ? ' data-fleetdrv="' + esc(t2.driver_id) + '"' : "") + ' data-truckdriver="' + ctx.trucks.id + '" value="' + esc(t2.driver_name || "") + '"></div></td>'; }
   if (f.ui === "color") {
     // Fleet's driver color lives on `drivers`, reached through the truck's
     // CURRENT driver_id — the row context has no `ctx.drivers` slot, so this
@@ -5574,7 +5737,7 @@ function vBuiltin(ent) {
   var h = toolbarHtml(ent.name, {
     secondary: (srtFld ? '<button class="btn sm active" data-sortsave="' + gk + '" title="Make this the saved row order for everyone">Save Order</button>' +
         '<button class="btn sm" data-sortclear="' + gk + '" title="Back to the normal order">Clear Sort</button>' : "") +
-      archiveViewButton + rowAction,
+      archiveViewButton + rowAction + (slug === "fleet" ? fleetButtonsHtml() : ""),
     primary: addBtn
   });
   if (slug === "fleet") {
@@ -5954,18 +6117,69 @@ function motTkTable(day) {
     '<th class="n" style="width:80px">Time In</th><th class="n" style="width:80px">Time Out</th></tr></thead><tbody>';
   motTkRows(day).forEach(function (x) {
     var r = x.r;
-    h += "<tr><td>" + (x.who ? esc(x.who) : '<span class="mute">—</span>') + "</td><td><b>" + esc(x.t) + "</b></td>" +
+    h += '<tr data-motwho="' + esc(x.t) + "|" + day + '"' + (motWhoIs(x.t, day) ? ' class="sel"' : "") + '><td><button type="button" class="tk-name">' + esc(x.who || "No driver") + "</button></td><td><b>" + esc(x.t) + "</b></td>" +
       '<td class="n">' + odo(r.start_odo) + '</td><td class="n">' + odo(r.end_odo) + '</td><td class="n">' + Math.round(Number(r.miles) * 10) / 10 + "</td>" +
       '<td class="n">' + motFmtTime(r.first_on) + '</td><td class="n">' + motFmtTime(r.last_off) + "</td></tr>";
   });
   return h + "</tbody></table></div>";
+}
+/* Finished days in these dates that were pulled and on which no truck moved. Hidden unless Show Inactive Days is on (kept on this
+   computer); a day that isn't pulled yet always shows, since nobody knows yet. */
+function motIdleDays(r) {
+  var last = motYesterday();
+  return motDaysBetween(r.from, r.to > last ? last : r.to).filter(function (d) { return MOT.pulled[d] && !motTkRows(d).some(function (x) { return motNum(x.r.miles) > 0; }); });
+}
+function motIdleShown() {
+  if (MOT.idle == null) { try { MOT.idle = localStorage.getItem("dept12MotIdle") === "show"; } catch (e) { MOT.idle = false; } }
+  return MOT.idle;
+}
+/* --- one driver's day in the side window: click a name on Timekeeping. The ELD's numbers, then what was on that truck's row of the
+   Scheduler that day, drawn the same (loads, Load / Deliver halves, typed notes), and any order delivered that day that sat on another day.
+   Click a load to open it; the order's window then has a button back to the driver (setDrawerHtml, 03-drawer-billing.js). --- */
+function motWhoIs(t, d) { return !!MOT.who && MOT.who.t === String(t) && MOT.who.d === d; }
+function motWhoName() { var r = MOT.who && motRow(MOT.who.t, MOT.who.d); return (r && r.drivers) || (MOT.who ? motTruckDriver(MOT.who.t) || "Truck " + MOT.who.t : ""); }
+function motWhoMark() {
+  [].forEach.call(document.querySelectorAll("tr[data-motwho]"), function (tr) { var p = tr.dataset.motwho.split("|"); tr.classList.toggle("sel", motWhoIs(p[0], p[1])); });
+}
+function motWhoLoads(t, d) {
+  var trk = (DB.trucks || []).filter(function (x) { return String(x.number) === String(t); })[0], seen = {}, h = "";
+  // the chip as drawn on the Scheduler, minus dragging and its own click
+  var put = function (label, oid, html) {
+    html = html.replace(/ draggable="true"| data-oid="[^"]*"| data-half="[^"]*"/g, "").replace(/ title="[^"]*"/, "");
+    h += '<span class="slot">' + label + "</span>" + (oid ? '<div class="tk-load" role="button" tabindex="0" data-motorder="' + esc(oid) + '" title="Open this order">' + html + "</div>" : '<div class="tk-note">' + html + "</div>");
+  };
+  for (var s = 1, n = Math.max(3, DAYSLOT[d] || 0); trk && s <= n; s++) {
+    var key = cellKey(trk.id, d, s), v = CELLS[key], lab = window.Dept12SlotName ? window.Dept12SlotName(s - 1, n) : ""; if (!v || cellIsOff(key)) continue;
+    var o = v.oid && order(v.oid), half = dropOf(key), ho = half && order(half);
+    if (o) { seen[o.id] = 1; put(lab, o.id, cellInner(key).replace(/ data-from="[^"]*"/, "")); }
+    else if (ho) { seen[ho.id] = 1; put(lab, ho.id, dropChipHtml(ho, v.text, key)); }
+    else if (String(v.text || "").trim()) put(lab, "", esc(v.text.trim()));
+  }
+  motOrdersFor(t, d).forEach(function (o) { if (!seen[o.id]) put("Delivered", o.id, drawerChipMarkup(o)); });
+  return h;
+}
+function openDriverDay(t, d) {
+  var r = motRow(t, d); if (!r) { closeDrawer(); return; }
+  DRAWER_OID = null; MOT.who = { t: String(t), d: d };
+  var odo = function (v) { return v != null ? Number(v).toLocaleString() : "—"; }, hrs = motNum(r.hours), loads = motWhoLoads(t, d);
+  setDrawerHtml('<div class="dw-hd"><div style="flex:1"><h2 id="dw-title">' + esc(motWhoName()) + '</h2><div class="sub">' + esc(fmtLongDay(d)) + " · Truck " + esc(t) + "</div></div>" +
+    '<button class="btn" id="dw-close">Close</button></div><div class="dw-body"><div class="tk-facts">' +
+    [["Time In", motFmtTime(r.first_on)], ["Time Out", motFmtTime(r.last_off)], ["Hours", hrs != null ? (Math.round(hrs * 10) / 10).toFixed(1) : "—"],
+      ["Miles", (Math.round(Number(r.miles) * 10) / 10).toLocaleString()], ["Odometer In", odo(r.start_odo)], ["Odometer Out", odo(r.end_odo)]]
+      .map(function (x) { return '<div class="mot-tile"><i>' + x[0] + "</i><b>" + x[1] + "</b></div>"; }).join("") + "</div>" +
+    (loads ? '<div class="tk-day">' + loads + "</div>" : '<div class="mute">No loads on this truck that day.</div>') + "</div>");
+  $("#drawer").classList.add("on"); $("#scrim").classList.add("on"); $("#drawer").setAttribute("aria-hidden", "false");
+  motWhoMark();
 }
 function motTkHtml(r) {
   var last = motYesterday(), done = motDaysBetween(r.from, r.to > last ? last : r.to).reverse(), h = "";
   if (!done.length) return '<div class="mot-wkempty mot-pad">Today isn\'t finished yet.</div>';
   var missing = done.filter(function (d) { return !MOT.pulled[d]; });
   if (missing.length) h += '<div class="note-bar mot-miss">' + missing.length + " finished day" + (missing.length === 1 ? " isn't" : "s aren't") + " pulled from ELD yet.</div>";
+  var idle = {}; if (!motIdleShown()) motIdleDays(r).forEach(function (d) { idle[d] = 1; });
+  if (done.every(function (d) { return idle[d]; })) return h + '<div class="mot-wkempty mot-pad">No trucks ran on these dates.</div>';
   done.forEach(function (d) {
+    if (idle[d]) return;
     var rows = MOT.pulled[d] ? motTkRows(d) : [];
     h += '<div class="mot-dayh"><b>' + esc(fmtLongDay(d)) + "</b></div>" +
       (rows.length ? motTkTable(d) : '<div class="mot-wkempty">' + (MOT.pulled[d] ? "No trucks ran." : "Not pulled yet.") + "</div>");
@@ -5989,9 +6203,11 @@ function vMotive() {
     seg + '<select class="mot-per" data-motper aria-label="Dates">' + MOT_PER.map(function (p) { return '<option value="' + p[0] + '"' + (MOT.per === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + "</select>" +
     '<input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate data-motfrom class="rpt-date" data-last-iso="' + r.from + '" value="' + esc(isoToMdy(r.from)) + '">' +
     '<span class="lbl">to</span><input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate data-motto class="rpt-date" data-last-iso="' + r.to + '" value="' + esc(isoToMdy(r.to)) + '">';
+  var nIdle = !day && MOT.mode === "daily" ? motIdleDays(r).length : 0;
   var h = toolbarHtml("ELD", {
     className: "orders-toolbar rpt-toolbar mot-toolbar", context: ctx,
-    secondary: '<button class="btn sm" data-mot="all" title="Every truck-day saved from ELD, all the data, as one CSV">Download All ELD</button>',
+    secondary: (nIdle ? '<button class="btn sm" data-motidle>' + (motIdleShown() ? "Hide" : "Show") + " Inactive Days (" + nIdle + ")</button>" : "") +
+      '<button class="btn sm" data-mot="all" title="Every truck-day saved from ELD, all the data, as one CSV">Download All ELD</button>',
     primary: '<button class="btn pri sm" data-mot="pull">Pull From ELD</button>'
   });
   h += '<div class="grid-wrap rpt-page mot-page">' + (MOT.err ? '<div class="note-bar">' + esc(MOT.err) + "</div>" : "");
@@ -6037,11 +6253,18 @@ document.addEventListener("click", function (e) {
   if (mc) { MOT.cell = MOT.cell === mc.dataset.motcell ? "" : mc.dataset.motcell; render(); return; }
   var mo = e.target.closest && e.target.closest("[data-motorder]");
   if (mo) { openOrder(mo.dataset.motorder); return; }
+  if (e.target.closest && e.target.closest("[data-motback]") && MOT.who) { openDriverDay(MOT.who.t, MOT.who.d); return; }
+  var wh = e.target.closest && e.target.closest("tr[data-motwho]");
+  if (wh) { var wp = wh.dataset.motwho.split("|"); openDriverDay(wp[0], wp[1]); return; }
+  if (e.target.closest && e.target.closest("[data-motidle]")) { MOT.idle = !motIdleShown(); try { localStorage.setItem("dept12MotIdle", MOT.idle ? "show" : ""); } catch (x) { /* not saved on this device */ } render(); return; }
   var op = e.target.closest && e.target.closest("[data-motopen]");
   if (op) { MOT.open[op.dataset.motopen] = !MOT.open[op.dataset.motopen]; render(); return; }
   var mm = e.target.closest && e.target.closest("[data-motmode]");
   if (mm) { MOT.mode = mm.dataset.motmode; MOT.cell = ""; try { localStorage.setItem("dept12MotMode", MOT.mode); } catch (x) { /* not saved on this device */ } render(); return; }
   if (e.target.closest && e.target.closest('[data-mot="back"]')) { MOT.view = "range"; MOT.pick = null; motCalClose(); render(); }
+});
+document.addEventListener("keydown", function (e) {   // a load in the driver's window with the keyboard
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches(".tk-load[data-motorder]")) { e.preventDefault(); openOrder(e.target.dataset.motorder); }
 });
 document.addEventListener("change", function (e) {
   if (e.target.matches && e.target.matches("select[data-motper]")) {
@@ -6737,10 +6960,10 @@ function vTransfers() {
     if (settled.length) {
       h += trackerCollapseToggleRow("trf-settled", "Marked Done", plural(settled.length, "row"), TRF_COLS, "tc-month");
       if (OPEN["trf-settled"]) settled.forEach(function (o, k) {
-        var lab2 = syncOrderLabel(o);
+        var lab2 = syncOrderLabel(o), ed2 = trfEditCells(o.id, motNum(o.miles) != null ? o.miles : "", motNum(o.internal_freight_amount) || 0, true);
         h += trfCells(k + 1, { cls: "trf-row trf-held", oid: o.id, no: o.is_transfer ? (o.transfer_no || "") : (o.rexius_order_no || ""), type: o.is_transfer ? "Internal Freight" : "Bag Order",
           dept: o.is_transfer ? (o.transfer_department_name || "") : trfDept(o.department), who: o.is_transfer ? (o.notes || "") : (lab2[1] || ""), truck: o.truck_number || "", date: String(o.delivery_date || "").slice(0, 10),
-          miles: motNum(o.miles) || 0, amount: motNum(o.internal_freight_amount) || 0,
+          milesHtml: ed2.milesHtml, amtHtml: ed2.amtHtml,
           batchHtml: '<td class="trf-undo"><button class="btn sm" data-trfunsettle="' + o.id + '">Undo</button></td>' });
       });
     }
@@ -6780,6 +7003,7 @@ function vTransfers() {
           whoHtml: l.adjustment ? '<span class="trf-note">cost changed: was ' + trfMoney(l.from_amount) + ", now " + trfMoney(l.to_amount) + "</span>" : esc(l.order_id ? trfLineWhat(l) : ""),
           tick: l.adjustment || !l.order_id ? "" : '<input type="checkbox" data-trfsel="' + esc(l.order_id) + '"' + (TRF.sel[l.order_id] ? " checked" : "") + ' aria-label="Tick to move this order" title="Tick to move this order to another batch">',
           amtHtml: l.adjustment || !l.order_id ? null : '<td class="trf-in trf-ed trf-amt-c"><input class="cell-i n" inputmode="decimal" data-trfline="' + esc(l.order_id) + '" aria-label="Transferred $" title="What this order was transferred for. Changing it also sets the order\'s cost." value="' + esc(trfMoney(Number(l.amount) || 0)) + '"></td>',
+          milesHtml: l.adjustment || !l.order_id ? null : '<td class="trf-in trf-ed"><input class="cell-i n" inputmode="decimal" data-trfmiles="' + esc(l.order_id) + '" aria-label="Miles" placeholder="miles" title="Changing the miles leaves the transferred $ as it is" value="' + (Number(l.miles) > 0 ? Math.round(Number(l.miles) * 10) / 10 : "") + '"></td>',
           miles: l.adjustment ? 0 : Number(l.miles) || 0, amount: Number(l.amount) || 0, signed: !!l.adjustment, batch: b.batch_no || "" });
       });
     });
@@ -6822,9 +7046,21 @@ document.addEventListener("change", function (e) {
       .catch(function (err) { el.disabled = false; toast(/api_transfer_edit|schema cache|does not exist/i.test(err.message) ? "Run the 2026-12-18 transfers SQL first, then try again." : err.message, true); });
     return;
   }
+  // Miles on a transferred line: corrects the batch line and the order. The money already sent stays as it is (type the $ to change that).
+  if (el.matches && el.matches("[data-trfmiles]")) {
+    var mid = el.dataset.trfmiles, mn = Number(String(el.value).replace(/[^0-9.]/g, "")), mo = order(mid); if (!(mn > 0)) { render(); return; }
+    var keep = mo ? motNum(mo.internal_freight_amount) : TRF.amt[mid] ? TRF.amt[mid].amount + (TRF.adj[mid] || 0) : null;
+    el.disabled = true;
+    api("transfer/line-miles", { order_id: mid, miles: mn })
+      .then(function () { return api("freight", { order_id: mid, miles: String(mn), freight_amount: keep == null ? "" : String(keep) }); })
+      .then(function () { return api("order/update", { id: mid, miles_confirmed_at: new Date().toISOString() }); })
+      .then(function () { return reload(); }).then(function () { REP.stale = true; rptDataLoad(); TRF.lines = {}; TRF.loaded = false; trfLoad(); toast("Saved"); })
+      .catch(function (err) { el.disabled = false; toast(err.message, true); });
+    return;
+  }
   // Miles or a cost typed on a Needs Miles Or Cost row: saved to the order (the cost follows the Internal Rate from the miles), and the row becomes ready.
   if (el.matches && el.matches("[data-trfset]")) {
-    var p = el.dataset.trfset.split("|"), n = Number(String(el.value).replace(/[^0-9.]/g, "")); if (!(n > 0)) return;
+    var p = el.dataset.trfset.split("|"), n = Number(String(el.value).replace(/[^0-9.]/g, "")); if (!(n > 0)) { render(); return; }   // blank or 0: back to what it was
     var body = { order_id: p[0] }; if (p[1] === "m") body.miles = String(n); else body.freight_amount = String(n);
     el.disabled = true;
     api("freight", body).then(function () { return body.miles ? api("order/update", { id: p[0], miles_confirmed_at: new Date().toISOString() }) : null; })
@@ -7277,14 +7513,6 @@ function stageSyncUp() {
    so it doesn't crowd the loads being worked. Saved on the order next to the Staging mark (orders.autofill._hold), so both
    dispatchers see it; it ends when the load leaves Staging. */
 function stageOnHold(o) { return !!(o && o.autofill && o.autofill._hold); }
-function stageHold(id, on) {
-  var o = order(id); if (!o) return;
-  var cur = Object.assign({}, o.autofill || {});
-  if (on) cur._hold = true; else delete cur._hold;
-  var next = Object.keys(cur).length ? cur : null, was = o.autofill;
-  o.autofill = next; renderRail();
-  api("order/update", { id: id, autofill: next }).catch(function (e) { o.autofill = was; renderRail(); toast(e.message, true); });
-}
 function railCompare(a, b) {
   var oa = order(a), ob = order(b);
   var da = oa && oa.order_date ? String(oa.order_date).slice(0, 10) : "", db = ob && ob.order_date ? String(ob.order_date).slice(0, 10) : "";
@@ -7383,6 +7611,7 @@ function renderRail() {
   }).join("") : emptyStateHtml(Q ? "No matches for “" + Q + "”" : "Nothing staged");
   $("#stage-ct").textContent = STAGED.filter(function (id) { return order(id); }).length;
   if ($("#rail-fab-n")) $("#rail-fab-n").textContent = $("#stage-ct").textContent;
+  railSelKeep();
   stageSyncUp();
 }
 /* Reorder within the Staging rail by drag (D197, Nate: "id also like to be
@@ -7455,7 +7684,7 @@ function internalFreightRateHtml() {
    One pull saves each truck-day to Supabase (motive_daily) and records the day as pulled, so a day is asked
    from Motive once. Today is never pulled (it is not finished). Sync Delivery Dates syncs the dates, makes sure
    Motive's days are saved, then opens the review window for delivered orders whose mileage is not confirmed. */
-var MOT = { rows: {}, pulled: {}, from: "", to: "", loading: false, err: "", view: "range", per: "lastwk", mode: "sum", open: {}, day: "", pick: null, week: "" };
+var MOT = { rows: {}, pulled: {}, from: "", to: "", loading: false, err: "", view: "range", per: "lastwk", mode: "sum", open: {}, day: "", pick: null, week: "", who: null, idle: null };
 try { var _mp = localStorage.getItem("dept12MotPer"); if (/^(yday|thiswk|lastwk|month|lastmonth)$/.test(_mp || "")) MOT.per = _mp; } catch (e) { /* not saved on this device */ }
 try { if (localStorage.getItem("dept12MotMode") === "daily") MOT.mode = "daily"; } catch (e) { /* not saved on this device */ }
 function motAddDays(iso, n) { var d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() + n); return rptIso(d); }
@@ -7834,7 +8063,11 @@ function renderPage() {
   var keepFocus = keepScroll && typeof drawerFocusKey === "function" ? drawerFocusKey(document.activeElement, main) : null;
   LAST_VIEW_KEY = viewKey;
   if (!keepScroll) requestAnimationFrame(function () { [].forEach.call(main.querySelectorAll(".grid-wrap, .rpt-page"), function (el) { el.classList.add("page-in"); }); });
-  main.innerHTML = ""; applyZoom();
+  // The Scheduler already on screen stays where it is (only its toolbar is drawn again), so the board never blinks.
+  var schedStay = keepScroll && SUB === "sched" && schedNode && schedNode.parentNode === main;
+  if (schedStay) [].slice.call(main.children).forEach(function (el) { if (el !== schedNode) el.remove(); });
+  else main.innerHTML = "";
+  applyZoom();
   shopShow(SUB === "shop");   // DVIR & Shop lives beside #main (it must not reload on every redraw), so #main stays empty there
   if (SEC === "database") main.insertAdjacentHTML("beforeend", databaseTabsHtml());
   if (SEC === "settings") main.insertAdjacentHTML("beforeend", settingsTabsHtml());
@@ -7843,10 +8076,12 @@ function renderPage() {
   $("#rail-wrap").style.display = railOn ? "flex" : "none";
 
   if (SUB === "sched") {
-    main.insertAdjacentHTML("beforeend", vScheduler());
+    main.insertAdjacentHTML(schedStay ? "afterbegin" : "beforeend", vScheduler());
+    if (schedNode && SCHED_STALE && !schedRefresh()) { schedNode.remove(); schedNode = null; schedStay = false; }
+    SCHED_STALE = false;
     if (!schedNode) { schedNode = buildScheduler(); if (SCHED_KEEP) schedNeedsScroll = false; }
     SCHED_KEEP = false;
-    main.appendChild(schedNode);
+    if (!schedStay) main.appendChild(schedNode);
     /* On a fresh build, land the viewport on today once it's in the DOM (D53).
        Reusing the cached node instead just restores wherever it was (D141). */
     if (schedNeedsScroll) {
@@ -7855,7 +8090,7 @@ function renderPage() {
         var el = document.getElementById("row-" + TODAY);
         if (el) el.scrollIntoView({ block: "center" });
       });
-    } else {
+    } else if (!schedStay) {
       // a live update can drop the cached grid before this frame runs; then there is nothing to restore
       var keepNode = schedNode; requestAnimationFrame(function () { if (keepNode) keepNode.scrollTop = schedScrollTop; });
     }
@@ -7934,8 +8169,8 @@ function placeNewOrder(oid, key) {
 var LAST_VIEW_KEY = null, SCHED_KEEP = false, DRIVER_BOOTED = false;
 var AUTOSTAGE_OFF = false;
 function reload() { RELOADING++; return api("bootstrap").then(function (d) {
-  // A reload rebuilds the Scheduler; keep the spot you were at instead of
-  // snapping back to today.
+  // A reload brings the Scheduler up to date in place (schedRefresh). If it has to be built again (the trucks changed),
+  // keep the spot you were at instead of snapping back to today.
   if (schedNode && schedNode.parentNode) { schedScrollTop = schedNode.scrollTop; SCHED_KEEP = true; }
   // Any order that wasn't here before this reload (a rate con, a pasted load, New Order, a copy) goes straight into the
   // Staging rail. Reserving a block of numbers or bulk-adding blanks turns this off for that one reload.
@@ -7960,7 +8195,7 @@ function reload() { RELOADING++; return api("bootstrap").then(function (d) {
       }, 0);
     }
   }
-  schedNode = null; render();
+  SCHED_STALE = true; render();
   if (typeof rptOnReload === "function") rptOnReload();
   if (!DRIVER_BOOTED) { DRIVER_BOOTED = true; loadDriverActivity(); }   // first load: bring in notes, scans, views
   if (typeof refreshDrawerChipPreview === "function") refreshDrawerChipPreview();
@@ -8129,6 +8364,161 @@ function gsActivate(i) {
   var r = GS_RESULTS[i]; if (!r) return;
   $("#gsearch-results").style.display = "none"; $("#gsearch").value = ""; GS_RESULTS = []; GS_SEL = -1;
   r.run();
+}
+/* ═══ 05b-staging ═══ */
+/* ── Picking several staged loads and the Staging right-click menus ───────────────────────────────────────
+   Drag on an empty part of the rail (or hold Shift and drag from anywhere in it) to draw a box over loads; Cmd / Ctrl-click
+   adds or removes one, Shift-click picks everything between two. Right-click any picked load for the menu that acts on all
+   of them. A plain drag of a load still moves that one load. Escape or a click elsewhere lets go. */
+var RAILSEL = [], RAILSEL_AT = null, RAILBOX = null, RAILBOX_ATE = false;
+function railChips() { return [].slice.call(document.querySelectorAll('#rail .chip[data-from="STAGE"][data-oid]')); }
+function railSelPaint() {
+  railChips().forEach(function (c) {
+    var on = RAILSEL.indexOf(c.dataset.oid) >= 0;
+    c.classList.toggle("railsel", on);
+    if (c.parentNode.classList.contains("rail-held")) c.parentNode.classList.toggle("railsel-in", on);
+  });
+}
+function railSelSet(ids) { RAILSEL = ids; railSelPaint(); }
+/* After every redraw: only loads you can still see stay picked (not one filtered out, folded away or scheduled meanwhile). */
+function railSelKeep() {
+  if (!RAILSEL.length) return;
+  var seen = {}; railChips().forEach(function (c) { seen[c.dataset.oid] = 1; });
+  railSelSet(RAILSEL.filter(function (id) { return seen[id]; }));
+}
+document.addEventListener("pointerdown", function (e) {
+  if (!e.target.closest || e.target.closest("#ctxmenu,#modal")) return;
+  var rail = e.target.closest("#rail");
+  if (!rail) { if (RAILSEL.length) railSelSet([]); return; }
+  if (e.button !== 0 || e.pointerType === "touch") return;
+  var chip = e.target.closest(".chip"), add = e.shiftKey || e.metaKey || e.ctrlKey;
+  if (chip && !e.shiftKey) return;                                    // a load: click opens it, dragging moves it
+  var r = rail.getBoundingClientRect();
+  if (e.clientX > r.left + rail.clientWidth) return;                  // the scroll bar
+  RAILBOX = { rail: rail, x0: e.clientX, y0: e.clientY, s0: rail.scrollTop, x: e.clientX, y: e.clientY, base: add ? RAILSEL.slice() : [], chip: chip, moved: false, box: null };
+  RAILBOX.timer = setInterval(function () { if (RAILBOX && RAILBOX.moved && edgeAutoScroll(rail, RAILBOX.x, RAILBOX.y)) railBoxDraw(); }, 16);
+  if (!add) railSelSet([]);
+});
+function railBoxDraw() {
+  var b = RAILBOX, r = b.rail.getBoundingClientRect(), ay = b.y0 + (b.s0 - b.rail.scrollTop);
+  var L = Math.min(b.x0, b.x), R = Math.max(b.x0, b.x), T = Math.min(ay, b.y), B = Math.max(ay, b.y);
+  var vL = Math.max(L, r.left), vT = Math.max(T, r.top);
+  if (!b.box) { b.box = document.createElement("div"); b.box.className = "marquee"; document.body.appendChild(b.box); }
+  b.box.style.cssText = "left:" + vL + "px;top:" + vT + "px;width:" + Math.max(0, Math.min(R, r.right) - vL) + "px;height:" + Math.max(0, Math.min(B, r.bottom) - vT) + "px";
+  var hit = railChips().filter(function (c) { var q = c.getBoundingClientRect(); return q.left < R && q.right > L && q.top < B && q.bottom > T; }).map(function (c) { return c.dataset.oid; });
+  railSelSet(b.base.concat(hit.filter(function (id) { return b.base.indexOf(id) < 0; })));
+}
+document.addEventListener("pointermove", function (e) {
+  if (!RAILBOX) return;
+  RAILBOX.x = e.clientX; RAILBOX.y = e.clientY;
+  if (!RAILBOX.moved && Math.abs(e.clientX - RAILBOX.x0) + Math.abs(e.clientY - RAILBOX.y0) < 5) return;
+  RAILBOX.moved = true; e.preventDefault();
+  railBoxDraw();
+});
+function railBoxEnd() {
+  if (!RAILBOX) return;
+  clearInterval(RAILBOX.timer); if (RAILBOX.box) RAILBOX.box.remove();
+  if (RAILBOX.moved) { RAILBOX_ATE = true; setTimeout(function () { RAILBOX_ATE = false; }, 0); }   // the click that ends a drag opens or folds nothing
+  RAILBOX = null;
+}
+document.addEventListener("pointerup", railBoxEnd);
+document.addEventListener("pointercancel", railBoxEnd);
+window.addEventListener("blur", railBoxEnd);
+// Shift-drag from a load draws the box instead of picking the load up; and no text gets selected under the box.
+document.addEventListener("dragstart", function (e) { if (RAILBOX) { e.preventDefault(); e.stopImmediatePropagation(); LIVE.drag = false; } }, true);
+document.addEventListener("selectstart", function (e) { if (RAILBOX) e.preventDefault(); });
+document.addEventListener("click", function (e) {
+  if (!e.target.closest || !e.target.closest("#rail")) return;
+  if (RAILBOX_ATE) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+  var c = e.target.closest('.chip[data-from="STAGE"]'); if (!c) return;
+  var id = c.dataset.oid;
+  if (!e.shiftKey && !e.metaKey && !e.ctrlKey) { RAILSEL_AT = id; railSelSet([]); return; }   // a plain click opens the load, as always
+  e.preventDefault(); e.stopImmediatePropagation();
+  var ids = railChips().map(function (x) { return x.dataset.oid; }), a = ids.indexOf(RAILSEL_AT), b = ids.indexOf(id);
+  if (e.shiftKey && a >= 0) railSelSet(ids.slice(Math.min(a, b), Math.max(a, b) + 1));
+  else { RAILSEL_AT = id; railSelSet(RAILSEL.indexOf(id) >= 0 ? RAILSEL.filter(function (x) { return x !== id; }) : RAILSEL.concat([id])); }
+}, true);
+document.addEventListener("keydown", function (e) {
+  if (e.key === "Escape" && RAILSEL.length && !DRAWER_OID && !document.querySelector("#ctxmenu,#modal.on")) railSelSet([]);
+});
+
+/* Hold on or off for one load or several, in one undo step. Shown at once, saved behind it; one that can't be saved goes back. */
+function stageHoldMany(ids, on, quiet) {
+  var todo = ids.filter(function (id) { var o = order(id); return o && stageOnHold(o) !== on; });
+  if (!todo.length) return Promise.resolve();
+  var failed = [], why = "";
+  var saves = todo.map(function (id) {
+    var o = order(id), was = o.autofill, cur = Object.assign({}, was || {});
+    if (on) cur._hold = true; else delete cur._hold;
+    o.autofill = Object.keys(cur).length ? cur : null;
+    return api("order/update", { id: id, autofill: o.autofill }).catch(function (e) { var now = order(id); if (now) now.autofill = was; failed.push(id); why = e.message; });
+  });
+  renderRail();
+  return Promise.all(saves).then(function () {
+    if (failed.length) { renderRail(); if (quiet) throw new Error(why); toast(why, true); }
+    var ok = todo.filter(function (id) { return failed.indexOf(id) < 0; });
+    if (ok.length && !quiet) histPush((on ? "put on hold" : "take off hold") + (ok.length > 1 ? " (" + ok.length + ")" : ""),
+      function () { return stageHoldMany(ok, !on, true); }, function () { return stageHoldMany(ok, on, true); });
+  });
+}
+function stageRemoveMany(ids) {
+  var held = ids.filter(function (id) { return stageOnHold(order(id)); });
+  var out = function () { STAGED = STAGED.filter(function (id) { return ids.indexOf(id) < 0; }); renderRail(); };
+  out();
+  histPush("remove from Staging" + (ids.length > 1 ? " (" + ids.length + ")" : ""), function () {
+    held.forEach(function (id) { var o = order(id); if (o) o.autofill = Object.assign({}, o.autofill || {}, { _hold: true }); });   // goes back on hold with the same save
+    STAGED = STAGED.concat(ids.filter(function (id) { return order(id) && STAGED.indexOf(id) < 0; })); renderRail();
+  }, out);
+}
+/* The right-click menu for one load, several picked ones, or a group's label. */
+function railMenu(e) {
+  var chip = e.target.closest('#rail [data-from="STAGE"][data-oid]');
+  if (chip) {
+    var so = order(chip.dataset.oid); if (!so) return false;
+    var sid = so.id, many = RAILSEL.length > 1 && RAILSEL.indexOf(sid) >= 0;
+    if (!many) railSelSet([sid]);                                     // shows which load the menu is for
+    openMenu(e.clientX, e.clientY, many ? railManyItems(RAILSEL.slice()) : railOneItems(so));
+    return true;
+  }
+  var grp = e.target.closest("#rail .rail-div[data-railgrp]");
+  if (grp) {
+    var name = grp.dataset.railgrp, ids = [];
+    for (var n = grp.nextElementSibling; n && !n.matches(".rail-div"); n = n.nextElementSibling) { var c = n.matches(".chip") ? n : n.querySelector(".chip"); if (c) ids.push(c.dataset.oid); }
+    if (!ids.length) return false;                                    // folded: open it first
+    var held = name === "On Hold", w = ids.length === 1 ? "1 order" : "all " + ids.length;
+    openMenu(e.clientX, e.clientY, [
+      { label: "Select " + w, run: function () { railSelSet(ids); } },
+      { label: held ? "Take " + w + " off hold" : "Put " + w + " on hold", run: function () { stageHoldMany(ids, !held); } }
+    ]);
+    return true;
+  }
+  return false;
+}
+function railOneItems(so) {
+  var sid = so.id, held = stageOnHold(so), items = [
+    { label: "Open order", run: function () { openOrder(sid); } },
+    { label: "Copy order", run: function () { copyOrderRun(sid); } },
+    { label: held ? "Take off hold" : "Put on hold", run: function () { stageHoldMany([sid], !held); } },
+    { label: "Remove from Staging", run: function () { stageRemoveMany([sid]); } }
+  ];
+  if (canCancelOrder(so)) items.push({ label: "Cancel order", danger: true, run: function () {
+    confirmModal("Cancel " + (so.rexius_order_no || so.broker_load_no || buildChip(so).title || "this order") + "? It stays on file, comes off Staging and every report, and can be restored later.", function () {
+      api("order/cancel", { id: sid, cancelled: true }).then(function () { STAGED = STAGED.filter(function (x) { return x !== sid; }); return reload(); })
+        .then(function () { toast("Order cancelled. It stays on file."); }).catch(function (err) { toast(err.message, true); });
+    }, "Cancel Order", false, "Never Mind");
+  } });
+  if (canDeleteOrder(so)) items.push({ label: "Delete order…", danger: true, run: function () { delOrderModal(sid); } });
+  return items;
+}
+function railManyItems(ids) {
+  var n = ids.length, held = ids.filter(function (id) { return stageOnHold(order(id)); }), free = ids.filter(function (id) { return held.indexOf(id) < 0; });
+  var items = [];
+  if (free.length) items.push({ label: "Put " + free.length + " on hold", run: function () { stageHoldMany(free, true); } });
+  if (held.length) items.push({ label: "Take " + held.length + " off hold", run: function () { stageHoldMany(held, false); } });
+  items.push({ label: "Remove " + n + " from Staging", run: function () { stageRemoveMany(ids); } });
+  if (ids.some(function (id) { return canCancelOrder(order(id)); })) items.push({ label: "Cancel " + n + " orders…", danger: true, run: function () { ordersCancelAsk(ids); } });
+  if (ids.some(function (id) { return canDeleteOrder(order(id)); })) items.push({ label: "Delete " + n + " orders…", danger: true, run: function () { ordersDeleteAsk(ids); } });
+  return items;
 }
 /* ═══ 06-modals-grids ═══ */
 /* ── Modal + Add-customer popup (D46) ────────────────────────────────────── */
@@ -9580,6 +9970,17 @@ function selectCell(td) {
   if (typeof applyPendingFormat === "function") applyPendingFormat();
   if (typeof positionFillHandle === "function") positionFillHandle();
 }
+// The word showing in a cell with no text of its own (marked off, or the middle of a day off), so it can be typed over.
+function offTextIn(key) {
+  if (!key || key.split("|").length !== 3) return "";
+  var p = key.split("|"), day = p[0] + "|" + p[1];
+  return cellIsOff(key) ? "OFF" : OFFDAYS[day] && +p[2] === offMidSlot(p[1]) ? dayOffWord(day) : "";
+}
+// What typing in a cell saves: pto -> PTO, and OFF over the OFF of a cell marked off is no change.
+function offTyped(cur, val) {
+  val = offWord(val) || val;
+  return val === "OFF" && cur && !String(cur.text || "").trim() && cur.fmt && cur.fmt.off ? "" : val;
+}
 function startEdit(td, seed) {
   if (EDITING) commitEdit();
   EDITING = { td: td };
@@ -9587,7 +9988,7 @@ function startEdit(td, seed) {
   var cellState = CELLS[td.dataset.key] || {};
   var cellO = cellState.oid ? order(cellState.oid) : null;
   var cur = td.dataset.field ? cellRawValue(td) :
-    cellO ? (cellO.driver_note || "") : (cellState.text || "");
+    cellO ? (cellO.driver_note || "") : (cellState.text || offTextIn(td.dataset.key));
   var ta = document.createElement("textarea");
   ta.className = "cell-input";
   ta.value = seed !== undefined ? seed : cur;
@@ -9649,7 +10050,8 @@ function commitEdit() {
       return;
     }
     var prevT = cur && cur.text != null ? cur.text : "";
-    if (val === prevT) return;
+    val = offTyped(cur, val);
+    if (offDayType(key, val, prevT) || val === prevT) return;
     scheduleNote(key, val).then(function () {
       histPush("edit note",
         function () { return scheduleNote(key, prevT); },
@@ -9835,7 +10237,7 @@ function deleteSelection() {
   else execute();
 }
 document.addEventListener("keydown", function (e) {
-  if (e.key === "Escape" && DRAWER_OID && !EDITING) {
+  if (e.key === "Escape" && (DRAWER_OID || MOT.who) && !EDITING) {
     // An open Pickup / Drop suggestion list closes first; the side window on the next press.
     var sug = document.getElementById("loc-suggest-portal");
     if (sug && sug.style.display !== "none") { sug.style.display = "none"; return; }
@@ -9847,7 +10249,7 @@ document.addEventListener("keydown", function (e) {
     else if (e.key === "Tab") { e.preventDefault(); commitEdit(); move(0, e.shiftKey ? -1 : 1); }
     return;
   }
-  if (DRAWER_OID) return;
+  if (DRAWER_OID || MOT.who) return;
   // A popup, the document viewer or the Sign window owns the keyboard: the grid behind it does not delete, type or move.
   if (document.querySelector("#modal.on,#viewer.on,#sgn")) return;
   // A Database/sheet grid's dropdown and combo cells (select.cell-i/
@@ -10170,7 +10572,7 @@ function sgnOpen(opts) {
       '<p class="note" style="margin-top:12px">Is this a rate con you want read? <button class="btn sm" id="sgn-read" type="button">Read As Rate Con</button></p>';
     loadVendor("pdfjs").then(function () {
       loadVendor("pdflib").catch(function () {});   // ready for Save before it's clicked
-      return pdfjsLib.getDocument({ data: opts.bytes.slice(0) }).promise;
+      return pdfjsLib.getDocument({ data: opts.bytes.slice(0), isEvalSupported: false }).promise;
     }).then(function (pdf) {
       SGN.pdf = pdf; var jobs = []; for (var i = 1; i <= pdf.numPages; i++) jobs.push(pdf.getPage(i)); return Promise.all(jobs);
     }).then(function (pgs) {
@@ -11860,52 +12262,14 @@ document.addEventListener("click", function (e) {
      (delivered/billed) in the selection is silently skipped, not errored. */
   if (t.dataset.orderdelrows) {
     var odg = t.dataset.orderdelrows, odSel = (ROWSEL[odg] || []).slice();
-    var odIds = odSel.filter(function (id) { var o = order(id); return o && canDeleteOrder(o); });
-    var odSkipped = odSel.length - odIds.length;
     if (!odSel.length) { toast("Select rows first — click the numbers on the left", true); return; }
-    if (!odIds.length) { toast("Those stay on file: billed external orders and delivered bag orders with an order number can't be deleted", true); return; }
-    var odDelivered = odIds.filter(function (id) { var o = order(id); return o && o.delivery_date; }).length;
-    confirmModal("Permanently delete " + odIds.length + " order" + (odIds.length > 1 ? "s" : "") +
-      "? Scheduler placement and attached documents are also deleted. This cannot be undone." +
-      (odDelivered ? " " + odDelivered + (odDelivered > 1 ? " of them are" : " of them is") + " already delivered." : "") +
-      (odSkipped ? " (" + odSkipped + " selected order" + (odSkipped > 1 ? "s stay" : " stays") + " on file because billed external orders and delivered bag orders with an order number can't be deleted.)" : ""),
-      function () {
-        var odFail = 0, odWhy = "";
-        Promise.all(odIds.map(function (id) {
-          return api("order/delete", { id: id }).catch(function (err) { odFail++; odWhy = err.message; });
-        })).then(function () {
-          STAGED = STAGED.filter(function (id) { return odIds.indexOf(id) < 0; });
-          if (DRAWER_OID && odIds.indexOf(DRAWER_OID) >= 0) closeDrawer();
-          ROWSEL[odg] = [];
-          return reload();
-        }).then(function () {
-          var odOk = odIds.length - odFail;
-          toast(odOk + " order" + (odOk === 1 ? "" : "s") + " deleted" + (odFail ? " · " + odFail + " could not be deleted: " + odWhy : ""), odFail > 0);
-        }).catch(function (err) { toast(err.message, true); });
-      }, "Delete " + odIds.length + " Order" + (odIds.length > 1 ? "s" : ""));
+    ordersDeleteAsk(odSel, function () { ROWSEL[odg] = []; });
     return;
   }
   if (t.dataset.ordercancelrows) {
     var ocg = t.dataset.ordercancelrows, ocSel = (ROWSEL[ocg] || []).slice();
-    var ocIds = ocSel.filter(function (id) { var o = order(id); return o && canCancelOrder(o); });
-    var ocSkipped = ocSel.length - ocIds.length;
     if (!ocSel.length) { toast("Select rows first — click the numbers on the left", true); return; }
-    if (!ocIds.length) { toast("Selected orders can't be cancelled (already cancelled, delivered, or billed)", true); return; }
-    confirmModal("Cancel " + ocIds.length + " order" + (ocIds.length > 1 ? "s" : "") + "? You can restore them later." +
-      (ocSkipped ? " (" + ocSkipped + " selected order" + (ocSkipped > 1 ? "s" : "") + " can't be cancelled and will be skipped.)" : ""),
-      function () {
-        var ocFail = 0, ocWhy = "";
-        Promise.all(ocIds.map(function (id) {
-          return api("order/cancel", { id: id, cancelled: true }).catch(function (err) { ocFail++; ocWhy = err.message; });
-        })).then(function () {
-          STAGED = STAGED.filter(function (id) { return ocIds.indexOf(id) < 0; });
-          ROWSEL[ocg] = [];
-          return reload();
-        }).then(function () {
-          var ocOk = ocIds.length - ocFail;
-          toast(ocOk + " order" + (ocOk === 1 ? "" : "s") + " cancelled" + (ocFail ? " · " + ocFail + " could not be cancelled: " + ocWhy : ""), ocFail > 0);
-        }).catch(function (err) { toast(err.message, true); });
-      }, "Cancel " + ocIds.length + " Order" + (ocIds.length > 1 ? "s" : ""), false, "Never Mind");
+    ordersCancelAsk(ocSel, function () { ROWSEL[ocg] = []; });
     return;
   }
   if (t.dataset.deleteDoc) {
@@ -12772,7 +13136,7 @@ document.addEventListener("keydown", function (e) {
 /* Fleet driver name (D45) — free-text; on blur:
    - unchanged: nothing happens;
    - cleared: the truck is unassigned (the driver stays, in "Drivers without a truck");
-   - the name of ANOTHER existing driver: that driver is put on this truck;
+   - the name of ANOTHER existing driver: that driver is put on this truck (two drivers with trucks trade);
    - any other new name on a truck that has a driver: that driver is RENAMED (it used to create a new driver and unassign the old one);
    - a truck with no driver: the named driver is created / assigned.
    Every case is one undo step. */
@@ -12784,9 +13148,12 @@ document.addEventListener("blur", function (e) {
   var t = truckById(tid), cur = t && t.driver_id ? t.driver_id : "";
   var low = next.toLowerCase();
   var other = next ? (DB.drivers || []).filter(function (d) { return d.id !== cur && String(d.full_name || "").trim().toLowerCase() === low; })[0] : null;
+  // cleared, or another driver's name: the same moves as the buttons at the top (04c-database.js), undo puts everyone back
+  if (cur && !next) { i.value = prev; fleetOut(cur); return; }
+  if (other) { i.value = prev; fleetPut(other.id, tid); return; }
   var assign = function (name) { return api("truck/driver", { truck_id: tid, driver_name: name }); };
   var rename = function (name) { return api("row", { table: "drivers", id: cur, values: { full_name: name } }); };
-  var renaming = !!(cur && next && !other);
+  var renaming = !!cur;
   var doIt = renaming ? function () { return rename(next); } : function () { return assign(next); };
   var undoIt = renaming ? function () { return rename(prev.trim()); } : function () { return assign(prev.trim()); };
   doIt().then(reload).then(function () {
@@ -12854,6 +13221,7 @@ document.addEventListener("blur", function (e) {
     return;
   }
   var cur = CELLS[key], prev = (cur && cur.text) || "";
+  next = offTyped(cur, next);
   if (prev === next) return;
   scheduleNote(key, next).then(function () {
     histPush("edit note",
@@ -12870,8 +13238,8 @@ document.addEventListener("click", function (e) {
   var key = cell.dataset.key, cur = CELLS[key];
   var ta = document.createElement("textarea");
   ta.className = "dv-note dv-inline"; ta.dataset.notekey = key; ta.placeholder = "Note";
-  ta.value = (cur && cur.text) || ""; ta.dataset.was = ta.value;
-  cell.innerHTML = ""; cell.appendChild(ta); ta.focus();
+  ta.value = (cur && cur.text) || offTextIn(key); ta.dataset.was = ta.value;
+  cell.innerHTML = ""; cell.appendChild(ta); ta.focus(); if (cellIsOff(key)) ta.select();   // OFF / PTO: type over it
 });
 document.addEventListener("keydown", function (e) {
   var ta = e.target.closest && e.target.closest(".dv-inline");
@@ -13168,7 +13536,7 @@ function moveLoad(oid, from, to) {
   }
   op = op.catch(function (e) { putBack(); throw e; });
   return op.then(function () {
-    renderRail(); DB.loads = null; return api("bootstrap").then(function (d) { DB = d; });
+    renderRail(); return api("bootstrap").then(function (d) { DB = d; });
   });
 }
 function scheduleNote(key, text) {
@@ -13365,15 +13733,15 @@ function setCellColor(key, catId) {
    refresh that started earlier can't put the old answer back (buildOffDays). A failed save puts the day back and says so. */
 var OFF_QUEUE = Promise.resolve();
 function offPaint(truckId, ds, on, note) {
-  if (on) OFFDAYS[truckId + "|" + ds] = note || "Off"; else delete OFFDAYS[truckId + "|" + ds];
+  if (on) OFFDAYS[truckId + "|" + ds] = note || "OFF"; else delete OFFDAYS[truckId + "|" + ds];
   var n = Math.max(3, DAYSLOT[ds] || 0);
   for (var s = 1; s <= n; s++) repaintCell(cellKey(truckId, ds, s));   // that truck's cells for the day (all rows)
 }
 function setTruckOff(truckId, ds, on, note) {
-  var k = truckId + "|" + ds, was = OFFDAYS[k] || "", mine = { on: !!on, note: note || "Off", until: 0 };
+  var k = truckId + "|" + ds, was = OFFDAYS[k] || "", mine = { on: !!on, note: note || "OFF", until: 0 };
   OFF_LOCAL[k] = mine;
   offPaint(truckId, ds, on, note);
-  var run = OFF_QUEUE.then(function () { return api("truck/off", { truck_id: truckId, off_date: ds, on: on, note: note || "Off" }); });
+  var run = OFF_QUEUE.then(function () { return api("truck/off", { truck_id: truckId, off_date: ds, on: on, note: note || "OFF" }); });
   OFF_QUEUE = run.catch(function () {});
   return run.then(function () { mine.until = Date.now() + 15000; }, function (e) {
     if (OFF_LOCAL[k] === mine) { delete OFF_LOCAL[k]; offPaint(truckId, ds, !!was, was); }
@@ -13393,8 +13761,8 @@ function truckOffPairsFor(keys) {
   });
   return pairs;
 }
-function setTruckOffMany(pairs, on) {
-  return Promise.all(pairs.map(function (p) { return setTruckOff(p.truckId, p.ds, on); }));
+function setTruckOffMany(days) {   // [{ truckId, ds, on, note }]
+  return Promise.all(days.map(function (p) { return setTruckOff(p.truckId, p.ds, p.on, p.note); }));
 }
 /* Mark/clear truck-off across whichever cells are selected, or just the
    right-clicked cell's own truck+day if nothing is selected (Nate: "it
@@ -13402,16 +13770,34 @@ function setTruckOffMany(pairs, on) {
    i have selected, if i dont have it selected its the day im right clicking
    in"). The clicked cell's current off state decides the direction applied
    to the whole set, matching how colorCells (D66) used to apply one action
-   uniformly across a selection. */
-function truckOffToggleCells(keys, truckId, ds) {
-  var on = !OFFDAYS[truckId + "|" + ds];
+   uniformly across a selection. word: "OFF" or "PTO" marks (or changes) the days to that; none takes the day off away. */
+function truckOffDays(keys, word) {
   var pairs = truckOffPairsFor(keys);
-  setTruckOffMany(pairs, on).then(function () {
-    var label = (on ? "mark" : "clear") + " truck off" + (pairs.length > 1 ? " (" + pairs.length + ")" : "");
-    histPush(label,
-      function () { return setTruckOffMany(pairs, !on); },
-      function () { return setTruckOffMany(pairs, on); });
+  var was = pairs.map(function (p) { var n = OFFDAYS[p.truckId + "|" + p.ds]; return { truckId: p.truckId, ds: p.ds, on: !!n, note: n }; });
+  var now = pairs.map(function (p) { return { truckId: p.truckId, ds: p.ds, on: !!word, note: word }; });
+  setTruckOffMany(now).then(function () {
+    histPush((word ? "mark day " + word : "clear truck off") + (pairs.length > 1 ? " (" + pairs.length + ")" : ""),
+      function () { return setTruckOffMany(was); }, function () { return setTruckOffMany(now); });
   }).catch(function (e) { toast(e.message, true); });
+}
+/* Typing in a cell of a day off. OFF or PTO in any of its rows, or anything typed over the word itself, becomes the day's word;
+   clearing it goes back to OFF. Other text in the other rows stays in its own cell, in the same look (cellInner). True = handled. */
+function offDayType(key, val, prevT) {
+  var p = key.split("|"), day = p[0] + "|" + p[1], was = OFFDAYS[day], word = offWord(val), midKey = cellKey(p[0], p[1], offMidSlot(p[1]));
+  if (!was) return false;
+  var mid = key === midKey, midText = !mid && CELLS[midKey] && String(CELLS[midKey].text || "").trim();
+  if (!word && !(mid && !prevT)) return false;
+  var next = word || val || "OFF", keep = midText ? word : "";   // the middle row has its own text over the word: show it here too
+  if (next === dayOffWord(day) && prevT === keep) return true;
+  var set = function (note, text) {
+    var ops = [setTruckOff(p[0], p[1], true, note)];
+    if (prevT !== keep) ops.push(scheduleNote(key, text));
+    return Promise.all(ops);
+  };
+  set(next, keep).then(function () {
+    histPush("change day off", function () { return set(was, prevT); }, function () { return set(next, keep); });
+  }).catch(function (e) { toast(e.message, true); });
+  return true;
 }
 
 /* A partial day off: mark (or clear) just the selected cells, or the one right-clicked when nothing is selected. Cells holding
@@ -13421,11 +13807,16 @@ function cellOffToggleCells(keys, key) {
   var ts = keys.filter(function (k) { return !cellHasLoad(k) && k.indexOf(CARRIER_TID + "|") !== 0; }).map(function (k) { return { key: k }; });
   var skipped = keys.length - ts.length;
   if (!ts.length) { toast("A cell with a load can't be marked off. Move the load first.", true); return; }
-  var before = ts.map(function (t) { return { t: t, fmt: JSON.parse(JSON.stringify((CELLS[t.key] && CELLS[t.key].fmt) || {})) }; });
-  function apply1(t) { return fmtApply(t, { off: on ? true : null }, false); }
+  var before = ts.map(function (t) { var c = CELLS[t.key] || {}; return { t: t, fmt: JSON.parse(JSON.stringify(c.fmt || {})), text: c.text || "" }; });
+  // Taking the off away also clears an OFF or PTO typed in the cell (that word alone makes it off).
+  function apply1(t) {
+    var clear = !on && CELLS[t.key] && offWord(CELLS[t.key].text) ? scheduleNote(t.key, "") : Promise.resolve();
+    return clear.then(function () { return CELLS[t.key] || on ? fmtApply(t, { off: on ? true : null }, false) : null; });
+  }
+  function back(b) { return (offWord(b.text) ? scheduleNote(b.t.key, b.text) : Promise.resolve()).then(function () { return fmtSetFull(b.t, b.fmt); }); }
   Promise.all(ts.map(apply1)).then(function () {
     histPush((on ? "mark " : "clear ") + ts.length + " cell" + (ts.length > 1 ? "s" : "") + " off",
-      function () { return Promise.all(before.map(function (b) { return fmtSetFull(b.t, b.fmt); })); },
+      function () { return Promise.all(before.map(back)); },
       function () { return Promise.all(ts.map(apply1)); });
     if (skipped) toast(skipped + " cell" + (skipped > 1 ? "s" : "") + " with a load " + (skipped > 1 ? "were" : "was") + " left alone");
   }).catch(function (e) { toast(e.message, true); });
@@ -13524,6 +13915,9 @@ function openCtxMenu(x, y, key) {
   var many = selectedKeys(key).length > 1, cellOff = cellIsOff(key);
   var items = [], dropOid = dropOf(key), dropO = dropOid && order(dropOid);
   var realTruck = DB.trucks.some(function (t) { return t.id === truckId; }), fmN = (cv && cv.fmt) || {};
+  var isPto = isOff && dayOffWord(truckId + "|" + ds) === "PTO";
+  var dayOffItems = isOff ? [{ a: isPto ? "off" : "pto", t: isPto ? "Change day to OFF" : "Change day to PTO" }, { a: "offclear", t: isPto ? "Remove PTO day" : "Remove day off" }]
+    : [{ a: "off", t: "Mark whole day off" }, { a: "pto", t: "Mark whole day PTO" }];
   // Load / Deliver halves (16-drops.js). After Load or Deliver Load, the next right-click is only for placing it (or cancelling):
   // a deliberate step.
   var clipO = DROP_CLIP && order(DROP_CLIP.oid);
@@ -13535,14 +13929,14 @@ function openCtxMenu(x, y, key) {
   } else if (dropO) {
     // a half: no Pickup Load / Deliver Load here (only a full load starts one)
     items.push({ a: "dropopen", t: "Open order" }, { a: "dropdel", t: legWhich(key) === "pick" ? "Remove load" : "Remove drop" });
-    items.push({ a: "off", t: isOff ? "Remove day off" : "Mark whole day off" });
+    items = items.concat(dayOffItems);
   } else {
   if (hasChip) items.push({ a: "pickcopy", pill: "Pickup Load" }, { a: "dropcopy", pill: "Deliver Load" }, { sep: 1 });
   // An empty cell: make a new order that goes right in it.
   if (!hasChip && !cellOff && !isOff && !many && !(cv && cv.text && String(cv.text).trim())) items.push({ a: "neworder", t: "New order" });
   // two ways to give time off: just these cells (a partial day), or the truck's whole day
-  if (!hasChip) items.push({ a: "celloff", t: cellOff ? "Remove off from " + (many ? "selected cells" : "this cell") : "Mark " + (many ? "selected cells" : "this cell") + " off" });
-  items.push({ a: "off", t: isOff ? "Remove day off" : "Mark whole day off" });
+  if (!hasChip && (!isOff || cellOff)) items.push({ a: "celloff", t: cellOff ? "Remove off from " + (many ? "selected cells" : "this cell") : "Mark " + (many ? "selected cells" : "this cell") + " off" });
+  items = items.concat(dayOffItems);
   if (hasChip) items.push({ a: "open", t: "Open order" }, { a: "copy", t: "Copy chip" }, { a: "clear", t: "Clear cell" });
   else if (CELLCLIP && !cv) items.push({ a: "paste", t: "Paste chip" });   // only with a chip copied, and only on a cell it can go in
   if (!hasChip && cv && cv.text && String(cv.text).trim() && !cellOff) items.push({ a: "toload", t: "Turn into load" });
@@ -13566,7 +13960,7 @@ function openCtxMenu(x, y, key) {
     var a = b.getAttribute("data-a");
     closeCtxMenu();
     if (a === "celloff") cellOffToggleCells(selectedKeys(key), key);
-    else if (a === "off") truckOffToggleCells(selectedKeys(key), truckId, ds);
+    else if (a === "off" || a === "pto" || a === "offclear") truckOffDays(selectedKeys(key), a === "off" ? "OFF" : a === "pto" ? "PTO" : "");
     else if (a === "open" && cv && cv.oid) openOrder(cv.oid);
     else if (a === "copy") copyCell(key);
     else if (a === "paste") pasteCell(key);
@@ -13641,7 +14035,7 @@ function dayBaseRows(ds) {
 function showDayRows(ds, count) {
   var base = dayBaseRows(ds);
   if (count > base) DAYADD[ds] = count; else delete DAYADD[ds];
-  schedNode = null; render();
+  SCHED_STALE = true; render();
   requestAnimationFrame(function () {
     var el = document.getElementById("row-" + ds); if (el) el.scrollIntoView({ block: "center" });
   });
@@ -13736,7 +14130,7 @@ function openDayMenu(x, y, rowhd) {
       var tds = toggle.dataset.weekendToggle;
       if (weekendOpen(tds)) delete WEEKEND_ON[tds]; else WEEKEND_ON[tds] = true;
       localStorage.setItem("weekendActive", JSON.stringify(WEEKEND_ON));
-      schedNode = null; render(); requestAnimationFrame(function () {
+      SCHED_STALE = true; render(); requestAnimationFrame(function () {
         var el = document.getElementById("row-" + tds); if (el) el.scrollIntoView({ block: "center" });
       });
     } else if (add) addDayRow(add.dataset.dayAdd);
@@ -13880,29 +14274,8 @@ document.addEventListener("contextmenu", function (e) {
     }
   }
 
-  /* A load in Staging: put it on hold (or back). */
-  var stChip = e.target.closest && e.target.closest('#rail [data-from="STAGE"][data-oid]');
-  if (stChip) {
-    var so = order(stChip.dataset.oid);
-    if (so) {
-      e.preventDefault();
-      var held = stageOnHold(so), sid = so.id, items = [
-        { label: "Open order", run: function () { openOrder(sid); } },
-        { label: "Copy order", run: function () { copyOrderRun(sid); } },
-        { label: held ? "Take off hold" : "Put on hold", run: function () { stageHold(sid, !held); } },
-        { label: "Remove from Staging", run: function () { STAGED = STAGED.filter(function (x) { return x !== sid; }); renderRail(); } }
-      ];
-      if (canCancelOrder(so)) items.push({ label: "Cancel order", danger: true, run: function () {
-        confirmModal("Cancel " + (so.rexius_order_no || so.broker_load_no || buildChip(so).title || "this order") + "? It stays on file, comes off Staging and every report, and can be restored later.", function () {
-          api("order/cancel", { id: sid, cancelled: true }).then(function () { STAGED = STAGED.filter(function (x) { return x !== sid; }); return reload(); })
-            .then(function () { toast("Order cancelled. It stays on file."); }).catch(function (err) { toast(err.message, true); });
-        }, "Cancel Order", false, "Never Mind");
-      } });
-      if (canDeleteOrder(so)) items.push({ label: "Delete order…", danger: true, run: function () { delOrderModal(sid); } });
-      openMenu(e.clientX, e.clientY, items);
-      return;
-    }
-  }
+  // Staging: one load, the picked ones, or a group's label (05b-staging.js).
+  if (e.target.closest && e.target.closest("#rail") && railMenu(e)) { e.preventDefault(); return; }
   var td = e.target.closest && e.target.closest("td[data-key]:not([data-field])");
   if (!td) return;
   e.preventDefault();
@@ -15580,7 +15953,7 @@ document.addEventListener("drop", function (e) {
     if (e.target.closest("#rail")) {
       var toHold = !!(e.target.closest("#rail .rail-held") || e.target.closest('#rail .rail-div[data-railgrp="On Hold"]'));
       var dro = order(DRAG.oid);
-      if (dro && stageOnHold(dro) !== toHold) { e.preventDefault(); if (overChip) overChip.classList.remove("over"); stageHold(DRAG.oid, toHold); DRAG = null; return; }
+      if (dro && stageOnHold(dro) !== toHold) { e.preventDefault(); if (overChip) overChip.classList.remove("over"); stageHoldMany(RAILSEL.indexOf(DRAG.oid) >= 0 ? RAILSEL.slice() : [DRAG.oid], toHold); DRAG = null; return; }
     }
     if (overChip && overChip.dataset.oid !== DRAG.oid) {
       e.preventDefault(); overChip.classList.remove("over");
@@ -17319,7 +17692,7 @@ function dropChipHtml(o, note, key) {
 function dropCellFree(key) {
   var p = key.split("|"), cv = CELLS[key];
   if (OFFDAYS[p[0] + "|" + p[1]]) return false;
-  return !(cv && (cv.oid || (cv.fmt && (cv.fmt.off || cv.fmt.drop || cv.fmt.pick))));   // a typed note is fine: it stays on top, the half goes under it
+  return !(cv && (cv.oid || cellIsOff(key) || (cv.fmt && (cv.fmt.drop || cv.fmt.pick))));   // a typed note is fine: it stays on top, the half goes under it
 }
 function dropTruckName(tid) { var t = truckById(tid); return t ? (dFirst(t.driver_name) || "Truck " + t.number) + (t.number ? " (" + t.number + ")" : "") : "Truck"; }
 function legPatch(which, oid) { var p = {}; p[which] = oid; return p; }
@@ -17510,7 +17883,7 @@ function pubSettingsOpen() {
   pubSettingsPaint();
 }
 function pubCellHtml(truckId, ds) {
-  if (OFFDAYS[truckId + "|" + ds]) return '<div class="ps-chip off">OFF</div>';
+  if (OFFDAYS[truckId + "|" + ds]) return '<div class="ps-chip off">' + esc(dayOffWord(truckId + "|" + ds)) + "</div>";
   var lines = "";
   for (var s = 1, nS = Math.max(3, DAYSLOT[ds] || 0); s <= nS; s++) {
     var v = CELLS[cellKey(truckId, ds, s)], txt = "";

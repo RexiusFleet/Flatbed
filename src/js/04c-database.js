@@ -193,18 +193,88 @@ function empBusy() {
 function spareDriversHtml() {
   empEnsure();
   var list = (DB.drivers || []).filter(function (d) { return d.active !== false && !d.truck; });
-  if (!list.length || EMP.ok === false) return "";
+  if (!list.length) return "";
   var open = (DB.trucks || []).filter(function (t) { return !t.driver_id; });
   return '<div class="fleet-spare"><h3>Drivers without a truck</h3>' +
     '<div class="row hdr"><span>Full Name</span><span>Employee #</span><span>Phone</span><span>Truck</span><span></span></div>' +
     list.map(function (d) {
-      return '<div class="row"><input data-sparename="' + esc(d.id) + '" value="' + esc(d.full_name) + '" aria-label="Full name"><div>' + empInput(d.id, "no") + "</div><div>" + empInput(d.id, "phone") + "</div>" +
+      return '<div class="row"><input data-sparename="' + esc(d.id) + '" data-fleetdrv="' + esc(d.id) + '"' + (FLEETSEL === d.id ? ' class="drv-pick"' : "") + ' value="' + esc(d.full_name) + '" aria-label="Full name"><div>' + empInput(d.id, "no") + "</div><div>" + empInput(d.id, "phone") + "</div>" +
         '<select data-sparetruck="' + esc(d.id) + '" data-name="' + esc(d.full_name) + '" aria-label="Put on a truck"><option value="">No truck</option>' +
         open.map(function (t) { return '<option value="' + esc(t.id) + '">Truck ' + esc(t.number) + "</option>"; }).join("") + "</select>" +
         '<span class="btns"><button class="btn sm" type="button" data-driveractive="' + esc(d.id) + '" data-to="0" data-name="' + esc(d.full_name) + '">Make Inactive</button>' +
         '<button class="btn del sm" type="button" data-deldriver="' + esc(d.id) + '" data-name="' + esc(d.full_name) + '">Delete</button></span></div>';
     }).join("") + "</div>";
 }
+/* ── Moving drivers between trucks (Database > Drivers) ───────────────────────────────────────────────────
+   Click a driver's name (in a truck's row or under "Drivers without a truck") and the two buttons at the top right work on
+   that driver: Take Out Of Truck, and Move To Truck (an open truck, or another driver's: two drivers in trucks trade, and a
+   driver without one takes the truck while the other goes without). Each is one undo step. The name box still renames. */
+var FLEETSEL = "";
+function fleetDriver() { return FLEETSEL ? (DB.drivers || []).filter(function (d) { return d.id === FLEETSEL && d.active !== false; })[0] || null : null; }
+function fleetTruckOf(driverId) { return (DB.trucks || []).filter(function (t) { return t.driver_id === driverId; })[0] || null; }
+function fleetButtonsHtml() {
+  var d = fleetDriver();
+  return '<button class="btn sm" type="button" id="drv-out"' + (d && fleetTruckOf(d.id) ? "" : " disabled") + ' title="Click a driver\'s name first">Take Out Of Truck</button>' +
+    '<button class="btn sm" type="button" id="drv-move"' + (d ? "" : " disabled") + ' title="Click a driver\'s name first">Move To Truck</button>';
+}
+function fleetPick(id) {
+  if (FLEETSEL === id) return;
+  FLEETSEL = id;
+  [].forEach.call(document.querySelectorAll("[data-fleetdrv]"), function (i) { i.classList.toggle("drv-pick", i.dataset.fleetdrv === id); });
+  var d = fleetDriver(), out = $("#drv-out"), mv = $("#drv-move");
+  if (out) out.disabled = !(d && fleetTruckOf(d.id));
+  if (mv) mv.disabled = !d;
+}
+/* Puts each truck's driver as listed ([{ truck, driver }], driver null = nobody): trucks being emptied first, one at a time.
+   If one can't be saved, the trucks already changed go back to who they had. */
+function fleetSet(want, label, done) {
+  var was = want.map(function (w) { var t = truckById(w.truck); return { truck: w.truck, driver: (t && t.driver_id) || null }; });
+  var run = function (list) {
+    return serial(list.filter(function (w) { return !w.driver; }).concat(list.filter(function (w) { return w.driver; })),
+      function (w) { return api("assign-truck", { truck_id: w.truck, driver_id: w.driver }); });
+  };
+  return run(want).then(reload, function (err) {
+    return run(was).catch(function () {}).then(reload).then(function () { throw err; });
+  }).then(function () {
+    toast(done);
+    histPush(label, function () { return run(was).then(reload); }, function () { return run(want).then(reload); });
+  }).catch(function (err) { toast(err.message, true); });
+}
+function fleetPut(driverId, truckId) {
+  var d = (DB.drivers || []).filter(function (x) { return x.id === driverId; })[0], from = fleetTruckOf(driverId), to = truckById(truckId);
+  if (!d || !to || (from && from.id === to.id)) return Promise.resolve();
+  var other = to.driver_id ? to.driver_name : "", want = [{ truck: to.id, driver: d.id }];
+  if (from) want.push({ truck: from.id, driver: to.driver_id || null });
+  return fleetSet(want, other && from ? "swap drivers" : "move driver", d.full_name + " is in truck " + to.number +
+    (other ? (from ? ", " + other + " is in truck " + from.number : ". " + other + " has no truck now") : ""));
+}
+function fleetOut(driverId) {
+  var t = fleetTruckOf(driverId); if (!t) return Promise.resolve();
+  return fleetSet([{ truck: t.id, driver: null }], "take driver out of truck", t.driver_name + " is out of truck " + t.number + ", under Drivers without a truck");
+}
+function fleetMoveMenu(btn) {
+  var d = fleetDriver(); if (!d) return;
+  var from = fleetTruckOf(d.id), r = btn.getBoundingClientRect();
+  var list = (DB.trucks || []).filter(function (t) { return !from || t.id !== from.id; });
+  var items = list.filter(function (t) { return !t.driver_id; }).concat(list.filter(function (t) { return t.driver_id; })).map(function (t) {
+    return { label: "Truck " + t.number + (!t.driver_id ? " (open)" : from ? ": swap with " + t.driver_name : ": take " + t.driver_name + "'s place"),
+      run: function () { fleetPut(d.id, t.id); } };
+  });
+  if (items.length) openMenu(r.left, r.bottom + 4, items); else toast("No other truck to move to", true);
+}
+document.addEventListener("focusin", function (e) { var i = e.target.closest && e.target.closest("[data-fleetdrv]"); if (i) fleetPick(i.dataset.fleetdrv); });
+document.addEventListener("pointerdown", function (e) {
+  if (!FLEETSEL || !e.target.closest || e.target.closest("[data-fleetdrv],#drv-out,#drv-move,#ctxmenu,#modal")) return;
+  fleetPick("");
+});
+// Pressing a button keeps the cursor in the name box until the click, so a waiting redraw can't take the button away first.
+document.addEventListener("mousedown", function (e) { if (e.target.closest && e.target.closest("#drv-out,#drv-move")) e.preventDefault(); });
+document.addEventListener("click", function (e) {
+  var b = e.target.closest && e.target.closest("#drv-out,#drv-move"); if (!b || b.disabled) return;
+  if (b.id === "drv-move") fleetMoveMenu(b);
+  var ae = document.activeElement; if (ae && ae.dataset && ae.dataset.fleetdrv) ae.blur();   // saves a name being typed, and lets the page redraw
+  if (b.id === "drv-out") fleetOut(FLEETSEL);
+});
 /* Former drivers: Active = false. They drop out of the normal load, so this list reads them separately. Their orders and Scheduler history stay on file; they
    can no longer open the driver page (the employee number check only finds active drivers). "Last day" is when their last truck assignment ended. */
 var FORMER = { list: null, loading: false };
@@ -295,7 +365,7 @@ function fieldCell(f, ctx) {
     if (!t6.driver_id) return '<td><div class="cell" style="color:var(--ink-3)">—</div></td>';
     return '<td><div class="cell">' + empInput(t6.driver_id, "phone") + "</div></td>";
   }
-  if (f.ui === "truckdriver") { var t2 = ctx.trucks.obj; return '<td><div class="cell"><input class="cell-i" list="fleetdrivers" data-truckdriver="' + ctx.trucks.id + '" value="' + esc(t2.driver_name || "") + '"></div></td>'; }
+  if (f.ui === "truckdriver") { var t2 = ctx.trucks.obj; return '<td><div class="cell"><input class="cell-i' + (t2.driver_id && FLEETSEL === t2.driver_id ? " drv-pick" : "") + '" list="fleetdrivers"' + (t2.driver_id ? ' data-fleetdrv="' + esc(t2.driver_id) + '"' : "") + ' data-truckdriver="' + ctx.trucks.id + '" value="' + esc(t2.driver_name || "") + '"></div></td>'; }
   if (f.ui === "color") {
     // Fleet's driver color lives on `drivers`, reached through the truck's
     // CURRENT driver_id — the row context has no `ctx.drivers` slot, so this
@@ -537,7 +607,7 @@ function vBuiltin(ent) {
   var h = toolbarHtml(ent.name, {
     secondary: (srtFld ? '<button class="btn sm active" data-sortsave="' + gk + '" title="Make this the saved row order for everyone">Save Order</button>' +
         '<button class="btn sm" data-sortclear="' + gk + '" title="Back to the normal order">Clear Sort</button>' : "") +
-      archiveViewButton + rowAction,
+      archiveViewButton + rowAction + (slug === "fleet" ? fleetButtonsHtml() : ""),
     primary: addBtn
   });
   if (slug === "fleet") {

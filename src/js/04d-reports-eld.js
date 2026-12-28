@@ -212,18 +212,69 @@ function motTkTable(day) {
     '<th class="n" style="width:80px">Time In</th><th class="n" style="width:80px">Time Out</th></tr></thead><tbody>';
   motTkRows(day).forEach(function (x) {
     var r = x.r;
-    h += "<tr><td>" + (x.who ? esc(x.who) : '<span class="mute">—</span>') + "</td><td><b>" + esc(x.t) + "</b></td>" +
+    h += '<tr data-motwho="' + esc(x.t) + "|" + day + '"' + (motWhoIs(x.t, day) ? ' class="sel"' : "") + '><td><button type="button" class="tk-name">' + esc(x.who || "No driver") + "</button></td><td><b>" + esc(x.t) + "</b></td>" +
       '<td class="n">' + odo(r.start_odo) + '</td><td class="n">' + odo(r.end_odo) + '</td><td class="n">' + Math.round(Number(r.miles) * 10) / 10 + "</td>" +
       '<td class="n">' + motFmtTime(r.first_on) + '</td><td class="n">' + motFmtTime(r.last_off) + "</td></tr>";
   });
   return h + "</tbody></table></div>";
+}
+/* Finished days in these dates that were pulled and on which no truck moved. Hidden unless Show Inactive Days is on (kept on this
+   computer); a day that isn't pulled yet always shows, since nobody knows yet. */
+function motIdleDays(r) {
+  var last = motYesterday();
+  return motDaysBetween(r.from, r.to > last ? last : r.to).filter(function (d) { return MOT.pulled[d] && !motTkRows(d).some(function (x) { return motNum(x.r.miles) > 0; }); });
+}
+function motIdleShown() {
+  if (MOT.idle == null) { try { MOT.idle = localStorage.getItem("dept12MotIdle") === "show"; } catch (e) { MOT.idle = false; } }
+  return MOT.idle;
+}
+/* --- one driver's day in the side window: click a name on Timekeeping. The ELD's numbers, then what was on that truck's row of the
+   Scheduler that day, drawn the same (loads, Load / Deliver halves, typed notes), and any order delivered that day that sat on another day.
+   Click a load to open it; the order's window then has a button back to the driver (setDrawerHtml, 03-drawer-billing.js). --- */
+function motWhoIs(t, d) { return !!MOT.who && MOT.who.t === String(t) && MOT.who.d === d; }
+function motWhoName() { var r = MOT.who && motRow(MOT.who.t, MOT.who.d); return (r && r.drivers) || (MOT.who ? motTruckDriver(MOT.who.t) || "Truck " + MOT.who.t : ""); }
+function motWhoMark() {
+  [].forEach.call(document.querySelectorAll("tr[data-motwho]"), function (tr) { var p = tr.dataset.motwho.split("|"); tr.classList.toggle("sel", motWhoIs(p[0], p[1])); });
+}
+function motWhoLoads(t, d) {
+  var trk = (DB.trucks || []).filter(function (x) { return String(x.number) === String(t); })[0], seen = {}, h = "";
+  // the chip as drawn on the Scheduler, minus dragging and its own click
+  var put = function (label, oid, html) {
+    html = html.replace(/ draggable="true"| data-oid="[^"]*"| data-half="[^"]*"/g, "").replace(/ title="[^"]*"/, "");
+    h += '<span class="slot">' + label + "</span>" + (oid ? '<div class="tk-load" role="button" tabindex="0" data-motorder="' + esc(oid) + '" title="Open this order">' + html + "</div>" : '<div class="tk-note">' + html + "</div>");
+  };
+  for (var s = 1, n = Math.max(3, DAYSLOT[d] || 0); trk && s <= n; s++) {
+    var key = cellKey(trk.id, d, s), v = CELLS[key], lab = window.Dept12SlotName ? window.Dept12SlotName(s - 1, n) : ""; if (!v || cellIsOff(key)) continue;
+    var o = v.oid && order(v.oid), half = dropOf(key), ho = half && order(half);
+    if (o) { seen[o.id] = 1; put(lab, o.id, cellInner(key).replace(/ data-from="[^"]*"/, "")); }
+    else if (ho) { seen[ho.id] = 1; put(lab, ho.id, dropChipHtml(ho, v.text, key)); }
+    else if (String(v.text || "").trim()) put(lab, "", esc(v.text.trim()));
+  }
+  motOrdersFor(t, d).forEach(function (o) { if (!seen[o.id]) put("Delivered", o.id, drawerChipMarkup(o)); });
+  return h;
+}
+function openDriverDay(t, d) {
+  var r = motRow(t, d); if (!r) { closeDrawer(); return; }
+  DRAWER_OID = null; MOT.who = { t: String(t), d: d };
+  var odo = function (v) { return v != null ? Number(v).toLocaleString() : "—"; }, hrs = motNum(r.hours), loads = motWhoLoads(t, d);
+  setDrawerHtml('<div class="dw-hd"><div style="flex:1"><h2 id="dw-title">' + esc(motWhoName()) + '</h2><div class="sub">' + esc(fmtLongDay(d)) + " · Truck " + esc(t) + "</div></div>" +
+    '<button class="btn" id="dw-close">Close</button></div><div class="dw-body"><div class="tk-facts">' +
+    [["Time In", motFmtTime(r.first_on)], ["Time Out", motFmtTime(r.last_off)], ["Hours", hrs != null ? (Math.round(hrs * 10) / 10).toFixed(1) : "—"],
+      ["Miles", (Math.round(Number(r.miles) * 10) / 10).toLocaleString()], ["Odometer In", odo(r.start_odo)], ["Odometer Out", odo(r.end_odo)]]
+      .map(function (x) { return '<div class="mot-tile"><i>' + x[0] + "</i><b>" + x[1] + "</b></div>"; }).join("") + "</div>" +
+    (loads ? '<div class="tk-day">' + loads + "</div>" : '<div class="mute">No loads on this truck that day.</div>') + "</div>");
+  $("#drawer").classList.add("on"); $("#scrim").classList.add("on"); $("#drawer").setAttribute("aria-hidden", "false");
+  motWhoMark();
 }
 function motTkHtml(r) {
   var last = motYesterday(), done = motDaysBetween(r.from, r.to > last ? last : r.to).reverse(), h = "";
   if (!done.length) return '<div class="mot-wkempty mot-pad">Today isn\'t finished yet.</div>';
   var missing = done.filter(function (d) { return !MOT.pulled[d]; });
   if (missing.length) h += '<div class="note-bar mot-miss">' + missing.length + " finished day" + (missing.length === 1 ? " isn't" : "s aren't") + " pulled from ELD yet.</div>";
+  var idle = {}; if (!motIdleShown()) motIdleDays(r).forEach(function (d) { idle[d] = 1; });
+  if (done.every(function (d) { return idle[d]; })) return h + '<div class="mot-wkempty mot-pad">No trucks ran on these dates.</div>';
   done.forEach(function (d) {
+    if (idle[d]) return;
     var rows = MOT.pulled[d] ? motTkRows(d) : [];
     h += '<div class="mot-dayh"><b>' + esc(fmtLongDay(d)) + "</b></div>" +
       (rows.length ? motTkTable(d) : '<div class="mot-wkempty">' + (MOT.pulled[d] ? "No trucks ran." : "Not pulled yet.") + "</div>");
@@ -247,9 +298,11 @@ function vMotive() {
     seg + '<select class="mot-per" data-motper aria-label="Dates">' + MOT_PER.map(function (p) { return '<option value="' + p[0] + '"' + (MOT.per === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + "</select>" +
     '<input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate data-motfrom class="rpt-date" data-last-iso="' + r.from + '" value="' + esc(isoToMdy(r.from)) + '">' +
     '<span class="lbl">to</span><input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate data-motto class="rpt-date" data-last-iso="' + r.to + '" value="' + esc(isoToMdy(r.to)) + '">';
+  var nIdle = !day && MOT.mode === "daily" ? motIdleDays(r).length : 0;
   var h = toolbarHtml("ELD", {
     className: "orders-toolbar rpt-toolbar mot-toolbar", context: ctx,
-    secondary: '<button class="btn sm" data-mot="all" title="Every truck-day saved from ELD, all the data, as one CSV">Download All ELD</button>',
+    secondary: (nIdle ? '<button class="btn sm" data-motidle>' + (motIdleShown() ? "Hide" : "Show") + " Inactive Days (" + nIdle + ")</button>" : "") +
+      '<button class="btn sm" data-mot="all" title="Every truck-day saved from ELD, all the data, as one CSV">Download All ELD</button>',
     primary: '<button class="btn pri sm" data-mot="pull">Pull From ELD</button>'
   });
   h += '<div class="grid-wrap rpt-page mot-page">' + (MOT.err ? '<div class="note-bar">' + esc(MOT.err) + "</div>" : "");
@@ -295,11 +348,18 @@ document.addEventListener("click", function (e) {
   if (mc) { MOT.cell = MOT.cell === mc.dataset.motcell ? "" : mc.dataset.motcell; render(); return; }
   var mo = e.target.closest && e.target.closest("[data-motorder]");
   if (mo) { openOrder(mo.dataset.motorder); return; }
+  if (e.target.closest && e.target.closest("[data-motback]") && MOT.who) { openDriverDay(MOT.who.t, MOT.who.d); return; }
+  var wh = e.target.closest && e.target.closest("tr[data-motwho]");
+  if (wh) { var wp = wh.dataset.motwho.split("|"); openDriverDay(wp[0], wp[1]); return; }
+  if (e.target.closest && e.target.closest("[data-motidle]")) { MOT.idle = !motIdleShown(); try { localStorage.setItem("dept12MotIdle", MOT.idle ? "show" : ""); } catch (x) { /* not saved on this device */ } render(); return; }
   var op = e.target.closest && e.target.closest("[data-motopen]");
   if (op) { MOT.open[op.dataset.motopen] = !MOT.open[op.dataset.motopen]; render(); return; }
   var mm = e.target.closest && e.target.closest("[data-motmode]");
   if (mm) { MOT.mode = mm.dataset.motmode; MOT.cell = ""; try { localStorage.setItem("dept12MotMode", MOT.mode); } catch (x) { /* not saved on this device */ } render(); return; }
   if (e.target.closest && e.target.closest('[data-mot="back"]')) { MOT.view = "range"; MOT.pick = null; motCalClose(); render(); }
+});
+document.addEventListener("keydown", function (e) {   // a load in the driver's window with the keyboard
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches(".tk-load[data-motorder]")) { e.preventDefault(); openOrder(e.target.dataset.motorder); }
 });
 document.addEventListener("change", function (e) {
   if (e.target.matches && e.target.matches("select[data-motper]")) {

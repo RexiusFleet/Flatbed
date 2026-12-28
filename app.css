@@ -637,14 +637,14 @@ table.data.sheet td[data-field]{vertical-align:top}
 .ctxmenu button.ctx-pill{display:flex;align-items:center;gap:6px}
 .ctxmenu button.ctx-pill .drop-tag{margin-right:0;font-size:var(--fs-label);padding:1px 6px}
 .ctxmenu .ctx-dim{padding:6px 10px;font-size:var(--fs-body-sm);color:var(--ink-3)}
-/* Truck off for the day (D65) — red stripes plus one bold "OFF" centered in
+/* Truck off for the day (D65) — red stripes plus its word (OFF, PTO, or what was typed) centered in
    the day (offLabelFor). One look on every screen: .off-hatch for the stripes,
    .off-label for the word. Built from --bad so it holds up in dark mode. */
 :root{--off-stripes:repeating-linear-gradient(135deg,
      color-mix(in srgb,var(--bad) 9%,transparent) 0 8px,color-mix(in srgb,var(--bad) 16%,transparent) 8px 16px)}
 table.grid td.offday,.off-hatch{background:var(--off-stripes)}
-.off-label{height:100%;display:flex;align-items:center;justify-content:center;
-     font:800 var(--fs-body-lg) var(--font);letter-spacing:.14em;color:var(--bad);pointer-events:none}
+.off-label{height:100%;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 6px;
+     white-space:pre-line;overflow-wrap:anywhere;text-transform:uppercase;font:800 var(--fs-body-lg) var(--font);letter-spacing:.14em;color:var(--bad);pointer-events:none}
 /* Outside-carrier lane (D115) — pinned far right, deliberately reads as not a
    real truck: grayed header, no grab cursor, no drag affordance. */
 table.grid th.trkcol.carriercol{cursor:default;background:var(--panel-2)}
@@ -1692,6 +1692,18 @@ button.mot-ord:hover{background:var(--brand-soft)}
 .mot-toolbar .rpt-date{width:104px}
 .mot-toolbar .rpt-seg{margin-right:8px;flex:none}.mot-toolbar .rpt-seg button{white-space:nowrap}
 .mot-dayh{display:flex;align-items:center;gap:10px;margin-top:10px;padding:10px 14px 4px;border-top:1px solid var(--rule-2);font-size:var(--fs-body-sm)}
+.tk-name{font:inherit;font-weight:600;color:var(--ink);background:none;border:0;padding:0;cursor:pointer;text-align:left}
+.mot-tk tr:hover .tk-name{color:var(--brand);text-decoration:underline;text-underline-offset:3px}
+table.data.mot-tk td{padding:0 10px 0 8px}
+table.data.mot-tk th.n,table.data.mot-tk td.n{text-align:right;padding-right:10px}
+/* a driver's day in the side window: the ELD numbers, then that day's loads as they look on the Scheduler */
+.tk-facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.tk-facts .mot-tile b{font-size:var(--fs-body-lg)}
+.tk-day{display:grid;grid-template-columns:62px minmax(0,360px);gap:6px 8px;align-items:start}
+.tk-day .slot{font:600 var(--fs-caption) var(--mono);letter-spacing:.04em;text-transform:uppercase;color:var(--ink-3);text-align:right;padding-top:6px}
+.tk-load{cursor:pointer;min-width:0}.tk-load .chip,.tk-load .dropchip{cursor:pointer}
+.tk-load:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.tk-note{font-size:var(--fs-label);line-height:1.35;padding:5px 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .mot-page>.mot-dayh:first-child,.mot-page>.note-bar+.mot-dayh{border-top:0}
 .mot-dayh b{font-weight:650;color:var(--ink)}.mot-dayh span{flex:1;min-width:0;font-family:var(--mono);font-size:var(--fs-label);color:var(--ink-3)}.mot-dayh .btn{flex:none}
 @media(max-width:980px){.mot-dayh{padding:10px 0 4px}}
@@ -1987,7 +1999,11 @@ body.bill-dragging{user-select:none;-webkit-user-select:none;cursor:ns-resize}
 .rail-div{cursor:pointer;user-select:none;-webkit-user-select:none}
 /* Staging: loads on hold sit under the ON HOLD line, grayed out (still draggable onto the board) */
 .rail-held{grid-column:auto;opacity:.5;filter:grayscale(1);transition:opacity var(--motion-ui) var(--ease-ui)}
-.rail-held:hover{opacity:.8}
+.rail-held:hover,.rail-held.railsel-in{opacity:.8}
+/* Picked loads in Staging (05b-staging.js): the same ring as a selected cell */
+#rail .chip.railsel{outline:2px solid var(--focus);outline-offset:1px}
+.rail-held.railsel-in{filter:none}
+#rail{user-select:none;-webkit-user-select:none}
 .rail-div:hover{color:var(--ink)}
 .rail-div .rail-ct{font:700 var(--fs-caption)/1 var(--mono);letter-spacing:0;background:var(--panel-2);color:var(--ink);border:1px solid var(--rule-2);border-radius:var(--r-sm);padding:2px 6px}
 .rail-div .rail-arr{order:3;font-style:normal;font-size:var(--fs-body-sm);letter-spacing:0}
@@ -2020,6 +2036,8 @@ body.bill-dragging{user-select:none;-webkit-user-select:none;cursor:ns-resize}
 .fleet-spare .row input{width:100%;box-sizing:border-box;background:var(--paper);border:1px solid var(--rule-2);border-radius:var(--r-sm);padding:5px 8px;font-size:var(--fs-body-sm);color:var(--ink)}
 .fleet-spare .row input:focus,.fleet-spare .row select:focus{outline:none;border-color:var(--focus)}
 .fleet-spare .row select{width:100%;box-sizing:border-box;background:var(--paper);border:1px solid var(--rule-2);border-radius:var(--r-sm);padding:5px 6px;font-size:var(--fs-body-sm);color:var(--ink)}
+/* The driver picked for Take Out Of Truck / Move To Truck */
+.cell-i.drv-pick,.fleet-spare .row input.drv-pick{box-shadow:inset 0 0 0 2px var(--focus)}
 .fleet-spare .row.hdr{font-size:var(--fs-caption);text-transform:uppercase;letter-spacing:.04em;color:var(--ink-3)}
 
 /* ── Sign window (rate con review and signing) ── */

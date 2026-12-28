@@ -300,10 +300,10 @@ function vTransfers() {
     if (settled.length) {
       h += trackerCollapseToggleRow("trf-settled", "Marked Done", plural(settled.length, "row"), TRF_COLS, "tc-month");
       if (OPEN["trf-settled"]) settled.forEach(function (o, k) {
-        var lab2 = syncOrderLabel(o);
+        var lab2 = syncOrderLabel(o), ed2 = trfEditCells(o.id, motNum(o.miles) != null ? o.miles : "", motNum(o.internal_freight_amount) || 0, true);
         h += trfCells(k + 1, { cls: "trf-row trf-held", oid: o.id, no: o.is_transfer ? (o.transfer_no || "") : (o.rexius_order_no || ""), type: o.is_transfer ? "Internal Freight" : "Bag Order",
           dept: o.is_transfer ? (o.transfer_department_name || "") : trfDept(o.department), who: o.is_transfer ? (o.notes || "") : (lab2[1] || ""), truck: o.truck_number || "", date: String(o.delivery_date || "").slice(0, 10),
-          miles: motNum(o.miles) || 0, amount: motNum(o.internal_freight_amount) || 0,
+          milesHtml: ed2.milesHtml, amtHtml: ed2.amtHtml,
           batchHtml: '<td class="trf-undo"><button class="btn sm" data-trfunsettle="' + o.id + '">Undo</button></td>' });
       });
     }
@@ -343,6 +343,7 @@ function vTransfers() {
           whoHtml: l.adjustment ? '<span class="trf-note">cost changed: was ' + trfMoney(l.from_amount) + ", now " + trfMoney(l.to_amount) + "</span>" : esc(l.order_id ? trfLineWhat(l) : ""),
           tick: l.adjustment || !l.order_id ? "" : '<input type="checkbox" data-trfsel="' + esc(l.order_id) + '"' + (TRF.sel[l.order_id] ? " checked" : "") + ' aria-label="Tick to move this order" title="Tick to move this order to another batch">',
           amtHtml: l.adjustment || !l.order_id ? null : '<td class="trf-in trf-ed trf-amt-c"><input class="cell-i n" inputmode="decimal" data-trfline="' + esc(l.order_id) + '" aria-label="Transferred $" title="What this order was transferred for. Changing it also sets the order\'s cost." value="' + esc(trfMoney(Number(l.amount) || 0)) + '"></td>',
+          milesHtml: l.adjustment || !l.order_id ? null : '<td class="trf-in trf-ed"><input class="cell-i n" inputmode="decimal" data-trfmiles="' + esc(l.order_id) + '" aria-label="Miles" placeholder="miles" title="Changing the miles leaves the transferred $ as it is" value="' + (Number(l.miles) > 0 ? Math.round(Number(l.miles) * 10) / 10 : "") + '"></td>',
           miles: l.adjustment ? 0 : Number(l.miles) || 0, amount: Number(l.amount) || 0, signed: !!l.adjustment, batch: b.batch_no || "" });
       });
     });
@@ -385,9 +386,21 @@ document.addEventListener("change", function (e) {
       .catch(function (err) { el.disabled = false; toast(/api_transfer_edit|schema cache|does not exist/i.test(err.message) ? "Run the 2026-12-18 transfers SQL first, then try again." : err.message, true); });
     return;
   }
+  // Miles on a transferred line: corrects the batch line and the order. The money already sent stays as it is (type the $ to change that).
+  if (el.matches && el.matches("[data-trfmiles]")) {
+    var mid = el.dataset.trfmiles, mn = Number(String(el.value).replace(/[^0-9.]/g, "")), mo = order(mid); if (!(mn > 0)) { render(); return; }
+    var keep = mo ? motNum(mo.internal_freight_amount) : TRF.amt[mid] ? TRF.amt[mid].amount + (TRF.adj[mid] || 0) : null;
+    el.disabled = true;
+    api("transfer/line-miles", { order_id: mid, miles: mn })
+      .then(function () { return api("freight", { order_id: mid, miles: String(mn), freight_amount: keep == null ? "" : String(keep) }); })
+      .then(function () { return api("order/update", { id: mid, miles_confirmed_at: new Date().toISOString() }); })
+      .then(function () { return reload(); }).then(function () { REP.stale = true; rptDataLoad(); TRF.lines = {}; TRF.loaded = false; trfLoad(); toast("Saved"); })
+      .catch(function (err) { el.disabled = false; toast(err.message, true); });
+    return;
+  }
   // Miles or a cost typed on a Needs Miles Or Cost row: saved to the order (the cost follows the Internal Rate from the miles), and the row becomes ready.
   if (el.matches && el.matches("[data-trfset]")) {
-    var p = el.dataset.trfset.split("|"), n = Number(String(el.value).replace(/[^0-9.]/g, "")); if (!(n > 0)) return;
+    var p = el.dataset.trfset.split("|"), n = Number(String(el.value).replace(/[^0-9.]/g, "")); if (!(n > 0)) { render(); return; }   // blank or 0: back to what it was
     var body = { order_id: p[0] }; if (p[1] === "m") body.miles = String(n); else body.freight_amount = String(n);
     el.disabled = true;
     api("freight", body).then(function () { return body.miles ? api("order/update", { id: p[0], miles_confirmed_at: new Date().toISOString() }) : null; })

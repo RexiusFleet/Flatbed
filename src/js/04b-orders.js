@@ -44,6 +44,40 @@ function canDeleteOrder(o) {
   if (o.kind === "internal") return !(o.rexius_order_no && o.delivery_date);
   return !o.billed_date;
 }
+/* Cancel or delete several orders at once (the trackers' picked rows, the picked loads in Staging): asks first, skips the ones
+   that can't be, and says so. after runs once they are done, before the redraw. */
+function ordersManyRun(ids, route, body, word, after) {
+  var fail = 0, why = "";
+  Promise.all(ids.map(function (id) {
+    return api(route, Object.assign({ id: id }, body)).catch(function (err) { fail++; why = err.message; });
+  })).then(function () {
+    STAGED = STAGED.filter(function (id) { return ids.indexOf(id) < 0; });
+    if (word === "deleted" && DRAWER_OID && ids.indexOf(DRAWER_OID) >= 0) closeDrawer();
+    if (after) after();
+    return reload();
+  }).then(function () {
+    var ok = ids.length - fail;
+    toast(ok + " order" + (ok === 1 ? "" : "s") + " " + word + (fail ? " · " + fail + " could not be " + word + ": " + why : ""), fail > 0);
+  }).catch(function (err) { toast(err.message, true); });
+}
+function ordersDeleteAsk(sel, after) {
+  var ids = sel.filter(function (id) { var o = order(id); return o && canDeleteOrder(o); }), skipped = sel.length - ids.length;
+  if (!ids.length) { toast("Those stay on file: billed external orders and delivered bag orders with an order number can't be deleted", true); return; }
+  var delivered = ids.filter(function (id) { return order(id).delivery_date; }).length;
+  confirmModal("Permanently delete " + ids.length + " order" + (ids.length > 1 ? "s" : "") +
+    "? Scheduler placement and attached documents are also deleted. This cannot be undone." +
+    (delivered ? " " + delivered + (delivered > 1 ? " of them are" : " of them is") + " already delivered." : "") +
+    (skipped ? " (" + skipped + " selected order" + (skipped > 1 ? "s stay" : " stays") + " on file because billed external orders and delivered bag orders with an order number can't be deleted.)" : ""),
+    function () { ordersManyRun(ids, "order/delete", {}, "deleted", after); }, "Delete " + ids.length + " Order" + (ids.length > 1 ? "s" : ""));
+}
+function ordersCancelAsk(sel, after) {
+  var ids = sel.filter(function (id) { var o = order(id); return o && canCancelOrder(o); }), skipped = sel.length - ids.length;
+  if (!ids.length) { toast("Selected orders can't be cancelled (already cancelled, delivered, or billed)", true); return; }
+  confirmModal("Cancel " + ids.length + " order" + (ids.length > 1 ? "s" : "") + "? You can restore them later." +
+    (skipped ? " (" + skipped + " selected order" + (skipped > 1 ? "s" : "") + " can't be cancelled and will be skipped.)" : ""),
+    function () { ordersManyRun(ids, "order/cancel", { cancelled: true }, "cancelled", after); },
+    "Cancel " + ids.length + " Order" + (ids.length > 1 ? "s" : ""), false, "Never Mind");
+}
 function trackerOpenTh() {
   return '<th class="tracker-open-col"><span class="tracker-open-head" role="img" aria-label="Open order panel" title="Open order panel">' +
     icon("orderPanel") + "</span></th>";

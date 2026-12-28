@@ -269,7 +269,7 @@ var HISTORY_LABELS = {
   "freight": "Edit freight", "motive/sync-miles": "Sync Motive mileage",
   "internal-freight-rate": "Change internal freight rate",
   "internal-freight-rate/calculate": "Calculate internal freight charges",
-  "transfer/create": "Mark transfer done", "transfer/delete": "Undo transfer", "transfer/edit": "Change a transfer",
+  "transfer/create": "Mark transfer done", "transfer/delete": "Undo transfer", "transfer/edit": "Change a transfer", "transfer/line-miles": "Change a transfer",
   "sync-delivery-dates": "Sync delivery dates", "driver": "Add driver",
   "truck": "Add truck", "assign-truck": "Assign truck",
   "truck/driver": "Change truck driver", "driver/employee-no": "Set employee number", "driver/phone": "Set driver phone", "driver/delete": "Delete driver", "location": "Add location",
@@ -905,6 +905,10 @@ var ROUTES = {
   "transfer/create": viaRpc("api_transfer_create"),
   "transfer/delete": viaRpc("api_transfer_delete"),
   "transfer/edit": viaRpc("api_transfer_edit"),
+  "transfer/line-miles": function (d, route) {
+    return rest("PATCH", "transfer_batch_orders?order_id=eq." + encodeURIComponent(d.order_id) + "&select=order_id,miles", { miles: d.miles }, histHeaders(route, d))
+      .then(function (rows) { if (!rows || !rows.length) throw new Error("That order is not in a batch any more. Reload and try again."); return rows[0]; });
+  },
   // Publish Schedule: builds what drivers and the bag plant see (the same data the
   // old Google push built, now read-only) and saves it as the latest published copy.
   "sheets/push-driver-tabs": function (d) {
@@ -981,7 +985,7 @@ var ROUTES = {
                 histHeaders(route, d)).then(one);
   },
   "truck": viaRpc("api_truck_add"),
-  "assign-truck": viaRpc("api_assign_truck"),
+  "assign-truck": function (d, route) { return rpc("api_assign_truck", { d: d || {} }, histHeaders(route, d)).then(function (r) { BOOT_DIRTY = true; return r; }); },
   "truck/driver": function (d, route) { return rpc("api_truck_driver", { d: d || {} }, histHeaders(route, d)).then(function (r) { BOOT_DIRTY = true; return r; }); },
   // Former drivers (Active = false are left out of the normal load): [{id, full_name, employee_no, phone, last_day, truck}]
   "driver/former": function () {
