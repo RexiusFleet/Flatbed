@@ -2417,7 +2417,6 @@ body.shop-on main{display:none}
 .dropchip .meta{font-family:var(--mono);font-size:var(--fs-caption);color:inherit;opacity:.8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .drop-tag{display:inline-block;font-family:var(--mono);font-size:var(--fs-caption);font-weight:700;line-height:1.35;padding:0 4px;margin-right:5px;
   border:1.5px solid var(--ink);border-radius:0;background:var(--ink);color:var(--panel);white-space:nowrap;vertical-align:1px}
-.drop-tag-row{font-weight:650;margin-bottom:5px}
 /* On a driver's tab (and Driver Tabs) the black LOAD / DELIVER tag is larger, so a half is not missed */
 .load-txt .drop-tag{font-size:var(--fs-body-sm);line-height:1.4;padding:1px 7px;margin-right:7px;vertical-align:1px}
 /* A Deliver sits on the bottom half of its cell, under whatever is typed there (the typed text is the note for the driver). */
@@ -2491,7 +2490,7 @@ body:not(.driver-app) .dropchip .leg-nums{font-family:var(--mono);font-size:var(
 .dropchip.leg2::before{border-radius:0;width:5px}
 .dropchip.leg2 .leg-l1{display:block;font-weight:650;font-size:var(--fs-label);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dropchip.leg2.leg-xfer .leg-l1{white-space:normal;overflow-wrap:anywhere}
-.dropchip.leg2 .drop-tag.leg-tag{display:inline-block;width:auto;margin:0 5px 0 0;padding:0 5px;border-radius:2px;font:700 8px/1.45 var(--mono);letter-spacing:.04em;vertical-align:1px}
+.dropchip.leg2 .drop-tag.leg-tag{display:inline-block;width:auto;margin:0 5px 0 0;padding:0 5px;border-radius:0;font:700 8px/1.45 var(--mono);letter-spacing:.04em;vertical-align:1px}
 .dropchip.leg2 .leg-arrow{font-size:13px;margin:0 4px 0 0;vertical-align:-1px}
 .dropchip.leg2 .leg-place{font-size:var(--fs-caption);opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
 .dropchip.leg2 .leg-nums{margin-top:2px;opacity:1}

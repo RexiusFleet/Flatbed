@@ -1072,7 +1072,7 @@ function dvSlotCellsHtml(key) {
   if (dro) {   // a drop day: the drop card the driver gets, and the load's numbers (edited on the load)
     var dwh = legWhich(key), dp = legPlace(dro, dwh), dsc = [dp.city, dp.state].filter(Boolean).join(", "), dap = legApptText(dro, dwh), dbag = dro.kind === "internal" && !dro.is_transfer;
     return '<div class="dv-cell" data-key="' + key + '" draggable="true" data-half="' + key + '" style="cursor:grab" title="Drag to move this half"><div class="load-txt unfilled">' + (String(CELLS[key].text || "").trim() ? '<div class="drop-note">' + esc(CELLS[key].text) + "</div>" : "") +
-      '<span class="drop-tag">' + legTag(legWhich(key)) + "</span><br>" + (dro.is_transfer ? "" : "<b>Broker/Customer:</b> ") + esc(dwh === "pick" && dbag ? String(dropWho(dro)).toUpperCase() : dropWho(dro)) + "<br>" +
+      '<span class="drop-tag">' + legTag(legWhich(key)) + "</span>" + (dro.is_transfer ? "" : "<b>Broker/Customer:</b> ") + esc(dwh === "pick" && dbag ? String(dropWho(dro)).toUpperCase() : dropWho(dro)) + "<br>" +
       (dwh === "pick" && dbag ? "<b>" + esc(dro.rexius_order_no || "no order #") + "</b>" + (dap ? '<br><b>PICK:</b> <span class="appt">APPT ' + esc(dap) + "</span>" : "") :   // a bag order loads at the plant: its number and its appointment, no PICK place
       "<b>" + (dwh === "pick" ? "PICK:" : "DROP:") + "</b> " + esc([dp.name, dp.address, dsc].filter(Boolean).join(", ") || "(not set on the load)") +
       dvPhone(dro, dp.id) + (dap ? ' <span class="appt">APPT ' + esc(dap) + "</span>" : "")) +

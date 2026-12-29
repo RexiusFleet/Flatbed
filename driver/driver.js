@@ -652,10 +652,9 @@
     function dropCardHtml(o, key, r) {
         var which = S.dropKeys[key] === "pick" ? "pick" : "drop", day = key.split("|")[1], p = legInfo(o, which);
         return '<div class="leg-card">' + (r && r.drop_note ? '<div class="drop-note">' + esc(r.drop_note) + "</div>" : "") +
-            '<div class="drop-tag-row"><span class="drop-tag">' + (which === "pick" ? "LOAD" : "DELIVER") + "</span></div>" +
             // its own appointment (the pickup's on a Load, the drop's on a Deliver) and TARP / CURTAIN VAN, spaced so no box touches another
-            // whose load it is, worded like a full load's card (Internal Freight: its load info); a bag order's Load half has the store name in capitals
-            lsHtml([o.is_transfer ? esc(legWho(o)) : "<b>Broker/Customer:</b> " + esc((which === "pick" && o.kind === "internal" ? String(legWho(o)).toUpperCase() : legWho(o)) || "—"),
+            // the LOAD / DELIVER tag, then on the same line whose load it is, worded like a full load's card (Internal Freight: its load info); a bag order's Load half has the store name in capitals
+            lsHtml(['<span class="drop-tag">' + (which === "pick" ? "LOAD" : "DELIVER") + "</span>" + (o.is_transfer ? esc(legWho(o)) : "<b>Broker/Customer:</b> " + esc((which === "pick" && o.kind === "internal" ? String(legWho(o)).toUpperCase() : legWho(o)) || "—")),
                 // a bag (07) order loads at the plant: no PICK place, only its appointment when it has one (its number is listed under the chip as Rexius Order #)
                 which === "pick" && o.kind === "internal" && !o.is_transfer ? (legAppt(o, which, day) ? "<b>PICK:</b>" + apptTag(legAppt(o, which, day)) : "") :
                 "<b>" + (which === "pick" ? "PICK:" : "DROP:") + "</b> " + esc(stopLine(p.name, p.address, p.city, p.state)) + placePhone(p.id, p.phone) + apptTag(legAppt(o, which, day))]) +
