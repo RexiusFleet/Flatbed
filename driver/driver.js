@@ -555,6 +555,13 @@
         var a = o && o[which + "_appt"];
         return a && (a.from || a.to || a.date) ? apptText(a, day) : "";
     }
+    // One side's appointment: on a multi-stop route it is typed on the stop itself (the first pick, the last drop).
+    function legAppt(o, which, day) {
+        var st = o && o.route_mode === "custom" && S.stopsByOrder && S.stopsByOrder[o.id];
+        if (!st || !st.length) return apptLabel(o, which, day);
+        var side = st.filter(function (x) { return x.stop_type === (which === "pick" ? "pickup" : "delivery"); }), x = side[which === "pick" ? 0 : side.length - 1];
+        return x && x.notes ? String(x.notes) : "";
+    }
     function apptTag(text) { return text ? ' <span class="appt">APPT ' + esc(text) + "</span>" : ""; }
     // A stop's phone, at the end of its PICK / DROP line after a comma (tap to call). From the place list sent with the
     // schedule (S.payload.places, by location id), or the phone already on the load; nothing when there's none.
@@ -614,7 +621,17 @@
         var fl = flagsHtml((o && o.kind === "internal" && !o.is_transfer ? bagFlags(o) : []).concat(loadFlags(o)));
         // A bag (07) order on a driver's tab: no order number in the chip, it is listed right under it as Rexius Order #.
         var chipText = o && o.kind === "internal" && !o.is_transfer ? String(r.chip || "").replace(/[ \t]*\b07-\d{4}-\d{4}\b[ \t]*(?:[-\u2013\u00b7][ \t]*)?/g, "").replace(/\n{2,}/g, "\n").replace(/^\n+|\n+$/g, "") : r.chip;
-        return loadTextHtml(chipText) + (fl ? '<div style="margin-top:6px">' + fl + "</div>" : "");
+        // Its appointments print like an external load's; a side that is on its own Load / Deliver card is left off here too.
+        // With extra stops, each stop that has an appointment is listed with its place.
+        var bagSt = o && o.kind === "internal" && !o.is_transfer ? routeStops(o, key) : null;
+        var bagAp = bagSt ? lsHtml(bagSt.map(function (x) {
+            var isP = x.stop_type === "pickup";
+            return x.notes && !(isP ? split.pick : split.drop) ? "<b>" + (isP ? "PICK:" : "DROP:") + "</b> " + esc(x.name || "") + apptTag(x.notes) : "";
+        })) : o && o.kind === "internal" && !o.is_transfer ? lsHtml(["pick", "drop"].map(function (w) {
+            var ap = split[w] ? "" : apptLabel(o, w, key.split("|")[1]);
+            return ap ? "<b>" + (w === "pick" ? "PICK:" : "DROP:") + "</b>" + apptTag(ap) : "";
+        })) : "";
+        return loadTextHtml(chipText) + (bagAp ? '<div style="margin-top:6px">' + bagAp + "</div>" : "") + (fl ? '<div style="margin-top:6px">' + fl + "</div>" : "");
     }
     // A Deliver: what dispatch typed in the cell (if anything), then only where the load goes (the delivery, its phone and
     // appointment), and whose load it is.
@@ -635,11 +652,13 @@
     function dropCardHtml(o, key, r) {
         var which = S.dropKeys[key] === "pick" ? "pick" : "drop", day = key.split("|")[1], p = legInfo(o, which);
         return '<div class="leg-card">' + (r && r.drop_note ? '<div class="drop-note">' + esc(r.drop_note) + "</div>" : "") +
-            '<div class="drop-tag-row"><span class="drop-tag">' + (which === "pick" ? "LOAD" : "DELIVER") + "</span>" + esc(which === "pick" && o.kind === "internal" && !o.is_transfer ? String(legWho(o)).toUpperCase() : legWho(o)) + "</div>" +   // a bag order's Load half: the store name in capitals and (below) its order number, no city
+            '<div class="drop-tag-row"><span class="drop-tag">' + (which === "pick" ? "LOAD" : "DELIVER") + "</span></div>" +
             // its own appointment (the pickup's on a Load, the drop's on a Deliver) and TARP / CURTAIN VAN, spaced so no box touches another
-            // a bag (07) order loads at the plant: its order number in bold instead of a PICK line
-            lsHtml([which === "pick" && o.kind === "internal" && !o.is_transfer ? "" :   // (2026-12-18) no order number either: it is listed under the chip as Rexius Order #
-                "<b>" + (which === "pick" ? "PICK:" : "DROP:") + "</b> " + esc(stopLine(p.name, p.address, p.city, p.state)) + placePhone(p.id, p.phone) + apptTag(apptLabel(o, which, day))]) +
+            // whose load it is, worded like a full load's card (Internal Freight: its load info); a bag order's Load half has the store name in capitals
+            lsHtml([o.is_transfer ? esc(legWho(o)) : "<b>Broker/Customer:</b> " + esc((which === "pick" && o.kind === "internal" ? String(legWho(o)).toUpperCase() : legWho(o)) || "—"),
+                // a bag (07) order loads at the plant: no PICK place, only its appointment when it has one (its number is listed under the chip as Rexius Order #)
+                which === "pick" && o.kind === "internal" && !o.is_transfer ? (legAppt(o, which, day) ? "<b>PICK:</b>" + apptTag(legAppt(o, which, day)) : "") :
+                "<b>" + (which === "pick" ? "PICK:" : "DROP:") + "</b> " + esc(stopLine(p.name, p.address, p.city, p.state)) + placePhone(p.id, p.phone) + apptTag(legAppt(o, which, day))]) +
             flagsHtml(loadFlags(o)) + "</div>";
     }
     function ordNo(o) { return o && o.rexius_order_no || ""; }
