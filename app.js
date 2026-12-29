@@ -637,7 +637,7 @@ function navMenuHtml() {
     }
     var body = navSectionSubsHtml(s.k, false);
     if (!body) return;
-    html += '<div class="nm-sec">' + navSecIcon(s.k) + esc(s.t) + "</div>" + body;
+    html += '<div class="nm-sec" data-navhd="' + s.k + '">' + navSecIcon(s.k) + esc(s.t) + "</div>" + body;
   });
   return html;
 }
@@ -677,6 +677,22 @@ function navMenuCollapsedHtml() {
   });
   return html;
 }
+function navGo(secKey, subKey) { SEC = secKey; SUB = subKey; SEL = null; MOBILE_NAV_OPEN = false; render(); }
+/* Right-click (or press and hold) anything on the left side, narrow or wide: a menu of that tab's pages, so one is a click away
+   without opening the section first. Database lists its tabs, the gear its two pages; the profile button opens its own menu. */
+document.addEventListener("contextmenu", function (e) {
+  var el = e.target.closest && e.target.closest("#sidenav [data-navto],#sidenav [data-navsec],#sidenav [data-navhd],#sidenav #profile-btn"); if (!el) return;
+  e.preventDefault();
+  if (el.id === "profile-btn") { closeCtxMenu(); if (!document.querySelector("#profile-menu")) openProfileMenu(); return; }
+  var sec = el.dataset.navsec || el.dataset.navhd || el.dataset.navto.split("|")[0], counts = sec === "orders" ? navUnplacedCounts() : null;
+  var items = subsOf(sec).map(function (sub) {
+    return { label: sub.t, on: SEC === sec && SUB === sub.k, count: counts ? navOrderCountFor(sub.k, counts) : 0, run: function () { navGo(sec, sub.k); } };
+  });
+  if (!items.length) return;
+  closeProfileMenu();
+  var narrow = document.body.classList.contains("nav-collapsed"), box = (el.closest(".nm-crow") || el).getBoundingClientRect();
+  openMenu(narrow ? $("#sidenav").getBoundingClientRect().right + 4 : e.clientX, narrow ? box.top : e.clientY, items);
+});
 function navFooterHtml() {
   return '<div class="nav-footer-actions">' +
     '<button class="nav-footer-btn nav-settings-btn' + (SEC === "settings" ? " on" : "") +
@@ -3293,10 +3309,26 @@ function dayOffWord(truckDay) {
 }
 window.dept12DayOffWord = function (truckId, ds) { return OFFDAYS[truckId + "|" + ds] ? dayOffWord(truckId + "|" + ds) : ""; };   // for Publish
 function offMidSlot(ds) { return Math.ceil(Math.max(3, DAYSLOT[ds] || 0, DAYADD[ds] || 0) / 2); }
-function offLabelHtml(t) { return '<div class="off-label">' + esc(t) + "</div>"; }
+/* Time off can be designed (paid holidays): the cell's own fill replaces the stripes, and its text color, font, size and italic
+   go on the word. Nothing chosen = the red stripes, as always. v = the cell (CELLS[key]); max = the largest text a small box takes. */
+function offFill(v) { var f = v && !v.oid && v.fmt && v.fmt.fill; return isHex(f) ? f : ""; }
+function offLabelHtml(t, v, max) {
+  var f = (v && !v.oid && v.fmt) || {}, fill = offFill(v), size = parseInt(f.size, 10), st = "";
+  if (isHex(f.text)) st += "color:" + f.text + ";"; else if (fill) st += "color:" + textOn(fill) + ";";
+  if (f.italic) st += "font-style:italic;";
+  if (size > 0) st += "font-size:" + Math.min(size, max || size) + "px;";
+  if (cssFont(f.font)) st += "font-family:" + cssFont(f.font) + ";";
+  return '<div class="off-label"' + (st ? ' style="' + st + '"' : "") + ">" + esc(t) + "</div>";
+}
 function offLabelFor(key) {
   var p = key.split("|"), day = p[0] + "|" + p[1];
-  return OFFDAYS[day] && +p[2] === offMidSlot(p[1]) ? offLabelHtml(dayOffWord(day)) : "";
+  return OFFDAYS[day] && +p[2] === offMidSlot(p[1]) ? offLabelHtml(dayOffWord(day), CELLS[key]) : "";
+}
+/* One row of a day off on a driver's tab (driver.js offTabHtml draws the same): the row's own look. A letter or two typed in the row
+   is one piece of a word spelled across cells, which means nothing on one driver's tab, so the day's word shows instead. */
+function offTabCell(key, word, attrs) {
+  var v = CELLS[key], t = v && !v.oid ? String(v.text || "").trim() : "", fill = offFill(v);
+  return "<div" + attrs + (fill ? ' style="background:' + fill + ";color:" + textOn(fill) + '"' : "") + ">" + offLabelHtml(t.length > 2 ? t : word, v, 30) + "</div>";
 }
 /* One cell marked off (a partial day off): fmt.off on that cell's own schedule note, set from the right-click menu.
    It gets the same stripes and word as a whole day off, in that cell only, and publishes that way. Typing just OFF or PTO in
@@ -3315,9 +3347,9 @@ function cellInner(key, drv) {
   var dOid = dropOf(key), dro = dOid && order(dOid);
   if (dro && drv) return dropChipHtml(dro, v.text, key);   // Current Week: one chip, the note inside, like the drivers' page
   var dropH = dro ? '<div class="drop-half">' + dropChipHtml(dro, "", key) + "</div>" : "";   // a Deliver (16-drops.js), under the typed text
-  if (cellIsOff(key)) return offLabelHtml((v.text || "").trim() || "OFF");
+  if (cellIsOff(key)) return offLabelHtml((v.text || "").trim() || "OFF", v);
   // anything typed on a day off takes the day's own look; a cell that is only colored still shows the day's word
-  if (!dropH && OFFDAYS[key.split("|").slice(0, 2).join("|")]) return (v.text || "").trim() ? offLabelHtml(v.text.trim()) : offLabelFor(key);
+  if (!dropH && OFFDAYS[key.split("|").slice(0, 2).join("|")]) return (v.text || "").trim() ? offLabelHtml(v.text.trim(), v) : offLabelFor(key);
   var fill = effFill(v), fm = v.fmt || {};
   var st = "";
   if (isHex(fm.text)) st += "color:" + fm.text + ";";
@@ -3362,10 +3394,10 @@ function cellBorderCss(cv) {
 function schedCellHtml(key, off, firstRow, cls, drv) {
   var cellOff = cellIsOff(key);
   var cv = CELLS[key], fill = (cv && !cv.oid && !cellOff) ? effFill(cv) : "", bd = cellBorderCss(cv);
-  var cn = [cls, off || cellOff ? "offday" : ""].filter(Boolean).join(" ");
+  var cn = [cls, off || cellOff ? "offday" : ""].filter(Boolean).join(" "), own = off || cellOff ? offFill(cv) : "";   // time off with its own fill: no stripes
   return '<td data-key="' + key + '"' +
     (cn ? ' class="' + cn + '"' : "") + (off ? ' title="' + esc(off) + '"' : "") +
-    (fill ? ' style="background-color:' + fill + '"' : "") +   // not shorthand: keeps CSS background-clip (D73)
+    (own ? ' style="background-image:none;background-color:' + own + '"' : fill ? ' style="background-color:' + fill + '"' : "") +   // not shorthand: keeps CSS background-clip (D73)
     '><div class="cell"' + (bd ? ' style="' + bd + '"' : "") + ">" + cellInner(key, drv) + "</div></td>";
 }
 /* Current Week shows each load exactly as the drivers' page draws it (driver/driver.js: dashChipHtml for an external load,
@@ -3599,10 +3631,11 @@ function repaintTd(td, key) {
   if (c) { c.innerHTML = cellInner(key, !!td.closest(".cw-drv")); c.style.cssText = cellBorderCss(CELLS[key]); }
   var p = key.split("|"), cv = CELLS[key], off = OFFDAYS[p[0] + "|" + p[1]];
   var cellOff = cellIsOff(key);
-  var fill = (cv && !cv.oid && !cellOff) ? effFill(cv) : "";
+  var own = off || cellOff ? offFill(cv) : "", fill = own || ((cv && !cv.oid && !cellOff) ? effFill(cv) : "");
   td.classList.toggle("offday", !!off || cellOff);
   if (off) td.setAttribute("title", off); else td.removeAttribute("title");
   td.style.background = "";                    // clear any prior shorthand
+  if (own) td.style.backgroundImage = "none";
   td.style.backgroundColor = fill || "";       // background-color keeps CSS background-clip (D73)
   if (schedNode && schedNode.contains(td)) SCHED_DRAWN.cells[key] = schedCellNow(p[0], p[1], p[2]);
 }
@@ -3832,13 +3865,19 @@ function pubItems(p, raw) {
   });
   // an external load's first line is "Broker - Rexius Order: … | Load: …": the numbers in it go out live, so it isn't compared
   function core(oid, chip) { var ln = String(chip || "").split("\n"); if (ext[oid]) ln.shift(); return ln.join("\n"); }
+  // a day off's look, in a fixed order (the database hands its fields back in its own)
+  function look(l) { return l ? [l.fill, l.text_color, l.font, l.size, l.italic].map(function (x) { return x || ""; }).join("|") : ""; }
   function add(t, rows) {
     (rows || []).forEach(function (r) {
       var key = (t.truck_id || "") + "|" + r.date + "|" + r.slot, oid = oidAt[key];
       if (oid) { out.loads[oid] = (out.loads[oid] ? out.loads[oid] + "~" : "") + key + "|" + (r.color || "") + "|" + core(oid, r.chip); return; }
-      if (r.off) { out.cells["off|" + (t.truck_id || "") + "|" + r.date] = r.chip || "OFF"; return; }
+      if (r.off) {   // the day's word, and what each row adds to it (its own look or text)
+        var ok = "off|" + (t.truck_id || "") + "|" + r.date;
+        out.cells[ok] = (out.cells[ok] || r.chip || "OFF") + (r.look || r.off_text ? "~" + r.slot + JSON.stringify([look(r.look), r.off_text || ""]) : "");
+        return;
+      }
       if (r.chip || r.color || r.off_cell || r.po_number || r.delivery_number)
-        out.cells[key] = JSON.stringify([r.chip || "", r.color || "", !!r.off_cell, r.po_number || "", r.delivery_number || ""]);
+        out.cells[key] = JSON.stringify([r.chip || "", r.color || "", !!r.off_cell, r.po_number || "", r.delivery_number || ""].concat(r.look ? [look(r.look)] : []));
     });
   }
   (p.drivers || []).forEach(function (t) { out.trucks[t.truck_id] = [t.driver, t.truck, t.equipment_type, t.driver_color].join("|"); add(t, t.rows); });
@@ -4279,8 +4318,8 @@ function dvSlotCellsHtml(key) {
       dvScanStatusHtml(o.id) + "</div>" : "") + "</div>" : "";
   if (cellIsOff(key)) {
     // one slot marked off: a striped row with OFF, the way the driver's own page shows it
-    return '<div class="dv-cell dv-typed off-hatch" data-key="' + key + '"><div class="off-label">' + esc((v.text || "").trim() || "OFF") + "</div></div>" +
-      '<div class="off-hatch"></div><div class="off-hatch"></div><div class="off-hatch"></div><div class="off-hatch"></div><div class="off-hatch"></div><div class="off-hatch"></div>';
+    var oh = '<div class="off-hatch"' + (offFill(v) ? ' style="background:' + offFill(v) + '"' : "") + "></div>";
+    return offTabCell(key, (v.text || "").trim() || "OFF", ' class="dv-cell dv-typed off-hatch" data-key="' + key + '"') + oh + oh + oh + oh + oh + oh;
   }
   if (!o) {
     // A typed or empty slot is edited right in the chip cell (click it), the
@@ -4386,7 +4425,7 @@ function vDriverView() {
       '</span><span class="dnum">' + isoToMdy(ds) + "</span>" + (holidayOf(ds) ? '<span class="holiday-tag">' + esc(holidayOf(ds)) + "</span>" : "") + (ds === TODAY ? '<span class="today-tag">Today</span>' : "") +
       (dayNote(ds) && dayNote(ds).driver_text ? '<div class="day-note">' + esc(dayNote(ds).driver_text) + "</div>" : "") + "</div>";
     if (OFFDAYS[dvTruck.id + "|" + ds]) {   // a day off: every row of the day says OFF (or PTO, ...), each under its own time label
-      for (var so = 1, nO = Math.max(3, DAYSLOT[ds] || 0); so <= nO; so++) h += '<div class="off-cell off-hatch" data-slot="' + (window.Dept12SlotName ? window.Dept12SlotName(so - 1, nO) : "") + '">' + offLabelHtml(dayOffWord(dvTruck.id + "|" + ds)) + "</div>";
+      for (var so = 1, nO = Math.max(3, DAYSLOT[ds] || 0); so <= nO; so++) h += offTabCell(cellKey(dvTruck.id, ds, so), dayOffWord(dvTruck.id + "|" + ds), ' class="off-cell off-hatch" data-slot="' + (window.Dept12SlotName ? window.Dept12SlotName(so - 1, nO) : "") + '"');
       continue;
     }
     // 3 rows, or as many as the day has on the Scheduler (a 4th row shows here and on the driver's own page).
@@ -8157,7 +8196,7 @@ function renderPage() {
   if (typeof tagTrackerCells === "function") tagTrackerCells(main);
   if (selSetQ && selSetQ.length && !SELSET.every(function (td) { return td.isConnected; })) {
     var backs = selSetQ.map(function (q) { return main.querySelector(q); }).filter(Boolean);
-    if (backs.length) setSel(backs); else SELSET = [];
+    if (backs.length) setSel(backs); else { SELSET = []; selRingHide(); }
   }
   if (selQ && SEL && !SEL.isConnected) {
     var again = main.querySelector(selQ);
@@ -12571,7 +12610,7 @@ document.addEventListener("click", function (e) {
   if (t.dataset.navsec) { toggleNavSection(t.dataset.navsec); return; }
   if (t.dataset.navto) {
     var nv = t.dataset.navto.split("|");
-    SEC = nv[0]; SUB = nv[1]; SEL = null; MOBILE_NAV_OPEN = false; render(); return;
+    navGo(nv[0], nv[1]); return;
   }
   if (t.id === "profile-btn") { openProfileMenu(); return; }
   if (t.dataset.profile === "help") { closeProfileMenu(); helpFaqModal(); return; }
@@ -14008,13 +14047,14 @@ function selectedKeys(key) {
    keys) in sync so color/format still target the right cells. */
 function setSel(tds) {
   [].forEach.call(document.querySelectorAll("td.selrange"), function (td) {
-    td.classList.remove("selrange"); td.classList.remove("colrange");
+    td.classList.remove("selrange");
   });
   [].forEach.call(document.querySelectorAll("th.colsel"), function (th) { th.classList.remove("colsel"); });
   if (typeof COLSEL !== "undefined") COLSEL = null;
   SELSET = tds || [];
   if (SELSET.length && SEL) { SEL.classList.remove("sel"); SEL = null; }
   SELSET.forEach(function (td) { td.classList.add("selrange"); });
+  selRingPaint(true);
   MULTISEL = SELSET.filter(function (td) { return td.dataset.key; }).map(function (td) { return td.dataset.key; });
   if (typeof positionFillHandle === "function") positionFillHandle();
 }
@@ -14158,12 +14198,13 @@ function openDayMenu(x, y, rowhd) {
 /* Generic right-click menu (D85 Phase 2) — Database field/column headers and
    sheet/database tabs. Distinct from openCtxMenu (scheduler cells, keyed by
    cell key) since these act on metadata rows, not schedule cells. Items are
-   [{label, danger, run}]; run() fires on click, menu closes first. */
+   [{label, danger, on, count, run}]; run() fires on click, menu closes first. on = the current page, count = a number beside it. */
 function openMenu(x, y, items) {
   closeCtxMenu(); closePalette();
   var m = document.createElement("div"); m.id = "ctxmenu"; m.className = "ctxmenu";
   m.innerHTML = items.map(function (it, i) {
-    return '<button data-mi="' + i + '"' + (it.danger ? ' class="bad"' : "") + ">" + esc(it.label) + "</button>";
+    return '<button data-mi="' + i + '"' + (it.danger ? ' class="bad"' : it.on ? ' class="on" aria-current="page"' : "") + ">" + esc(it.label) +
+      (it.count ? '<span class="ct">' + it.count + "</span>" : "") + "</button>";
   }).join("");
   document.body.appendChild(m);
   var r = m.getBoundingClientRect();
@@ -14373,10 +14414,9 @@ function selectDatabaseColumn(th) {
   var tr = th.parentNode, idx = [].indexOf.call(tr.children, th), table = th.closest("table");
   var cells = [].map.call(table.tBodies[0].rows, function (row) { return row.children[idx]; })
     .filter(function (td) { return td && !td.classList.contains("col-plus-cell"); });
-  setSel(cells); cells.forEach(function (td) { td.classList.add("colrange"); });
+  setSel(cells);
   th.classList.add("colsel"); COLSEL = key;
 }
-function killMarquee() { [].forEach.call(document.querySelectorAll(".marquee"), function (b) { b.remove(); }); }
 /* Selectable cells inside a grid: scheduler/Current-Week (td[data-key]) and the
    Database grids (td[data-field]) — so selection works app-wide (D68). */
 function gridSelCells(wrap) {
@@ -14420,7 +14460,7 @@ function selStart(e) {
       else if (base.length === 0) clearMulti();
       else setSel(base);
       if (!e.target.closest(".chip,.dropchip")) e.preventDefault();   // a chip (or a Load / Deliver half) keeps its own drag
-      MARQ = { x0: e.clientX, y0: e.clientY, sx0: awrap.scrollLeft, sy0: awrap.scrollTop, wrap: awrap, moved: false, box: null, lastX: e.clientX, lastY: e.clientY,
+      MARQ = { x0: e.clientX, y0: e.clientY, sx0: awrap.scrollLeft, sy0: awrap.scrollTop, wrap: awrap, moved: false, lastX: e.clientX, lastY: e.clientY,
                add: base.slice(), scrollTimer: setInterval(marqueeAutoScrollTick, 16) };
       if (e.target.closest(".chip,.dropchip")) { clearInterval(MARQ.scrollTimer); MARQ = null; }
       return;
@@ -14443,7 +14483,7 @@ function selStart(e) {
       setSel(rectTds(twrap, SEL_ANCHOR, ttd)); MARQ = null; return;
     }
     clearMulti(); SEL_ANCHOR = ttd;
-    MARQ = { x0: e.clientX, y0: e.clientY, sx0: twrap.scrollLeft, sy0: twrap.scrollTop, wrap: twrap, moved: false, box: null, lastX: e.clientX, lastY: e.clientY,
+    MARQ = { x0: e.clientX, y0: e.clientY, sx0: twrap.scrollLeft, sy0: twrap.scrollTop, wrap: twrap, moved: false, lastX: e.clientX, lastY: e.clientY,
              fromBox: ttd, scrollTimer: setInterval(marqueeAutoScrollTick, 16) };
     return;
   }
@@ -14466,12 +14506,13 @@ function selStart(e) {
       e.preventDefault(); clearMulti(); MARQ = null; return; // same cell toggles off
     }
     if (typeof EDITING !== "undefined" && EDITING && EDITING.td !== td) commitEdit();
+    if (SELSET.length) setSel([]);                   // the last block goes at once; the new outline grows out of this cell
     SEL_ANCHOR = td;
     selectCell(td);
   }
   if (e.target.closest("[data-half]")) { MARQ = null; return; }   // a Load / Deliver half: the cell is picked as always, and the half keeps its own drag
   e.preventDefault();                                // stops native text-select / drag
-  MARQ = { x0: e.clientX, y0: e.clientY, sx0: wrap.scrollLeft, sy0: wrap.scrollTop, wrap: wrap, moved: false, box: null, lastX: e.clientX, lastY: e.clientY,
+  MARQ = { x0: e.clientX, y0: e.clientY, sx0: wrap.scrollLeft, sy0: wrap.scrollTop, wrap: wrap, moved: false, lastX: e.clientX, lastY: e.clientY,
            scrollTimer: setInterval(marqueeAutoScrollTick, 16) };
 }
 function selMove(e) {
@@ -14485,15 +14526,57 @@ function selMove(e) {
   }
   MARQ.moved = true; e.preventDefault();
   var an = marqAnchor();
-  drawMarquee(e.clientX, e.clientY);
   setSel(marqCells(an));
 }
-function drawMarquee(x1, y1) {
-  if (!MARQ.box) { killMarquee(); MARQ.box = document.createElement("div"); MARQ.box.className = "marquee"; document.body.appendChild(MARQ.box); }
-  var an = marqAnchor(), vr = MARQ.wrap.getBoundingClientRect();
-  var ax = Math.max(vr.left, Math.min(vr.right, an.x)), ay = Math.max(vr.top, Math.min(vr.bottom, an.y));
-  var x = Math.min(x1, ax), y = Math.min(y1, ay), w = Math.abs(x1 - ax), h = Math.abs(y1 - ay);
-  MARQ.box.style.cssText = "position:fixed;left:" + x + "px;top:" + y + "px;width:" + w + "px;height:" + h + "px";
+/* ── The selection's outline (2026-12-29) ── One thin square-cornered outline with a light tint around the whole selection, not a box on
+   every cell. It is a single element inside the grid (so it scrolls with it), and it glides to its new size as a drag grows. A selection
+   that isn't a full rectangle (cells added with Cmd / Ctrl) can't be one box: those cells draw their own outer edges instead (td.se). */
+var SELRING = null, SELRING_AT = "", SELEDGE = [], SELRING_RO = null;
+function selRingHide() { if (SELRING) { SELRING.remove(); SELRING = null; } SELRING_AT = ""; if (SELRING_RO) { SELRING_RO.disconnect(); SELRING_RO = null; } }
+function selRingPaint(glide) {
+  SELEDGE.forEach(function (td) { td.classList.remove("se", "se-t", "se-r", "se-b", "se-l"); }); SELEDGE = [];
+  var cells = SELSET.filter(function (td) { return td.isConnected; }).map(function (td) { return { td: td, r: td.getBoundingClientRect() }; }).filter(function (c) { return c.r.width > 0; });
+  var wrap = cells.length ? cells[0].td.closest(".grid-wrap") : null;
+  if (!cells.length) { selRingHide(); return; }
+  var cols = {}, rows = {}, at = {};
+  cells.forEach(function (c) { c.x = Math.round(c.r.left); c.y = Math.round(c.r.top); cols[c.x] = rows[c.y] = 1; at[c.x + "|" + c.y] = 1; });
+  if (!wrap || Object.keys(cols).length * Object.keys(rows).length !== cells.length) {
+    selRingHide();
+    var edge = {};   // where each picked cell ends, so a neighbour that starts there (give or take a pixel) is found
+    cells.forEach(function (c) { for (var d = -1; d <= 1; d++) { edge["r" + (Math.round(c.r.right) + d) + "|" + c.y] = 1; edge["b" + c.x + "|" + (Math.round(c.r.bottom) + d)] = 1;
+      edge["l" + (c.x + d) + "|" + c.y] = 1; edge["t" + c.x + "|" + (c.y + d)] = 1; } });
+    cells.forEach(function (c) {
+      c.td.classList.add("se");
+      if (!edge["b" + c.x + "|" + c.y]) c.td.classList.add("se-t");
+      if (!edge["t" + c.x + "|" + Math.round(c.r.bottom)]) c.td.classList.add("se-b");
+      if (!edge["r" + c.x + "|" + c.y]) c.td.classList.add("se-l");
+      if (!edge["l" + Math.round(c.r.right) + "|" + c.y]) c.td.classList.add("se-r");
+      SELEDGE.push(c.td);
+    });
+    return;
+  }
+  var fresh = !SELRING || SELRING.parentNode !== wrap;
+  if (fresh) {
+    selRingHide();
+    SELRING = document.createElement("div"); SELRING.className = "selring"; SELRING.innerHTML = "<div></div>";
+    wrap.appendChild(SELRING);
+    if (typeof ResizeObserver === "function" && cells[0].td.closest("table")) {   // rows or columns changed size under it: follow at once, no glide
+      SELRING_RO = new ResizeObserver(function () { selRingPaint(false); }); SELRING_RO.observe(cells[0].td.closest("table"));
+    }
+  }
+  // A pinned column in the selection: the outline goes above it and is measured again on scroll. Otherwise it slides under the pinned columns.
+  SELRING.classList.toggle("pin", cells.some(function (c) { return getComputedStyle(c.td).position === "sticky"; }));
+  // The holder sits at the grid's own corner, 100px wide: its place and size on screen give the scroll and the zoom.
+  var o = SELRING.getBoundingClientRect(), z = o.width / 100 || 1, ring = SELRING.firstChild;
+  function put(l, t, r, b, ease) {
+    var css = "left:" + (l - o.left) / z + "px;top:" + (t - o.top) / z + "px;width:" + (r - l) / z + "px;height:" + (b - t) / z + "px";
+    if (css === SELRING_AT) return;
+    SELRING_AT = css; ring.className = ease ? "glide" : ""; ring.style.cssText = css;
+  }
+  var a = glide && fresh && cells.filter(function (c) { return c.td === SEL_ANCHOR; })[0];
+  if (a) { put(a.r.left, a.r.top, a.r.right, a.r.bottom, false); void ring.offsetWidth; }   // it grows out of the cell the drag started in
+  put(cells.reduce(function (m, c) { return Math.min(m, c.r.left); }, Infinity), cells.reduce(function (m, c) { return Math.min(m, c.r.top); }, Infinity),
+    cells.reduce(function (m, c) { return Math.max(m, c.r.right); }, -Infinity), cells.reduce(function (m, c) { return Math.max(m, c.r.bottom); }, -Infinity), glide && (!fresh || !!a));
 }
 /* Drag near the edge of a scroll container and it keeps scrolling (Nate's
    ask, both for a marquee select and, further down, the fill handle) — a
@@ -14531,14 +14614,12 @@ function marqueeAutoScrollTick() {
   if (!MARQ || !MARQ.moved) return;
   if (edgeAutoScroll(MARQ.wrap, MARQ.lastX, MARQ.lastY)) {
     var a = marqAnchor();
-    drawMarquee(MARQ.lastX, MARQ.lastY);
     setSel(marqCells(a));
   }
 }
 function endMarquee() {
   if (!MARQ) return;
   clearInterval(MARQ.scrollTimer);
-  killMarquee();
   if (!MARQ.moved && !MARQ.add) setSel([]);          // keep the plain-click single cell (a Cmd/Ctrl/Option click keeps its set)
   MARQ = null;
 }
@@ -14656,6 +14737,7 @@ document.addEventListener("pointermove", fillHandleMove);
 document.addEventListener("pointerup", fillHandleUp);
 document.addEventListener("pointercancel", fillHandleUp);
 document.addEventListener("scroll", positionFillHandle, true);
+document.addEventListener("scroll", function () { if (SELRING && SELRING.classList.contains("pin")) selRingPaint(false); }, true);
 
 /* ── Note border-drag (D254) — Excel-style "grab the selection's edge to
    move it," scoped to a plain text schedule_notes cell (Nate: "on those
@@ -15365,6 +15447,11 @@ function fmtCurrentOf(t) {
 var PENDING_FMT = {};
 var PENDING_BORDER = null;
 var PENDING_CLEAR = false;
+// The size a cell with none of its own starts from: 10, or 15 for the word on time off (.off-label), so + never shrinks it.
+function fmtBaseSize() {
+  var t = fmtTargets()[0], p = t && t.kind === "sched" ? t.key.split("|") : null;
+  return p && (cellIsOff(t.key) || OFFDAYS[p[0] + "|" + p[1]]) && !cellHasLoad(t.key) ? 15 : 10;
+}
 function firstFmt() { var t = fmtTargets(); return t.length ? fmtCurrentOf(t[0]) : PENDING_FMT; }
 function queueFormat(patch, label) {
   PENDING_FMT = mergeFmt(PENDING_FMT, patch, false);
@@ -15566,8 +15653,11 @@ function clearFormatting() {
     return;
   }
   var before = ts.map(function (t) { return { t: t, fmt: JSON.parse(JSON.stringify(fmtCurrentOf(t))) }; });
-  if (before.every(function (b) { return Object.keys(b.fmt).length === 0; })) return;   // nothing to clear
-  function clearOne(t) { return fmtSetFull(t, {}); }
+  // What the cell IS stays (marked off, a Load / Deliver half, a note's numbers): only its look is cleared.
+  var KEEP = ["off", "drop", "pick", "pu", "del"];
+  function kept(f) { var k = {}; KEEP.forEach(function (n) { if (f[n]) k[n] = f[n]; }); return k; }
+  if (before.every(function (b) { return Object.keys(b.fmt).length === Object.keys(kept(b.fmt)).length; })) return;   // nothing to clear
+  function clearOne(t, i) { return fmtSetFull(t, kept(before[i].fmt)); }
   Promise.all(ts.map(clearOne)).then(function () {
     histPush("clear formatting",
       function () { return Promise.all(before.map(function (b) { return fmtSetFull(b.t, b.fmt); })); },
@@ -15715,7 +15805,7 @@ function renderFmtBar() {
     '<span class="fb-fs"' + dis + '>' +
       '<button class="fb-fs-b" data-fb="fs-dec" title="Decrease font size" tabindex="-1">&minus;</button>' +
       '<input class="fb-fs-inp" data-fb="fs-inp" type="text" inputmode="numeric" value="' +
-        (fs.size || 10) + '" title="Font size">' +
+        (fs.size || fmtBaseSize()) + '" title="Font size">' +
       '<button class="fb-fs-b" data-fb="fs-inc" title="Increase font size" tabindex="-1">+</button>' +
     "</span>" +
     '<span class="fb-sep"></span>' +
@@ -15775,7 +15865,7 @@ $("#fmtbar") && $("#fmtbar").addEventListener("click", function (e) {
     // async, so reading it made rapid clicks jump by 1–2 (D80). The input is the
     // synchronous source of truth between clicks.
     var inp = $(".fb-fs-inp");
-    var cur = inp && inp.value !== "" ? (parseInt(inp.value, 10) || 10) : (+firstFmt().size || 10);
+    var cur = inp && inp.value !== "" ? (parseInt(inp.value, 10) || 10) : (+firstFmt().size || fmtBaseSize());
     var nv = a === "fs-inc" ? cur + 1 : Math.max(1, cur - 1);
     if (inp) inp.value = nv;
     applyFormat({ size: nv }, "font size"); return;

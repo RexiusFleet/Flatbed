@@ -926,7 +926,7 @@ function renderPage() {
   if (typeof tagTrackerCells === "function") tagTrackerCells(main);
   if (selSetQ && selSetQ.length && !SELSET.every(function (td) { return td.isConnected; })) {
     var backs = selSetQ.map(function (q) { return main.querySelector(q); }).filter(Boolean);
-    if (backs.length) setSel(backs); else SELSET = [];
+    if (backs.length) setSel(backs); else { SELSET = []; selRingHide(); }
   }
   if (selQ && SEL && !SEL.isConnected) {
     var again = main.querySelector(selQ);

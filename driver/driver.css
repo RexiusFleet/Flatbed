@@ -106,6 +106,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .drv-card .links .sp{flex:1}
 .drv-card .drv-note-item{font-size:var(--fs-body)}
 .drv-card.off{height:72px;border-color:color-mix(in srgb,var(--bad) 35%,transparent)}
+.drv-card.off.off-own{border-color:var(--rule-2)}
 .drv-empty{color:var(--ink-3);font-size:var(--fs-body-sm);padding:4px 2px}
 
 

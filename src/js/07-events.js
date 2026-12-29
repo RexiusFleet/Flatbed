@@ -795,7 +795,7 @@ document.addEventListener("click", function (e) {
   if (t.dataset.navsec) { toggleNavSection(t.dataset.navsec); return; }
   if (t.dataset.navto) {
     var nv = t.dataset.navto.split("|");
-    SEC = nv[0]; SUB = nv[1]; SEL = null; MOBILE_NAV_OPEN = false; render(); return;
+    navGo(nv[0], nv[1]); return;
   }
   if (t.id === "profile-btn") { openProfileMenu(); return; }
   if (t.dataset.profile === "help") { closeProfileMenu(); helpFaqModal(); return; }

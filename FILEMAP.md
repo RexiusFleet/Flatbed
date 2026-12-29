@@ -171,7 +171,7 @@ silently override each other (the later file wins): search before naming.
 | `07-events.js` | The big **click / change / keyboard handlers** — where each button's action is wired. | Search the button's id or `data-…` attribute here, e.g. `"motive-sync"`, `data-report`, `new-order` |
 | `08-undo.js` | ⌘Z / ⌘⇧Z undo-redo, and the save helpers that record undo steps. | `histPush`, `moveLoad`, `scheduleNote`, `orderFieldSet`, `freightValueSet` |
 | `09-color.js` | Scheduler cell colors, truck-off days, copy/paste of cells, right-click menus, adding/removing day rows. | `openCtxMenu`, `openDayMenu`, `setTruckOff`, `copyCell`/`pasteCell`, `addDayRow` |
-| `10-select.js` | Multi-cell selection (drag box), fill handle, copy / paste (a block pastes whole from one cell, any grid), moving a selection by its edge (any grid). | `selStart`, `fillHandleDown`, `pasteSelection`, `cellPos`, `noteDragStart` |
+| `10-select.js` | Multi-cell selection (one outline that glides as you drag: `selRingPaint`), fill handle, copy / paste (a block pastes whole from one cell, any grid), moving a selection by its edge (any grid). | `selStart`, `fillHandleDown`, `pasteSelection`, `cellPos`, `noteDragStart` |
 | `11-toolbar.js` | The formatting toolbar (fill, text color, bold, borders, font, size, zoom) and drag-and-drop of chips onto cells/Staging. | `renderFmtBar`, `applyFormat`, `applyZoom`, `dropLoadOnCell` |
 | `12-touch-boot.js` | Touch-screen dragging, sidebar resize, and **startup** (`bootDashboard`). | `bootDashboard`, `startTouchDrag` |
 | `13-history.js` | The admin **History** panel (list, group by day, revert). | `renderHistoryPanel`, `openHistoryRevertPreview` |
@@ -261,6 +261,8 @@ find it with `grep -n "function name" src/js/*.js`, edit it there, then run
 | Cache tags (`?v=…`) on the script and style links | Set by `node build.js`; never edit them by hand |
 | Keyboard shortcuts | `src/js/01-core.js` → `BASE_SHORTCUTS`, `runShortcut` |
 | Sidebar menu items | `src/js/05-settings-nav-search.js` → `var NAV` |
+| Right-click menu on the sidebar (a tab's pages) | `src/js/01-core.js` → the `#sidenav` `contextmenu` listener, `navGo`; drawn by `openMenu` (`09-color.js`) |
+| Colors and fonts on a day off (OFF / PTO cells) | `src/js/04-views.js` → `offFill`, `offLabelHtml`, `offTabCell`; `publish-schedule.js` → `offLook` (`row.look`, `row.off_text`); `driver/driver.js` → `offTdHtml`, `offTabHtml` |
 | What drivers and the bag plant see | `publish-schedule.js` (the data) and `driver/driver.js` (the look); keep `vDriverView` in `app.js` matching |
 | Pickup/Drop table, External Rate, backhaul | `src/js/06-modals-grids.js` → `routeSectionHtml` (the Pickup/Drop table with Add Stop and drag reorder); `src/js/03-drawer-billing.js` → `rateInputHtml` |
 | Reports dashboard cards | `src/js/04d-reports-eld.js` → `RDX_CAT` (every card), `rdxFigure` (the numbers), `rdxCardHtml`, `rdxOrder` / `rdxOrderSave` (what shows, saved row `__dashboard2`), `rdxAddOpen` (Add Card), `rdxRemove` |

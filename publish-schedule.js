@@ -131,6 +131,17 @@ function chipFill(o, driverColor) {
 // OFF or PTO typed on its own marks that cell off (the dashboard draws it with the same test: 04-views.js cellIsOff).
 function offWord(t) { t = String(t == null ? "" : t).trim().toUpperCase(); return t === "OFF" || t === "PTO" ? t : ""; }
 window.Dept12OffWord = offWord;
+// The look given to a cell of time off (a paid holiday's design): its fill, text color, font, size and italic. Null when it has none.
+function offLook(f) {
+  f = f || {};
+  const o = {}, size = parseInt(f.size, 10), font = String(f.font || "");
+  if (f.fill) o.fill = f.fill;
+  if (f.text) o.text_color = f.text;
+  if (f.italic) o.italic = true;
+  if (size > 0) o.size = size;
+  if (font && font.length <= 160 && /^[A-Za-z0-9 ,'-]*$/.test(font)) o.font = font;
+  return Object.keys(o).length ? o : null;
+}
 function buildPayload(dates, data) {
   const inRange = new Set(dates);
   const notesByKey = /* @__PURE__ */ new Map();
@@ -209,6 +220,9 @@ function buildPayload(dates, data) {
             row.chip = offByKey.get(`${t.truck_id}|${dt}`);
             row.color = TRUCK_OFF_COLOR;
             row.off = true;
+            const on = notesByKey.get(`${t.truck_id}|${dt}|${slot}`), of = on && on.fmt || {}, look = offLook(of);
+            if (look) row.look = look;
+            if (on && s(on.body) && !of.drop && !of.pick) row.off_text = s(on.body);   // typed in this row on the Scheduler (HAPPY / NEW / YEAR)
             out.push(row);
             continue;
           }
@@ -219,6 +233,8 @@ function buildPayload(dates, data) {
             row.chip = s(note.body) || "OFF";
             row.color = TRUCK_OFF_COLOR;
             row.off_cell = true;
+            const cl = offLook(nf);
+            if (cl) row.look = cl;
           } else if (note && orders.get(nf.drop || nf.pick)) {
             // a Load or Deliver half: whatever is typed in the cell (a note for the driver: grab Wayne's trailer first) on top, then
             // where it is picked up or goes

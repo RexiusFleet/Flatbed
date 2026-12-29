@@ -22,10 +22,9 @@ function selectDatabaseColumn(th) {
   var tr = th.parentNode, idx = [].indexOf.call(tr.children, th), table = th.closest("table");
   var cells = [].map.call(table.tBodies[0].rows, function (row) { return row.children[idx]; })
     .filter(function (td) { return td && !td.classList.contains("col-plus-cell"); });
-  setSel(cells); cells.forEach(function (td) { td.classList.add("colrange"); });
+  setSel(cells);
   th.classList.add("colsel"); COLSEL = key;
 }
-function killMarquee() { [].forEach.call(document.querySelectorAll(".marquee"), function (b) { b.remove(); }); }
 /* Selectable cells inside a grid: scheduler/Current-Week (td[data-key]) and the
    Database grids (td[data-field]) — so selection works app-wide (D68). */
 function gridSelCells(wrap) {
@@ -69,7 +68,7 @@ function selStart(e) {
       else if (base.length === 0) clearMulti();
       else setSel(base);
       if (!e.target.closest(".chip,.dropchip")) e.preventDefault();   // a chip (or a Load / Deliver half) keeps its own drag
-      MARQ = { x0: e.clientX, y0: e.clientY, sx0: awrap.scrollLeft, sy0: awrap.scrollTop, wrap: awrap, moved: false, box: null, lastX: e.clientX, lastY: e.clientY,
+      MARQ = { x0: e.clientX, y0: e.clientY, sx0: awrap.scrollLeft, sy0: awrap.scrollTop, wrap: awrap, moved: false, lastX: e.clientX, lastY: e.clientY,
                add: base.slice(), scrollTimer: setInterval(marqueeAutoScrollTick, 16) };
       if (e.target.closest(".chip,.dropchip")) { clearInterval(MARQ.scrollTimer); MARQ = null; }
       return;
@@ -92,7 +91,7 @@ function selStart(e) {
       setSel(rectTds(twrap, SEL_ANCHOR, ttd)); MARQ = null; return;
     }
     clearMulti(); SEL_ANCHOR = ttd;
-    MARQ = { x0: e.clientX, y0: e.clientY, sx0: twrap.scrollLeft, sy0: twrap.scrollTop, wrap: twrap, moved: false, box: null, lastX: e.clientX, lastY: e.clientY,
+    MARQ = { x0: e.clientX, y0: e.clientY, sx0: twrap.scrollLeft, sy0: twrap.scrollTop, wrap: twrap, moved: false, lastX: e.clientX, lastY: e.clientY,
              fromBox: ttd, scrollTimer: setInterval(marqueeAutoScrollTick, 16) };
     return;
   }
@@ -115,12 +114,13 @@ function selStart(e) {
       e.preventDefault(); clearMulti(); MARQ = null; return; // same cell toggles off
     }
     if (typeof EDITING !== "undefined" && EDITING && EDITING.td !== td) commitEdit();
+    if (SELSET.length) setSel([]);                   // the last block goes at once; the new outline grows out of this cell
     SEL_ANCHOR = td;
     selectCell(td);
   }
   if (e.target.closest("[data-half]")) { MARQ = null; return; }   // a Load / Deliver half: the cell is picked as always, and the half keeps its own drag
   e.preventDefault();                                // stops native text-select / drag
-  MARQ = { x0: e.clientX, y0: e.clientY, sx0: wrap.scrollLeft, sy0: wrap.scrollTop, wrap: wrap, moved: false, box: null, lastX: e.clientX, lastY: e.clientY,
+  MARQ = { x0: e.clientX, y0: e.clientY, sx0: wrap.scrollLeft, sy0: wrap.scrollTop, wrap: wrap, moved: false, lastX: e.clientX, lastY: e.clientY,
            scrollTimer: setInterval(marqueeAutoScrollTick, 16) };
 }
 function selMove(e) {
@@ -134,15 +134,57 @@ function selMove(e) {
   }
   MARQ.moved = true; e.preventDefault();
   var an = marqAnchor();
-  drawMarquee(e.clientX, e.clientY);
   setSel(marqCells(an));
 }
-function drawMarquee(x1, y1) {
-  if (!MARQ.box) { killMarquee(); MARQ.box = document.createElement("div"); MARQ.box.className = "marquee"; document.body.appendChild(MARQ.box); }
-  var an = marqAnchor(), vr = MARQ.wrap.getBoundingClientRect();
-  var ax = Math.max(vr.left, Math.min(vr.right, an.x)), ay = Math.max(vr.top, Math.min(vr.bottom, an.y));
-  var x = Math.min(x1, ax), y = Math.min(y1, ay), w = Math.abs(x1 - ax), h = Math.abs(y1 - ay);
-  MARQ.box.style.cssText = "position:fixed;left:" + x + "px;top:" + y + "px;width:" + w + "px;height:" + h + "px";
+/* ── The selection's outline (2026-12-29) ── One thin square-cornered outline with a light tint around the whole selection, not a box on
+   every cell. It is a single element inside the grid (so it scrolls with it), and it glides to its new size as a drag grows. A selection
+   that isn't a full rectangle (cells added with Cmd / Ctrl) can't be one box: those cells draw their own outer edges instead (td.se). */
+var SELRING = null, SELRING_AT = "", SELEDGE = [], SELRING_RO = null;
+function selRingHide() { if (SELRING) { SELRING.remove(); SELRING = null; } SELRING_AT = ""; if (SELRING_RO) { SELRING_RO.disconnect(); SELRING_RO = null; } }
+function selRingPaint(glide) {
+  SELEDGE.forEach(function (td) { td.classList.remove("se", "se-t", "se-r", "se-b", "se-l"); }); SELEDGE = [];
+  var cells = SELSET.filter(function (td) { return td.isConnected; }).map(function (td) { return { td: td, r: td.getBoundingClientRect() }; }).filter(function (c) { return c.r.width > 0; });
+  var wrap = cells.length ? cells[0].td.closest(".grid-wrap") : null;
+  if (!cells.length) { selRingHide(); return; }
+  var cols = {}, rows = {}, at = {};
+  cells.forEach(function (c) { c.x = Math.round(c.r.left); c.y = Math.round(c.r.top); cols[c.x] = rows[c.y] = 1; at[c.x + "|" + c.y] = 1; });
+  if (!wrap || Object.keys(cols).length * Object.keys(rows).length !== cells.length) {
+    selRingHide();
+    var edge = {};   // where each picked cell ends, so a neighbour that starts there (give or take a pixel) is found
+    cells.forEach(function (c) { for (var d = -1; d <= 1; d++) { edge["r" + (Math.round(c.r.right) + d) + "|" + c.y] = 1; edge["b" + c.x + "|" + (Math.round(c.r.bottom) + d)] = 1;
+      edge["l" + (c.x + d) + "|" + c.y] = 1; edge["t" + c.x + "|" + (c.y + d)] = 1; } });
+    cells.forEach(function (c) {
+      c.td.classList.add("se");
+      if (!edge["b" + c.x + "|" + c.y]) c.td.classList.add("se-t");
+      if (!edge["t" + c.x + "|" + Math.round(c.r.bottom)]) c.td.classList.add("se-b");
+      if (!edge["r" + c.x + "|" + c.y]) c.td.classList.add("se-l");
+      if (!edge["l" + Math.round(c.r.right) + "|" + c.y]) c.td.classList.add("se-r");
+      SELEDGE.push(c.td);
+    });
+    return;
+  }
+  var fresh = !SELRING || SELRING.parentNode !== wrap;
+  if (fresh) {
+    selRingHide();
+    SELRING = document.createElement("div"); SELRING.className = "selring"; SELRING.innerHTML = "<div></div>";
+    wrap.appendChild(SELRING);
+    if (typeof ResizeObserver === "function" && cells[0].td.closest("table")) {   // rows or columns changed size under it: follow at once, no glide
+      SELRING_RO = new ResizeObserver(function () { selRingPaint(false); }); SELRING_RO.observe(cells[0].td.closest("table"));
+    }
+  }
+  // A pinned column in the selection: the outline goes above it and is measured again on scroll. Otherwise it slides under the pinned columns.
+  SELRING.classList.toggle("pin", cells.some(function (c) { return getComputedStyle(c.td).position === "sticky"; }));
+  // The holder sits at the grid's own corner, 100px wide: its place and size on screen give the scroll and the zoom.
+  var o = SELRING.getBoundingClientRect(), z = o.width / 100 || 1, ring = SELRING.firstChild;
+  function put(l, t, r, b, ease) {
+    var css = "left:" + (l - o.left) / z + "px;top:" + (t - o.top) / z + "px;width:" + (r - l) / z + "px;height:" + (b - t) / z + "px";
+    if (css === SELRING_AT) return;
+    SELRING_AT = css; ring.className = ease ? "glide" : ""; ring.style.cssText = css;
+  }
+  var a = glide && fresh && cells.filter(function (c) { return c.td === SEL_ANCHOR; })[0];
+  if (a) { put(a.r.left, a.r.top, a.r.right, a.r.bottom, false); void ring.offsetWidth; }   // it grows out of the cell the drag started in
+  put(cells.reduce(function (m, c) { return Math.min(m, c.r.left); }, Infinity), cells.reduce(function (m, c) { return Math.min(m, c.r.top); }, Infinity),
+    cells.reduce(function (m, c) { return Math.max(m, c.r.right); }, -Infinity), cells.reduce(function (m, c) { return Math.max(m, c.r.bottom); }, -Infinity), glide && (!fresh || !!a));
 }
 /* Drag near the edge of a scroll container and it keeps scrolling (Nate's
    ask, both for a marquee select and, further down, the fill handle) — a
@@ -180,14 +222,12 @@ function marqueeAutoScrollTick() {
   if (!MARQ || !MARQ.moved) return;
   if (edgeAutoScroll(MARQ.wrap, MARQ.lastX, MARQ.lastY)) {
     var a = marqAnchor();
-    drawMarquee(MARQ.lastX, MARQ.lastY);
     setSel(marqCells(a));
   }
 }
 function endMarquee() {
   if (!MARQ) return;
   clearInterval(MARQ.scrollTimer);
-  killMarquee();
   if (!MARQ.moved && !MARQ.add) setSel([]);          // keep the plain-click single cell (a Cmd/Ctrl/Option click keeps its set)
   MARQ = null;
 }
@@ -305,6 +345,7 @@ document.addEventListener("pointermove", fillHandleMove);
 document.addEventListener("pointerup", fillHandleUp);
 document.addEventListener("pointercancel", fillHandleUp);
 document.addEventListener("scroll", positionFillHandle, true);
+document.addEventListener("scroll", function () { if (SELRING && SELRING.classList.contains("pin")) selRingPaint(false); }, true);
 
 /* ── Note border-drag (D254) — Excel-style "grab the selection's edge to
    move it," scoped to a plain text schedule_notes cell (Nate: "on those

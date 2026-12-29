@@ -631,7 +631,7 @@ function navMenuHtml() {
     }
     var body = navSectionSubsHtml(s.k, false);
     if (!body) return;
-    html += '<div class="nm-sec">' + navSecIcon(s.k) + esc(s.t) + "</div>" + body;
+    html += '<div class="nm-sec" data-navhd="' + s.k + '">' + navSecIcon(s.k) + esc(s.t) + "</div>" + body;
   });
   return html;
 }
@@ -671,6 +671,22 @@ function navMenuCollapsedHtml() {
   });
   return html;
 }
+function navGo(secKey, subKey) { SEC = secKey; SUB = subKey; SEL = null; MOBILE_NAV_OPEN = false; render(); }
+/* Right-click (or press and hold) anything on the left side, narrow or wide: a menu of that tab's pages, so one is a click away
+   without opening the section first. Database lists its tabs, the gear its two pages; the profile button opens its own menu. */
+document.addEventListener("contextmenu", function (e) {
+  var el = e.target.closest && e.target.closest("#sidenav [data-navto],#sidenav [data-navsec],#sidenav [data-navhd],#sidenav #profile-btn"); if (!el) return;
+  e.preventDefault();
+  if (el.id === "profile-btn") { closeCtxMenu(); if (!document.querySelector("#profile-menu")) openProfileMenu(); return; }
+  var sec = el.dataset.navsec || el.dataset.navhd || el.dataset.navto.split("|")[0], counts = sec === "orders" ? navUnplacedCounts() : null;
+  var items = subsOf(sec).map(function (sub) {
+    return { label: sub.t, on: SEC === sec && SUB === sub.k, count: counts ? navOrderCountFor(sub.k, counts) : 0, run: function () { navGo(sec, sub.k); } };
+  });
+  if (!items.length) return;
+  closeProfileMenu();
+  var narrow = document.body.classList.contains("nav-collapsed"), box = (el.closest(".nm-crow") || el).getBoundingClientRect();
+  openMenu(narrow ? $("#sidenav").getBoundingClientRect().right + 4 : e.clientX, narrow ? box.top : e.clientY, items);
+});
 function navFooterHtml() {
   return '<div class="nav-footer-actions">' +
     '<button class="nav-footer-btn nav-settings-btn' + (SEC === "settings" ? " on" : "") +

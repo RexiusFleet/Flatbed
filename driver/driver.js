@@ -80,6 +80,28 @@
         return (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) > 150 ? "#1a1a1a" : "#ffffff";
     }
     function fillStyle(hex) { return hex ? "background:" + esc(hex) + ";color:" + textOn(hex) + ";" : ""; }
+    /* Time off with its own look (a paid holiday dispatch designed on the Scheduler): the row's fill replaces the red stripes, its text
+       color, font, size and italic go on the word. Nothing chosen = the stripes. Same drawing as the dashboard (04-views.js offLabelHtml). */
+    function offHex(v) { return /^#([0-9a-f]{6}|[0-9a-f]{8})$/i.test(v || "") ? v : ""; }
+    function offFill(r) { return offHex(r && r.look && r.look.fill); }
+    function offWordHtml(r, word, max) {
+        var l = r && r.look || {}, fill = offFill(r), size = parseInt(l.size, 10), font = String(l.font || ""), st = "";
+        if (offHex(l.text_color)) st += "color:" + l.text_color + ";"; else if (fill) st += "color:" + textOn(fill) + ";";
+        if (l.italic) st += "font-style:italic;";
+        if (size > 0) st += "font-size:" + Math.min(size, max) + "px;";
+        if (font && font.length <= 160 && /^[A-Za-z0-9 ,'-]*$/.test(font)) st += "font-family:" + font + ";";
+        return '<div class="off-label"' + (st ? ' style="' + st + '"' : "") + ">" + esc(word) + "</div>";
+    }
+    // A Current Week cell: the day's word in the middle row, or what was typed in this row.
+    function offTdHtml(r, word) {
+        return '<td class="offday"' + (offFill(r) ? ' style="background-image:none;background-color:' + offFill(r) + '"' : "") + ">" + (word ? offWordHtml(r, word, 40) : "") + "</td>";
+    }
+    // A row on a driver's own tab. A letter or two is one piece of a word spelled across cells, which means nothing here, so it says the day's word.
+    function offTabHtml(r, cls) {
+        var t = r.off_text || r.chip || "OFF", fill = offFill(r);
+        if (t.length < 3) t = r.off && r.chip || "OFF";
+        return '<div class="' + cls + " off-hatch" + (fill ? ' off-own" style="background:' + fill + ";color:" + textOn(fill) : "") + '">' + offWordHtml(r, t, 30) + "</div>";
+    }
 
 
     /* ── State ────────────────────────────────────────────────────────────── */
@@ -846,9 +868,9 @@
                     (ds === today ? '<br><span class="today-tag">Today</span>' : "") + dayNoteHtml(ds) + "</td>";
                 cw.forEach(function (t) {
                     var r = t.rows[di * p.slots_per_day + s] || {}, open = allowedTab(String(t.truck));
-                    if (r.off) { h += '<td class="offday">' + (s === Math.ceil(nS / 2) - 1 ? '<div class="off-label">' + esc(r.chip || "OFF") + "</div>" : "") + "</td>"; return; }
+                    if (r.off) { h += offTdHtml(r, r.off_text || (s === Math.ceil(nS / 2) - 1 ? r.chip || "OFF" : "")); return; }
                     // one cell marked off (a partial day off), or a cell dispatch only colored
-                    if (r.off_cell) { h += '<td class="offday"><div class="off-label">' + esc(r.chip || "OFF") + "</div></td>"; return; }
+                    if (r.off_cell) { h += offTdHtml(r, r.chip || "OFF"); return; }
                     if (!r.chip) { h += r.color ? '<td style="background-color:' + esc(r.color) + '"></td>' : "<td></td>"; return; }
                     // A typed Scheduler cell (no load behind it) reads as plain text in
                     // the cell, exactly like the dashboard's Current Week.
@@ -1303,7 +1325,7 @@
             h += '<div class="dvx-wrap"><section class="dvx-day">' + dayHeadHtml(ds, today, "dvx-hd", total);
             // a day off: every row of the day says OFF, each under its own time label
             if (rows.some(function (r) { return r.off; })) {
-                h += '<div class="dv dvx-body">' + rows.map(function (r, s) { return slotGridHtml(s, rows.length, '<div class="off-cell off-hatch"><div class="off-label">' + esc(r.off && r.chip || "OFF") + "</div></div>"); }).join("") + "</div></section></div>";
+                h += '<div class="dv dvx-body">' + rows.map(function (r, s) { return slotGridHtml(s, rows.length, offTabHtml(r, "off-cell")); }).join("") + "</div></section></div>";
                 return;
             }
             h += '<div class="dv dvx-body">';
@@ -1312,7 +1334,7 @@
                 (function () {
                 var key = d.truck_id + "|" + ds + "|" + (s + 1), isLoad = !!S.loadKeys[key];   // typed cells: text only
                 S.chipTitle[key] = String(r.chip || "").split("\n")[0];
-                if (r.off_cell) { h += '<div class="off-cell off-hatch"><div class="off-label">' + esc(r.chip || "OFF") + "</div></div>"; return; }
+                if (r.off_cell) { h += offTabHtml(r, "off-cell"); return; }
                 if (!r.chip && !r.notes) return;
                 // A note with numbers (right-click > Add numbers on the dashboard) sits in the columns like a load, so the PO / PU # and Delivery # line up.
                 if (!isLoad && (r.po_number || r.delivery_number)) {
@@ -1345,7 +1367,7 @@
             var rows = d.rows.slice(di * p.slots_per_day, di * p.slots_per_day + daySlots(p, di)), keys = dayLoadKeys(d, ds, rows), total = keys.length;
             h += '<div class="dvx-wrap"><section class="drv-day">' + dayHeadHtml(ds, today, "drv-day-hd", total);
             if (rows.some(function (r) { return r.off; })) {
-                h += rows.map(function (r, s) { return slotCardHtml(s, rows.length, '<div class="drv-card off off-hatch"><div class="off-label">' + esc(r.off && r.chip || "OFF") + "</div></div>"); }).join("") + "</section></div>";
+                h += rows.map(function (r, s) { return slotCardHtml(s, rows.length, offTabHtml(r, "drv-card off")); }).join("") + "</section></div>";
                 return;
             }
             var any = false;
@@ -1354,7 +1376,7 @@
                 (function () {
                 if (!r.chip) return;
                 any = true;
-                if (r.off_cell) { h += '<div class="drv-card off off-hatch"><div class="off-label">' + esc(r.chip || "OFF") + "</div></div>"; return; }
+                if (r.off_cell) { h += offTabHtml(r, "drv-card off"); return; }
                 var key = d.truck_id + "|" + ds + "|" + (s + 1), isLoad = !!S.loadKeys[key];   // typed cells: text only
                 S.chipTitle[key] = String(r.chip || "").split("\n")[0];
                 if (!isLoad) {

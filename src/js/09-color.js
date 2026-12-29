@@ -286,13 +286,14 @@ function selectedKeys(key) {
    keys) in sync so color/format still target the right cells. */
 function setSel(tds) {
   [].forEach.call(document.querySelectorAll("td.selrange"), function (td) {
-    td.classList.remove("selrange"); td.classList.remove("colrange");
+    td.classList.remove("selrange");
   });
   [].forEach.call(document.querySelectorAll("th.colsel"), function (th) { th.classList.remove("colsel"); });
   if (typeof COLSEL !== "undefined") COLSEL = null;
   SELSET = tds || [];
   if (SELSET.length && SEL) { SEL.classList.remove("sel"); SEL = null; }
   SELSET.forEach(function (td) { td.classList.add("selrange"); });
+  selRingPaint(true);
   MULTISEL = SELSET.filter(function (td) { return td.dataset.key; }).map(function (td) { return td.dataset.key; });
   if (typeof positionFillHandle === "function") positionFillHandle();
 }
@@ -436,12 +437,13 @@ function openDayMenu(x, y, rowhd) {
 /* Generic right-click menu (D85 Phase 2) — Database field/column headers and
    sheet/database tabs. Distinct from openCtxMenu (scheduler cells, keyed by
    cell key) since these act on metadata rows, not schedule cells. Items are
-   [{label, danger, run}]; run() fires on click, menu closes first. */
+   [{label, danger, on, count, run}]; run() fires on click, menu closes first. on = the current page, count = a number beside it. */
 function openMenu(x, y, items) {
   closeCtxMenu(); closePalette();
   var m = document.createElement("div"); m.id = "ctxmenu"; m.className = "ctxmenu";
   m.innerHTML = items.map(function (it, i) {
-    return '<button data-mi="' + i + '"' + (it.danger ? ' class="bad"' : "") + ">" + esc(it.label) + "</button>";
+    return '<button data-mi="' + i + '"' + (it.danger ? ' class="bad"' : it.on ? ' class="on" aria-current="page"' : "") + ">" + esc(it.label) +
+      (it.count ? '<span class="ct">' + it.count + "</span>" : "") + "</button>";
   }).join("");
   document.body.appendChild(m);
   var r = m.getBoundingClientRect();

@@ -550,15 +550,21 @@ td.copy-marquee::after{content:"";position:absolute;inset:1px;pointer-events:non
      background-position:0 0, 0 100%, 0 0, 100% 0;
      animation:copyants .4s linear infinite}
 @keyframes copyants{to{background-position:8px 0, -8px 100%, 0 -8px, 100% 8px}}
-td.selrange{position:relative}
-td.selrange::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:6;
-     box-shadow:inset 0 0 0 2px var(--focus);
-     background:color-mix(in srgb,var(--focus) 20%,transparent)}
-/* Whole-column selection is one continuous outline, matching whole-row
-   selection instead of drawing a separate box around every cell. */
-td.selrange.colrange::after{box-shadow:inset 2px 0 0 var(--focus),inset -2px 0 0 var(--focus)}
-tbody tr:first-child td.selrange.colrange::after{box-shadow:inset 2px 0 0 var(--focus),inset -2px 0 0 var(--focus),inset 0 2px 0 var(--focus)}
-tbody tr:last-child td.selrange.colrange::after{box-shadow:inset 2px 0 0 var(--focus),inset -2px 0 0 var(--focus),inset 0 -2px 0 var(--focus)}
+/* A selection of several cells is one thin square outline with a light tint, gliding as a drag grows (10-select.js selRingPaint).
+   Under a grid's headings and pinned columns, unless a pinned column is part of the selection (.pin). */
+.grid-wrap{position:relative}
+.selring{position:absolute;left:0;top:0;width:100px;height:0;z-index:1;pointer-events:none}
+.selring.pin{z-index:3}
+.selring>div{position:absolute;box-sizing:border-box;border:1.5px solid var(--focus);background:color-mix(in srgb,var(--focus) 12%,transparent)}
+.selring>.glide{transition:left .09s ease-out,top .09s ease-out,width .09s ease-out,height .09s ease-out}
+/* not a full rectangle (cells added with Cmd / Ctrl): the same look, each cell drawing only its outer edges */
+td.se{position:relative}
+td.se::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:1;box-sizing:border-box;border:0 solid var(--focus);background:color-mix(in srgb,var(--focus) 12%,transparent)}
+td.se-t::after{border-top-width:1.5px}td.se-r::after{border-right-width:1.5px}td.se-b::after{border-bottom-width:1.5px}td.se-l::after{border-left-width:1.5px}
+/* The cells' own 1px lines inside a selection take the accent color, so each cell is still easy to pick out against the tint, thinner and
+   softer than the outline. A border you chose yourself (inline) still shows. */
+.grid-wrap td.selrange,.grid-wrap tr.rowsel td:not(.rowgut){border-right-color:color-mix(in srgb,var(--focus) 60%,transparent);border-bottom-color:color-mix(in srgb,var(--focus) 60%,transparent)}
+@media print{.selring{display:none}}
 /* Database grids are spreadsheets too — drag selects cells, not page text. */
 table.data{user-select:none;-webkit-user-select:none}
 table.data .cell-input,table.data input,table.data textarea{user-select:text;-webkit-user-select:text}
@@ -630,6 +636,8 @@ table.data.sheet td[data-field]{vertical-align:top}
 .ctxmenu button{border:0;background:none;cursor:pointer;font:inherit;font-size:var(--fs-body-sm);color:var(--ink);
      text-align:left;padding:7px 12px;border-radius:var(--r-md)}
 .ctxmenu button:hover{background:var(--panel-2)}
+.ctxmenu button.on,.ctxmenu button.on:hover{background:var(--brand-soft);color:var(--brand)}
+.ctxmenu button .ct{float:right;margin-left:14px;background:var(--brand);color:var(--brand-ink)}
 .ctxmenu button.bad{color:var(--bad)}
 .ctxmenu button.bad:hover{background:color-mix(in srgb,var(--bad) 12%,transparent)}
 /* Deliver Load / Paste Drop: the black DELIVER-style box as the item, set off by a line (a deliberate step) */
@@ -677,7 +685,7 @@ tr.monthrow td{background:var(--ink);color:var(--paper);padding:3px 8px;position
    edge hid the ring. The overlay paints above fill, border, and content. */
 td.sel{position:relative}
 td.sel::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:6;
-     box-shadow:inset 0 0 0 2px var(--focus)}
+     box-shadow:inset 0 0 0 1.5px var(--focus)}
 td.over{background:var(--focus-soft);box-shadow:inset 0 0 0 2px var(--focus)}
 .cell .txt{font-size:var(--fs-body-sm);white-space:pre-wrap;word-break:break-word}
 /* PO / PU # and Delivery # on a note (right-click > Add numbers), a quiet line under the text */
@@ -945,11 +953,13 @@ td.rowdrag:hover .rowgrip{opacity:1}
 /* Whole-row selection uses the same accent overlay/ring language as selected
    cells and columns; the gutter stays solid to act as the row handle. */
 tr.rowsel td{position:relative}
-tr.rowsel td::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:6;
-  background:color-mix(in srgb,var(--focus) 20%,transparent);
-  box-shadow:inset 0 2px 0 var(--focus),inset 0 -2px 0 var(--focus)}
-tr.rowsel td:first-child::after{box-shadow:inset 2px 0 0 var(--focus),inset 0 2px 0 var(--focus),inset 0 -2px 0 var(--focus)}
-tr.rowsel td:last-child::after{box-shadow:inset -2px 0 0 var(--focus),inset 0 2px 0 var(--focus),inset 0 -2px 0 var(--focus)}
+tr.rowsel td::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:6;box-sizing:border-box;border:0 solid var(--focus);border-width:1.5px 0;
+  background:color-mix(in srgb,var(--focus) 12%,transparent)}
+tr.rowsel td:first-child::after{border-left-width:1.5px}
+tr.rowsel td:last-child::after{border-right-width:1.5px}
+/* rows picked next to each other read as one block */
+tr.rowsel+tr.rowsel td::after{border-top-width:0}
+tr.rowsel:has(+tr.rowsel) td::after{border-bottom-width:0}
 tr.rowsel td.rowgut.on{background:var(--focus)}
 tr.selrow td{background:var(--focus-soft)}
 .loccombo{position:relative}
@@ -1780,7 +1790,7 @@ button.trf-past{width:100%;border:0;background:none;padding:0;font:inherit;color
 .toolbar,.orders-toolbar{gap:8px}
 
 /* Motion polish — every hover, press, open and close eases the same way.
-   Selection-ring cells (td.sel, td.over, marquee, fill handle) stay instant on purpose. */
+   Selection-ring cells (td.sel, td.over, marquee, fill handle) stay instant on purpose; only the one outline around a block (.selring) glides. */
 :root{interpolate-size:allow-keywords}
 .act-row,.af,.bill-x,.bord-b,.bord-pencil,.bord-sty,.bord-stybtn,.cell-link,.col-plus-h,.custom-accent-toggle,.drop,.dv-embed,.fb,.fb-font,.fb-fs-b,.font-opt,.gs-opt,.history-day-hd,.history-event,.history-head,.loc-opt,.mot-cal-grid button,.mot-cal-nav,.pm-item,.route-cell,.saved-accent-remove,.sw-cell,.sw-none,.tracker-collapse-hd,.tracker-collapse-more,.tracker-open,.ctxmenu button,.navtoggle,.rail-toggle-icon,.nm-carrow,.nm-cicon,.toolbar input,.toolbar select,#drawer input,#drawer select,#drawer textarea,.modal-card input,.modal-card select,.modal-card textarea{
   transition:background-color var(--motion-fast) var(--ease-ui),border-color var(--motion-fast) var(--ease-ui),color var(--motion-fast) var(--ease-ui),
@@ -2751,3 +2761,4 @@ tr.weekend-collapsed .slot-lbls{display:none}
 .dv > .dv-cell[data-slot]:not([data-slot=""]){min-height:30px;box-sizing:border-box}
 /* a day off on the tab views: OFF in each time row, the word centred across the row (the label sits over the left edge) */
 .dv > .off-cell[data-slot]:not([data-slot=""]){padding-left:0!important}
+.dv > .off-hatch[data-slot][style]::before{color:inherit}   /* a day off with its own fill: the AM / PM label reads on it */

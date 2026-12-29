@@ -104,10 +104,26 @@ function dayOffWord(truckDay) {
 }
 window.dept12DayOffWord = function (truckId, ds) { return OFFDAYS[truckId + "|" + ds] ? dayOffWord(truckId + "|" + ds) : ""; };   // for Publish
 function offMidSlot(ds) { return Math.ceil(Math.max(3, DAYSLOT[ds] || 0, DAYADD[ds] || 0) / 2); }
-function offLabelHtml(t) { return '<div class="off-label">' + esc(t) + "</div>"; }
+/* Time off can be designed (paid holidays): the cell's own fill replaces the stripes, and its text color, font, size and italic
+   go on the word. Nothing chosen = the red stripes, as always. v = the cell (CELLS[key]); max = the largest text a small box takes. */
+function offFill(v) { var f = v && !v.oid && v.fmt && v.fmt.fill; return isHex(f) ? f : ""; }
+function offLabelHtml(t, v, max) {
+  var f = (v && !v.oid && v.fmt) || {}, fill = offFill(v), size = parseInt(f.size, 10), st = "";
+  if (isHex(f.text)) st += "color:" + f.text + ";"; else if (fill) st += "color:" + textOn(fill) + ";";
+  if (f.italic) st += "font-style:italic;";
+  if (size > 0) st += "font-size:" + Math.min(size, max || size) + "px;";
+  if (cssFont(f.font)) st += "font-family:" + cssFont(f.font) + ";";
+  return '<div class="off-label"' + (st ? ' style="' + st + '"' : "") + ">" + esc(t) + "</div>";
+}
 function offLabelFor(key) {
   var p = key.split("|"), day = p[0] + "|" + p[1];
-  return OFFDAYS[day] && +p[2] === offMidSlot(p[1]) ? offLabelHtml(dayOffWord(day)) : "";
+  return OFFDAYS[day] && +p[2] === offMidSlot(p[1]) ? offLabelHtml(dayOffWord(day), CELLS[key]) : "";
+}
+/* One row of a day off on a driver's tab (driver.js offTabHtml draws the same): the row's own look. A letter or two typed in the row
+   is one piece of a word spelled across cells, which means nothing on one driver's tab, so the day's word shows instead. */
+function offTabCell(key, word, attrs) {
+  var v = CELLS[key], t = v && !v.oid ? String(v.text || "").trim() : "", fill = offFill(v);
+  return "<div" + attrs + (fill ? ' style="background:' + fill + ";color:" + textOn(fill) + '"' : "") + ">" + offLabelHtml(t.length > 2 ? t : word, v, 30) + "</div>";
 }
 /* One cell marked off (a partial day off): fmt.off on that cell's own schedule note, set from the right-click menu.
    It gets the same stripes and word as a whole day off, in that cell only, and publishes that way. Typing just OFF or PTO in
@@ -126,9 +142,9 @@ function cellInner(key, drv) {
   var dOid = dropOf(key), dro = dOid && order(dOid);
   if (dro && drv) return dropChipHtml(dro, v.text, key);   // Current Week: one chip, the note inside, like the drivers' page
   var dropH = dro ? '<div class="drop-half">' + dropChipHtml(dro, "", key) + "</div>" : "";   // a Deliver (16-drops.js), under the typed text
-  if (cellIsOff(key)) return offLabelHtml((v.text || "").trim() || "OFF");
+  if (cellIsOff(key)) return offLabelHtml((v.text || "").trim() || "OFF", v);
   // anything typed on a day off takes the day's own look; a cell that is only colored still shows the day's word
-  if (!dropH && OFFDAYS[key.split("|").slice(0, 2).join("|")]) return (v.text || "").trim() ? offLabelHtml(v.text.trim()) : offLabelFor(key);
+  if (!dropH && OFFDAYS[key.split("|").slice(0, 2).join("|")]) return (v.text || "").trim() ? offLabelHtml(v.text.trim(), v) : offLabelFor(key);
   var fill = effFill(v), fm = v.fmt || {};
   var st = "";
   if (isHex(fm.text)) st += "color:" + fm.text + ";";
@@ -173,10 +189,10 @@ function cellBorderCss(cv) {
 function schedCellHtml(key, off, firstRow, cls, drv) {
   var cellOff = cellIsOff(key);
   var cv = CELLS[key], fill = (cv && !cv.oid && !cellOff) ? effFill(cv) : "", bd = cellBorderCss(cv);
-  var cn = [cls, off || cellOff ? "offday" : ""].filter(Boolean).join(" ");
+  var cn = [cls, off || cellOff ? "offday" : ""].filter(Boolean).join(" "), own = off || cellOff ? offFill(cv) : "";   // time off with its own fill: no stripes
   return '<td data-key="' + key + '"' +
     (cn ? ' class="' + cn + '"' : "") + (off ? ' title="' + esc(off) + '"' : "") +
-    (fill ? ' style="background-color:' + fill + '"' : "") +   // not shorthand: keeps CSS background-clip (D73)
+    (own ? ' style="background-image:none;background-color:' + own + '"' : fill ? ' style="background-color:' + fill + '"' : "") +   // not shorthand: keeps CSS background-clip (D73)
     '><div class="cell"' + (bd ? ' style="' + bd + '"' : "") + ">" + cellInner(key, drv) + "</div></td>";
 }
 /* Current Week shows each load exactly as the drivers' page draws it (driver/driver.js: dashChipHtml for an external load,
@@ -410,10 +426,11 @@ function repaintTd(td, key) {
   if (c) { c.innerHTML = cellInner(key, !!td.closest(".cw-drv")); c.style.cssText = cellBorderCss(CELLS[key]); }
   var p = key.split("|"), cv = CELLS[key], off = OFFDAYS[p[0] + "|" + p[1]];
   var cellOff = cellIsOff(key);
-  var fill = (cv && !cv.oid && !cellOff) ? effFill(cv) : "";
+  var own = off || cellOff ? offFill(cv) : "", fill = own || ((cv && !cv.oid && !cellOff) ? effFill(cv) : "");
   td.classList.toggle("offday", !!off || cellOff);
   if (off) td.setAttribute("title", off); else td.removeAttribute("title");
   td.style.background = "";                    // clear any prior shorthand
+  if (own) td.style.backgroundImage = "none";
   td.style.backgroundColor = fill || "";       // background-color keeps CSS background-clip (D73)
   if (schedNode && schedNode.contains(td)) SCHED_DRAWN.cells[key] = schedCellNow(p[0], p[1], p[2]);
 }
@@ -643,13 +660,19 @@ function pubItems(p, raw) {
   });
   // an external load's first line is "Broker - Rexius Order: … | Load: …": the numbers in it go out live, so it isn't compared
   function core(oid, chip) { var ln = String(chip || "").split("\n"); if (ext[oid]) ln.shift(); return ln.join("\n"); }
+  // a day off's look, in a fixed order (the database hands its fields back in its own)
+  function look(l) { return l ? [l.fill, l.text_color, l.font, l.size, l.italic].map(function (x) { return x || ""; }).join("|") : ""; }
   function add(t, rows) {
     (rows || []).forEach(function (r) {
       var key = (t.truck_id || "") + "|" + r.date + "|" + r.slot, oid = oidAt[key];
       if (oid) { out.loads[oid] = (out.loads[oid] ? out.loads[oid] + "~" : "") + key + "|" + (r.color || "") + "|" + core(oid, r.chip); return; }
-      if (r.off) { out.cells["off|" + (t.truck_id || "") + "|" + r.date] = r.chip || "OFF"; return; }
+      if (r.off) {   // the day's word, and what each row adds to it (its own look or text)
+        var ok = "off|" + (t.truck_id || "") + "|" + r.date;
+        out.cells[ok] = (out.cells[ok] || r.chip || "OFF") + (r.look || r.off_text ? "~" + r.slot + JSON.stringify([look(r.look), r.off_text || ""]) : "");
+        return;
+      }
       if (r.chip || r.color || r.off_cell || r.po_number || r.delivery_number)
-        out.cells[key] = JSON.stringify([r.chip || "", r.color || "", !!r.off_cell, r.po_number || "", r.delivery_number || ""]);
+        out.cells[key] = JSON.stringify([r.chip || "", r.color || "", !!r.off_cell, r.po_number || "", r.delivery_number || ""].concat(r.look ? [look(r.look)] : []));
     });
   }
   (p.drivers || []).forEach(function (t) { out.trucks[t.truck_id] = [t.driver, t.truck, t.equipment_type, t.driver_color].join("|"); add(t, t.rows); });
@@ -1090,8 +1113,8 @@ function dvSlotCellsHtml(key) {
       dvScanStatusHtml(o.id) + "</div>" : "") + "</div>" : "";
   if (cellIsOff(key)) {
     // one slot marked off: a striped row with OFF, the way the driver's own page shows it
-    return '<div class="dv-cell dv-typed off-hatch" data-key="' + key + '"><div class="off-label">' + esc((v.text || "").trim() || "OFF") + "</div></div>" +
-      '<div class="off-hatch"></div><div class="off-hatch"></div><div class="off-hatch"></div><div class="off-hatch"></div><div class="off-hatch"></div><div class="off-hatch"></div>';
+    var oh = '<div class="off-hatch"' + (offFill(v) ? ' style="background:' + offFill(v) + '"' : "") + "></div>";
+    return offTabCell(key, (v.text || "").trim() || "OFF", ' class="dv-cell dv-typed off-hatch" data-key="' + key + '"') + oh + oh + oh + oh + oh + oh;
   }
   if (!o) {
     // A typed or empty slot is edited right in the chip cell (click it), the
@@ -1197,7 +1220,7 @@ function vDriverView() {
       '</span><span class="dnum">' + isoToMdy(ds) + "</span>" + (holidayOf(ds) ? '<span class="holiday-tag">' + esc(holidayOf(ds)) + "</span>" : "") + (ds === TODAY ? '<span class="today-tag">Today</span>' : "") +
       (dayNote(ds) && dayNote(ds).driver_text ? '<div class="day-note">' + esc(dayNote(ds).driver_text) + "</div>" : "") + "</div>";
     if (OFFDAYS[dvTruck.id + "|" + ds]) {   // a day off: every row of the day says OFF (or PTO, ...), each under its own time label
-      for (var so = 1, nO = Math.max(3, DAYSLOT[ds] || 0); so <= nO; so++) h += '<div class="off-cell off-hatch" data-slot="' + (window.Dept12SlotName ? window.Dept12SlotName(so - 1, nO) : "") + '">' + offLabelHtml(dayOffWord(dvTruck.id + "|" + ds)) + "</div>";
+      for (var so = 1, nO = Math.max(3, DAYSLOT[ds] || 0); so <= nO; so++) h += offTabCell(cellKey(dvTruck.id, ds, so), dayOffWord(dvTruck.id + "|" + ds), ' class="off-cell off-hatch" data-slot="' + (window.Dept12SlotName ? window.Dept12SlotName(so - 1, nO) : "") + '"');
       continue;
     }
     // 3 rows, or as many as the day has on the Scheduler (a 4th row shows here and on the driver's own page).

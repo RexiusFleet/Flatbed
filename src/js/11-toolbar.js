@@ -103,6 +103,11 @@ function fmtCurrentOf(t) {
 var PENDING_FMT = {};
 var PENDING_BORDER = null;
 var PENDING_CLEAR = false;
+// The size a cell with none of its own starts from: 10, or 15 for the word on time off (.off-label), so + never shrinks it.
+function fmtBaseSize() {
+  var t = fmtTargets()[0], p = t && t.kind === "sched" ? t.key.split("|") : null;
+  return p && (cellIsOff(t.key) || OFFDAYS[p[0] + "|" + p[1]]) && !cellHasLoad(t.key) ? 15 : 10;
+}
 function firstFmt() { var t = fmtTargets(); return t.length ? fmtCurrentOf(t[0]) : PENDING_FMT; }
 function queueFormat(patch, label) {
   PENDING_FMT = mergeFmt(PENDING_FMT, patch, false);
@@ -304,8 +309,11 @@ function clearFormatting() {
     return;
   }
   var before = ts.map(function (t) { return { t: t, fmt: JSON.parse(JSON.stringify(fmtCurrentOf(t))) }; });
-  if (before.every(function (b) { return Object.keys(b.fmt).length === 0; })) return;   // nothing to clear
-  function clearOne(t) { return fmtSetFull(t, {}); }
+  // What the cell IS stays (marked off, a Load / Deliver half, a note's numbers): only its look is cleared.
+  var KEEP = ["off", "drop", "pick", "pu", "del"];
+  function kept(f) { var k = {}; KEEP.forEach(function (n) { if (f[n]) k[n] = f[n]; }); return k; }
+  if (before.every(function (b) { return Object.keys(b.fmt).length === Object.keys(kept(b.fmt)).length; })) return;   // nothing to clear
+  function clearOne(t, i) { return fmtSetFull(t, kept(before[i].fmt)); }
   Promise.all(ts.map(clearOne)).then(function () {
     histPush("clear formatting",
       function () { return Promise.all(before.map(function (b) { return fmtSetFull(b.t, b.fmt); })); },
@@ -453,7 +461,7 @@ function renderFmtBar() {
     '<span class="fb-fs"' + dis + '>' +
       '<button class="fb-fs-b" data-fb="fs-dec" title="Decrease font size" tabindex="-1">&minus;</button>' +
       '<input class="fb-fs-inp" data-fb="fs-inp" type="text" inputmode="numeric" value="' +
-        (fs.size || 10) + '" title="Font size">' +
+        (fs.size || fmtBaseSize()) + '" title="Font size">' +
       '<button class="fb-fs-b" data-fb="fs-inc" title="Increase font size" tabindex="-1">+</button>' +
     "</span>" +
     '<span class="fb-sep"></span>' +
@@ -513,7 +521,7 @@ $("#fmtbar") && $("#fmtbar").addEventListener("click", function (e) {
     // async, so reading it made rapid clicks jump by 1–2 (D80). The input is the
     // synchronous source of truth between clicks.
     var inp = $(".fb-fs-inp");
-    var cur = inp && inp.value !== "" ? (parseInt(inp.value, 10) || 10) : (+firstFmt().size || 10);
+    var cur = inp && inp.value !== "" ? (parseInt(inp.value, 10) || 10) : (+firstFmt().size || fmtBaseSize());
     var nv = a === "fs-inc" ? cur + 1 : Math.max(1, cur - 1);
     if (inp) inp.value = nv;
     applyFormat({ size: nv }, "font size"); return;
