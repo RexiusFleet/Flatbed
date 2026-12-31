@@ -644,11 +644,13 @@
         // A bag (07) order on a driver's tab: no order number in the chip, it is listed right under it as Rexius Order #.
         var chipText = o && o.kind === "internal" && !o.is_transfer ? String(r.chip || "").replace(/[ \t]*\b07-\d{4}-\d{4}\b[ \t]*(?:[-\u2013\u00b7][ \t]*)?/g, "").replace(/\n{2,}/g, "\n").replace(/^\n+|\n+$/g, "") : r.chip;
         // Its appointments print like an external load's; a side that is on its own Load / Deliver card is left off here too.
-        // With extra stops, each stop that has an appointment is listed with its place.
+        // With extra stops, every stop is listed in order, numbered when there is more than one of its kind.
         var bagSt = o && o.kind === "internal" && !o.is_transfer ? routeStops(o, key) : null;
+        var bagN = { pickup: 0, delivery: 0 }, bagTot = { pickup: 0, delivery: 0 };
+        (bagSt || []).forEach(function (x) { bagTot[x.stop_type]++; });
         var bagAp = bagSt ? lsHtml(bagSt.map(function (x) {
-            var isP = x.stop_type === "pickup";
-            return x.notes && !(isP ? split.pick : split.drop) ? "<b>" + (isP ? "PICK:" : "DROP:") + "</b> " + esc(x.name || "") + apptTag(x.notes) : "";
+            var isP = x.stop_type === "pickup", n = ++bagN[x.stop_type];
+            return (isP ? split.pick : split.drop) ? "" : "<b>" + (isP ? "PICK" : "DROP") + (bagTot[x.stop_type] > 1 ? " " + n : "") + ":</b> " + bagStopText(o, x) + apptTag(x.notes);
         })) : o && o.kind === "internal" && !o.is_transfer ? lsHtml(["pick", "drop"].map(function (w) {
             var ap = split[w] ? "" : apptLabel(o, w, key.split("|")[1]);
             return ap ? "<b>" + (w === "pick" ? "PICK:" : "DROP:") + "</b>" + apptTag(ap) : "";
@@ -664,6 +666,13 @@
         return { name: o.delivery_name || (bag ? o.customer_name : "") || "", address: o.delivery_address, city: o.delivery_city || (bag ? o.cust_city : ""),
             state: o.delivery_state || (bag ? o.cust_state : ""), phone: o.delivery_phone, id: o.delivery_location_id };
     }
+    // A stop on a bag (07) order with extra stops: a store on the order's paperwork is its name and city; any other place gets its address and
+    // phone too; a pick with no place is the bag plant. The same words as the dashboard's bagStopPlace (04-views.js).
+    function bagStopText(o, x) {
+        if (!x.location_id) return x.stop_type === "pickup" ? "Bag Plant" : esc(o.customer_name || "");
+        if (x.store) return esc([x.name, x.city].filter(Boolean).join(", "));
+        return esc(stopLine(x.name, x.address, x.city, x.state)) + placePhone(x.location_id, x.phone);
+    }
     // A bag (07) order's store city, "Florence, OR" (many stores share a name).
     function bagCity(o) {
         if (!o || o.kind !== "internal" || o.is_transfer || !o.cust_city) return "";
@@ -671,14 +680,22 @@
         return city + (o.cust_state ? ", " + String(o.cust_state).trim().toUpperCase() : "");
     }
     function legWho(o) { return o.is_transfer ? (o.notes || "Internal Freight") : o.kind === "internal" ? (o.customer_name || "") : (o.broker_name || ""); }
+    // A half of a load with extra stops: every stop on its side, in order, numbered when there is more than one ([] for a normal pick and drop).
+    function sideLines(o, which) {
+        var st = (o.route_mode === "custom" && S.stopsByOrder && S.stopsByOrder[o.id] || []).filter(function (x) { return (x.stop_type === "pickup") === (which === "pick"); });
+        return st.map(function (x, i) {
+            return "<b>" + (which === "pick" ? "PICK" : "DROP") + (st.length > 1 ? " " + (i + 1) : "") + ":</b> " +
+                (o.kind === "internal" && !o.is_transfer ? bagStopText(o, x) : esc(stopLine(x.name, x.address, x.city, x.state)) + placePhone(x.location_id, x.phone)) + apptTag(x.notes);
+        });
+    }
     function dropCardHtml(o, key, r) {
-        var which = S.dropKeys[key] === "pick" ? "pick" : "drop", day = key.split("|")[1], p = legInfo(o, which);
+        var which = S.dropKeys[key] === "pick" ? "pick" : "drop", day = key.split("|")[1], p = legInfo(o, which), more = sideLines(o, which);
         return '<div class="leg-card">' + (r && r.drop_note ? '<div class="drop-note">' + esc(r.drop_note) + "</div>" : "") +
             // its own appointment (the pickup's on a Load, the drop's on a Deliver) and TARP / CURTAIN VAN, spaced so no box touches another
             // the LOAD / DELIVER tag, then on the same line whose load it is, worded like a full load's card (Internal Freight: its load info); a bag order's Load half has the store name in capitals
             lsHtml(['<span class="drop-tag">' + (which === "pick" ? "LOAD" : "DELIVER") + "</span>" + (o.is_transfer ? esc(legWho(o)) : "<b>Broker/Customer:</b> " + esc((which === "pick" && o.kind === "internal" ? String(legWho(o)).toUpperCase() : legWho(o)) || "—")),
                 // a bag (07) order loads at the plant: no PICK place, only its appointment when it has one (its number is listed under the chip as Rexius Order #)
-                which === "pick" && o.kind === "internal" && !o.is_transfer ? (legAppt(o, which, day) ? "<b>PICK:</b>" + apptTag(legAppt(o, which, day)) : "") :
+                more.length ? more.join("<br>") : which === "pick" && o.kind === "internal" && !o.is_transfer ? (legAppt(o, which, day) ? "<b>PICK:</b>" + apptTag(legAppt(o, which, day)) : "") :
                 "<b>" + (which === "pick" ? "PICK:" : "DROP:") + "</b> " + esc(stopLine(p.name, p.address, p.city, p.state)) + placePhone(p.id, p.phone) + apptTag(legAppt(o, which, day))]) +
             flagsHtml(loadFlags(o)) + "</div>";
     }
@@ -1205,6 +1222,16 @@
         if (!o) return [];
         if (o.is_transfer) return [["pick", "Pickup Map", mapImg(o.pickup_map_url), o.pickup_name || "Pickup"],
             ["drop", "Drop Map", mapImg(o.delivery_map_url), o.delivery_name || "Drop"]].filter(function (m) { return m[2]; });
+        // A bag order with extra stops: every place that has a map, numbered like its PICK / DROP lines.
+        var st = o.kind === "internal" && o.route_mode === "custom" && S.stopsByOrder && S.stopsByOrder[o.id];
+        if (st && st.length) {
+            var n = { pickup: 0, delivery: 0 }, tot = { pickup: 0, delivery: 0 }, seen = {};
+            st.forEach(function (x) { tot[x.stop_type]++; });
+            return st.map(function (x, i) {
+                var isP = x.stop_type === "pickup", k = ++n[x.stop_type], dup = seen[x.location_id]; seen[x.location_id] = 1;
+                return ["stop" + i, (isP ? "Pickup" : "Drop") + (tot[x.stop_type] > 1 ? " " + k : "") + " Map", dup ? "" : mapImg(x.map_url), x.name || "Stop"];
+            }).filter(function (m) { return m[2]; });
+        }
         return o.kind === "internal" && mapImg(o.customer_map_url) ? [["store", "Store Map", mapImg(o.customer_map_url), o.customer_name || "Store"]] : [];
     }
     function storeMapBtn(key, big) {

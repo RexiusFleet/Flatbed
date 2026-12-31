@@ -653,9 +653,11 @@ function pubItems(p, raw) {
   var out = { loads: {}, cells: {}, trucks: {}, docs: {}, days: "" };
   if (!p) return out;
   out.days = (p.dates || []).join(",");
-  var oidAt = {}, ext = {};
-  ((raw && raw.orders) || []).forEach(function (o) { if (o.kind === "external" && !o.is_transfer) ext[o.id] = true; });
+  var oidAt = {}, ext = {}, bagRoute = {}, stopSig = {};   // stopSig: a bag order's extra stops (they aren't in its chip text)
+  ((raw && raw.orders) || []).forEach(function (o) { if (o.kind === "external" && !o.is_transfer) ext[o.id] = true; if (o.kind === "internal" && !o.is_transfer && o.route_mode === "custom") bagRoute[o.id] = true; });
   ((raw && raw.loads) || []).forEach(function (l) {
+    if ((l.order_ids || []).length && bagRoute[l.order_ids[0]]) stopSig[l.order_ids[0]] = ((raw && raw.stops) || []).filter(function (x) { return x.load_id === l.id; })
+      .sort(function (x, y) { return x.sequence - y.sequence; }).map(function (x) { return [x.stop_type, x.location_id || "", x.notes || ""].join(">"); }).join(";");
     if ((l.order_ids || []).length) oidAt[(l.truck_id || "") + "|" + String(l.scheduled_date).slice(0, 10) + "|" + l.slot] = l.order_ids[0];
   });
   // an external load's first line is "Broker - Rexius Order: … | Load: …": the numbers in it go out live, so it isn't compared
@@ -665,7 +667,7 @@ function pubItems(p, raw) {
   function add(t, rows) {
     (rows || []).forEach(function (r) {
       var key = (t.truck_id || "") + "|" + r.date + "|" + r.slot, oid = oidAt[key];
-      if (oid) { out.loads[oid] = (out.loads[oid] ? out.loads[oid] + "~" : "") + key + "|" + (r.color || "") + "|" + core(oid, r.chip); return; }
+      if (oid) { out.loads[oid] = (out.loads[oid] ? out.loads[oid] + "~" : "") + key + "|" + (r.color || "") + "|" + core(oid, r.chip) + (stopSig[oid] || ""); return; }
       if (r.off) {   // the day's word, and what each row adds to it (its own look or text)
         var ok = "off|" + (t.truck_id || "") + "|" + r.date;
         out.cells[ok] = (out.cells[ok] || r.chip || "OFF") + (r.look || r.off_text ? "~" + r.slot + JSON.stringify([look(r.look), r.off_text || ""]) : "");
@@ -977,16 +979,24 @@ function dvChip(o, v, truck, day) {
   if (fk) flags.push(fk === "nf" || fk === "none" || fk === "no" || fk === "no forklift" ? "NO FORKLIFT" : fk.indexOf("spyder") >= 0 ? "SPYDER" : "FORKLIFT");
   var flagHtml = flags.length ? '<div class="flags" style="margin-top:6px">' + flags.map(function (x) { return '<span class="flag">' + esc(x) + "</span>"; }).join("") + "</div>" : "";
   // its appointments, worded like an external load's; a side on its own Load / Deliver half is left off, as on the driver's page
-  // (with extra stops, each stop that has an appointment is listed with its place)
-  var bst = o.route_mode === "custom" ? orderStops(o.id) : [];
-  var apHtml = (bst.length ? bst.map(function (s) { return { w: s.stop_type === "pickup" ? "pick" : "drop", t: s.notes, at: (locById(s.location_id) || {}).name }; })
-    : ["pick", "drop"].map(function (w) { return { w: w, t: apptGet(o.id, w) }; })).map(function (a) {
-    if (!a.t || Object.keys(CELLS).some(function (k) { return dropOf(k) === o.id && legWhich(k) === a.w; })) return "";
-    return '<div class="ls"><b>' + (a.w === "pick" ? "PICK:" : "DROP:") + "</b> " + (a.at ? esc(a.at) + " " : "") + '<span class="appt">APPT ' + esc(a.t) + "</span></div>";
+  // (with extra stops, every stop is listed in order: bagStopPlace)
+  var bst = o.route_mode === "custom" ? orderStops(o.id) : [], bn = { pickup: 0, delivery: 0 }, bt = routeCounts(o.id);
+  var apHtml = (bst.length ? bst.map(function (s) { return { w: s.stop_type === "pickup" ? "pick" : "drop", t: s.notes, at: bagStopPlace(o, s), n: bt[s.stop_type] > 1 ? " " + ++bn[s.stop_type] : "" }; })
+    : ["pick", "drop"].map(function (w) { return { w: w, t: apptGet(o.id, w), n: "" }; })).map(function (a) {
+    if ((!a.t && !a.at) || Object.keys(CELLS).some(function (k) { return dropOf(k) === o.id && legWhich(k) === a.w; })) return "";
+    return '<div class="ls"><b>' + (a.w === "pick" ? "PICK" : "DROP") + a.n + ":</b> " + esc(a.at || "") + (a.t ? ' <span class="appt">APPT ' + esc(a.t) + "</span>" : "") + "</div>";
   }).join("");
   if (apHtml) apHtml = '<div style="margin-top:6px">' + apHtml + "</div>";
   return { html: esc(text).replace(/(\b07-\d{4}-\d{4}\b)/g, "<b>$1</b>") + apHtml + flagHtml,
     color: loc ? (DV_LEGEND[(loc.timing_window || "") + "|" + !!loc.is_umatilla] || null) : null };
+}
+// A stop on a bag (07) order with extra stops, as the driver reads it: a store on the order's paperwork is its name and city; any other place
+// gets its address and phone too; a pick with no place is the bag plant. The same words as driver.js bagStopText.
+function bagStopPlace(o, s, store) {
+  var l = s.location_id ? locById(s.location_id) : null;
+  if (!l) return s.stop_type === "pickup" ? "Bag Plant" : o.customer_name || "";
+  if (l.party_id) return [l.name, l.city].filter(Boolean).join(", ");
+  return dvPlace(l) + (l.phone ? ", " + String(l.phone).trim() : "");
 }
 // One side's appointment: on a multi-stop route it is typed on the stop itself (the first pick, the last drop).
 function legApptText(o, which) {
@@ -1021,18 +1031,19 @@ function dvMaps(o) {
   if (o.is_transfer) return [["pick", "Pickup Map", o.pickup_location_id], ["drop", "Drop Map", o.delivery_location_id]].map(function (m) {
     var l = m[2] ? locById(m[2]) : null; return { k: m[0], label: m[1], url: dvMapImg(l && l.map_url), name: l ? l.name : "" }; })
     .filter(function (m) { return m.url; });
+  if (!isExt(o) && o.route_mode === "custom") return loadMapsAll(o).map(function (m) { return { k: m.id, label: m.label, url: dvMapImg((locById(m.id) || {}).map_url), name: m.name }; });
   var loc = !isExt(o) && o.customer_party_id ? locFor(o.customer_party_id) : null, u = dvMapImg(loc && loc.map_url);
   return u ? [{ k: "store", label: "Store Map", url: u, name: o.customer_name || "Store" }] : [];
 }
 /* Every map on file for a load's places, for the side window: each pickup and drop of an external load (every stop of a
-   multi-stop route) or internal freight, and a bag order's store. Same full-screen viewer as the drivers' Store Map. */
+   multi-stop route) or internal freight, and a bag order's store (every stop's when it has extra stops). Same full-screen viewer as the drivers' Store Map. */
 function loadMapsAll(o) {
   if (!o) return [];
   var out = [], seen = {}, add = function (lid, label) {
     var l = lid ? locById(lid) : null, u = l ? dvMapImg(l.map_url) : "";
     if (u && !seen[lid]) { seen[lid] = 1; out.push({ id: lid, label: label, name: l.name || label }); }
   };
-  if (!isExt(o) && !o.is_transfer) { var sl = o.customer_party_id ? locFor(o.customer_party_id) : null; if (sl) add(sl.id, "Store Map"); return out; }
+  if (!isExt(o) && !o.is_transfer && o.route_mode !== "custom") { var sl = o.customer_party_id ? locFor(o.customer_party_id) : null; if (sl) add(sl.id, "Store Map"); return out; }
   var stops = o.route_mode === "custom" ? orderStops(o.id) : null;
   if (stops && stops.length) {
     var np = 0, nd = 0, tp = stops.filter(function (x) { return x.stop_type === "pickup"; }).length, td = stops.length - tp;
@@ -1090,13 +1101,22 @@ document.addEventListener("keydown", function (e) { if (e.key === "Escape") clos
 function dvNum(o, val) {
   return '<div class="dv-cell dv-num mono" data-oid="' + o.id + '" title="Open this load to edit">' + esc(val || "") + "</div>";
 }
+// A half of a load with extra stops: every stop on its side, in order ("" for a normal pick and drop), as on the driver's page (sideLines).
+function sideLinesHtml(o, which) {
+  var st = o.route_mode === "custom" ? orderStops(o.id).filter(function (s) { return (s.stop_type === "pickup") === (which === "pick"); }) : [], bag = o.kind === "internal" && !o.is_transfer;
+  var store = bag && o.customer_party_id ? locFor(o.customer_party_id) : null;
+  return st.map(function (s, i) {
+    return "<b>" + (which === "pick" ? "PICK" : "DROP") + (st.length > 1 ? " " + (i + 1) : "") + ":</b> " +
+      (bag ? esc(bagStopPlace(o, s, store)) : esc(dvPlace(locById(s.location_id))) + dvPhone(o, s.location_id)) + (s.notes ? ' <span class="appt">APPT ' + esc(s.notes) + "</span>" : "");
+  }).join("<br>");
+}
 function dvSlotCellsHtml(key) {
   var dro = dropOf(key) && order(dropOf(key));
   if (dro) {   // a drop day: the drop card the driver gets, and the load's numbers (edited on the load)
-    var dwh = legWhich(key), dp = legPlace(dro, dwh), dsc = [dp.city, dp.state].filter(Boolean).join(", "), dap = legApptText(dro, dwh), dbag = dro.kind === "internal" && !dro.is_transfer;
+    var dwh = legWhich(key), dp = legPlace(dro, dwh), dsc = [dp.city, dp.state].filter(Boolean).join(", "), dap = legApptText(dro, dwh), dbag = dro.kind === "internal" && !dro.is_transfer, dmore = sideLinesHtml(dro, dwh);
     return '<div class="dv-cell" data-key="' + key + '" draggable="true" data-half="' + key + '" style="cursor:grab" title="Drag to move this half"><div class="load-txt unfilled">' + (String(CELLS[key].text || "").trim() ? '<div class="drop-note">' + esc(CELLS[key].text) + "</div>" : "") +
       '<span class="drop-tag">' + legTag(legWhich(key)) + "</span>" + (dro.is_transfer ? "" : "<b>Broker/Customer:</b> ") + esc(dwh === "pick" && dbag ? String(dropWho(dro)).toUpperCase() : dropWho(dro)) + "<br>" +
-      (dwh === "pick" && dbag ? "<b>" + esc(dro.rexius_order_no || "no order #") + "</b>" + (dap ? '<br><b>PICK:</b> <span class="appt">APPT ' + esc(dap) + "</span>" : "") :   // a bag order loads at the plant: its number and its appointment, no PICK place
+      (dmore ? (dbag ? "<b>" + esc(dro.rexius_order_no || "no order #") + "</b><br>" : "") + dmore : dwh === "pick" && dbag ? "<b>" + esc(dro.rexius_order_no || "no order #") + "</b>" + (dap ? '<br><b>PICK:</b> <span class="appt">APPT ' + esc(dap) + "</span>" : "") :   // a bag order loads at the plant: its number and its appointment, no PICK place
       "<b>" + (dwh === "pick" ? "PICK:" : "DROP:") + "</b> " + esc([dp.name, dp.address, dsc].filter(Boolean).join(", ") || "(not set on the load)") +
       dvPhone(dro, dp.id) + (dap ? ' <span class="appt">APPT ' + esc(dap) + "</span>" : "")) +
       '<div class="chip-scan"><button class="btn sm dv-dead" tabindex="-1" title="Drivers use this on their own page">Scan POD</button>' + dvScanStatusHtml(dro.id) + "</div></div></div>" +

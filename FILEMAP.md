@@ -262,9 +262,10 @@ find it with `grep -n "function name" src/js/*.js`, edit it there, then run
 | Keyboard shortcuts | `src/js/01-core.js` → `BASE_SHORTCUTS`, `runShortcut` |
 | Sidebar menu items | `src/js/05-settings-nav-search.js` → `var NAV` |
 | Right-click menu on the sidebar (a tab's pages) | `src/js/01-core.js` → the `#sidenav` `contextmenu` listener, `navGo`; drawn by `openMenu` (`09-color.js`) |
+| Extra stops on a bag (07) order | `driver/driver.js` → `bagStopText`, `sideLines`, `loadMaps`; `src/js/04-views.js` → `bagStopPlace`, `sideLinesHtml`, `dvMaps` |
 | Colors and fonts on a day off (OFF / PTO cells) | `src/js/04-views.js` → `offFill`, `offLabelHtml`, `offTabCell`; `publish-schedule.js` → `offLook` (`row.look`, `row.off_text`); `driver/driver.js` → `offTdHtml`, `offTabHtml` |
 | What drivers and the bag plant see | `publish-schedule.js` (the data) and `driver/driver.js` (the look); keep `vDriverView` in `app.js` matching |
-| Pickup/Drop table, External Rate, backhaul | `src/js/06-modals-grids.js` → `routeSectionHtml` (the Pickup/Drop table with Add Stop and drag reorder); `src/js/03-drawer-billing.js` → `rateInputHtml` |
+| Pickup/Drop table, External Rate, backhaul | `src/js/06-modals-grids.js` → `routeSectionHtml` (the Pickup/Drop table with Add Stop and drag reorder, on external and bag orders); `src/js/03-drawer-billing.js` → `rateInputHtml` |
 | Reports dashboard cards | `src/js/04d-reports-eld.js` → `RDX_CAT` (every card), `rdxFigure` (the numbers), `rdxCardHtml`, `rdxOrder` / `rdxOrderSave` (what shows, saved row `__dashboard2`), `rdxAddOpen` (Add Card), `rdxRemove` |
 | Delete rules for orders | `app.js` → `canDeleteOrder` (and the matching `api_order_delete` rules in Supabase) |
 | Report columns | Supabase → `api_report_rows` / `api_report`; headers in `supabase-api.js` → `REPORT_LABELS` |

@@ -351,6 +351,7 @@ body.driver-app.drv-bagplant .chip.bp-bag{border:2px solid var(--ink)}
 
 /* Store Map (07 bag orders): the top right corner of the load chip, the text wraps around it */
 .load-txt .smap-btn{float:right;margin:0 0 4px 8px;background:transparent;color:inherit;border-color:color-mix(in srgb,currentColor 65%,transparent)}
+.load-txt .smap-btn[data-smap-k^="stop"]{clear:right}   /* a bag order with extra stops: one map under the other, in order */
 .load-txt .smap-btn:hover{background:color-mix(in srgb,currentColor 14%,transparent);border-color:currentColor}
 .drv-card .scan-row{padding:2px 12px 12px}
 .paper-tools [hidden],.paper-tools .btn[hidden]{display:none}

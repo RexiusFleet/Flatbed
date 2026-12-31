@@ -115,6 +115,7 @@ function gridFmtOf(table, id, field) { return GRIDFMT[table + "|" + id + "|" + f
    order names its bagger customer via `customer_party_id` (D65) — resolve that
    party to its location and read `category_id`. External orders return "" so the
    manual fmt/category path in chipHtml still applies. */
+window.dept12IsStore = function (locId) { var l = locById(locId); return !!(l && l.party_id); };
 function designationColor(o) {
   if (!o || o.kind !== "internal") return "";
   var loc = o.customer_party_id ? locFor(o.customer_party_id) : null;

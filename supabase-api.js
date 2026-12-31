@@ -316,7 +316,7 @@ function scopeFor(route, d) {
     "order": ["orders", d.kind === "internal" ? "int" : "ext"],
     "order/ingest": ["orders", d.kind === "internal" ? "int" : "ext"],
     "internal-order": ["orders", "int"], "order/transfer": ["orders", "xfer"],
-    "order/route": ["orders", "ext"],
+    "order/route": ["orders", orderSub(d.order_id)],
     "order/bill": ["billing", "bill"], "document": ["billing", "bill"],
     "document/attach": ["billing", "bill"], "document/delete": ["billing", "bill"], "document/unassign": ["billing", "bill"], "document/driver-visible": ["billing", "bill"], "ticker": ["dispatch", "sched"],
     "schedule": ["dispatch", "sched"], "load/carrier": ["dispatch", "sched"],

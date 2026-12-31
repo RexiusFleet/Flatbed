@@ -202,8 +202,8 @@ function openInternalOrder(o) {
   h += '<div><div class="fields">' +
     fld("driver_note", "Dispatch Note", o.driver_note, "Note to driver") +
     "</div></div>";
-  // The same Pickup / Drop block as every other order. Until a Drop is picked for this order it shows the customer's own place.
-  h += '<div><div class="sec-h">Pickup / Drop</div>' + routeSectionHtml(o, {}, false, { simple: true, dropFallback: loc }) + "</div>";
+  // The same Pickup / Drop block as every other order, extra stops included. Until a Drop is picked for this order it shows the customer's own place.
+  h += '<div><div class="sec-h">Pickup / Drop</div>' + routeSectionHtml(o, {}, !!(o.delivery_date || o.billed_date), { dropFallback: loc }) + "</div>";
   h += loadMapsHtml(o);           // the store's map on file, if any
 
   /* Freight to the bag plant (D38) — actual miles and the hand-entered
@@ -556,7 +556,13 @@ function handlePartyPick(opt) {
   var pid = opt.dataset.partypick, p = party(pid);
   inp.value = p ? p.name : ""; inp.dataset.partyid = pid;
   var body = { id: oid }; body[field] = pid;
-  api("order/update", body).then(function (row) { patchOrderLocal(oid, row); }).then(reload).catch(function (e) { toast(e.message, true); });
+  var o = order(oid), was = o && field === "customer_party_id" && o.customer_party_id ? locFor(o.customer_party_id) : null, now = pid ? locFor(pid) : null;
+  // a bag order whose drop is the old customer's store: it moves to the new customer's (with extra stops, that stop does)
+  if (was && now && was.id !== now.id && o.kind === "internal" && !o.is_transfer && o.route_mode !== "custom" && o.delivery_location_id === was.id) body.delivery_location_id = now.id;
+  var stops = was && now && was.id !== now.id && o.route_mode === "custom" ? drawerRouteStops(o) : [], moved = false;
+  stops.forEach(function (s) { if (s.stop_type === "delivery" && s.location_id === was.id) { s.location_id = now.id; moved = true; } });
+  api("order/update", body).then(function (row) { patchOrderLocal(oid, row); return moved ? routeSaveNow(oid, stops) : null; }).then(reload)
+    .then(function () { if (DRAWER_OID === oid && field === "customer_party_id") routeReopen(oid); }).catch(function (e) { toast(e.message, true); });
 }
 
 /* Internal Freight drawer (D127) — mirrors openInternalOrder's simpler shape

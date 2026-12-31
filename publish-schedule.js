@@ -345,6 +345,8 @@ async function push(d, rpc) {
       });
     }
   }
+  // Stops that are a customer's store: a bag order's paperwork has their address, so its driver tab shows only the name and city.
+  if (window.dept12IsStore && data && data.stops) data.stops.forEach(function (s) { if (window.dept12IsStore(s.location_id)) s.store = true; });
   return cleanPayload(buildPayload(dates, data));
 }
 

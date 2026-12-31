@@ -134,7 +134,7 @@ function locApptHtml(l, hasAppt, box) {
   return '<' + (box ? "label" : "div") + ' class="rt-addr rt-apptreq' + (box ? " rt-apptbox" : "") + (hasAppt ? " set" : "") + '">' + tick + "Appointment required" + (dock ? "<span> · Dock hours " + esc(dock) + "</span>" : "") + (box ? "</label>" : "</div>") +
     (notes ? '<div class="rt-addr rt-note">' + linkifyHtml(notes) + "</div>" : "");
 }
-/* opts.simple: a bag order or internal freight. Same block, always one Pick and one Drop (no extra stops, no reordering);
+/* opts.simple: internal freight. Same block, always one Pick and one Drop (no extra stops, no reordering);
    opts.dropFallback: a place shown as the Drop while the order has none of its own (a bag order's customer). */
 function routeSectionHtml(o, sug, locked, opts) {
   opts = opts || {}; sug = sug || {};
@@ -441,7 +441,9 @@ document.addEventListener("click", function (e) {
   if (g) { var gi = +g.getAttribute("data-rtsel"); ROUTE_SEL = ROUTE_SEL && ROUTE_SEL.oid === o.id && ROUTE_SEL.i === gi ? null : { oid: o.id, i: gi }; routeReopen(o.id); return; }
   var add = e.target.closest && e.target.closest("[data-stop-add]");
   if (add) {
-    var w = drawerRouteStops(o); w.push({ stop_type: "delivery", location_id: null, reference_number: "", appt: "" });
+    var w = drawerRouteStops(o), cl = o.route_mode !== "custom" && o.kind === "internal" && !o.is_transfer && o.customer_party_id ? locFor(o.customer_party_id) : null;
+    if (cl) w.forEach(function (s) { if (s.stop_type === "delivery" && !s.location_id) s.location_id = cl.id; });   // a bag order's first extra stop: its customer's store becomes a stop of its own
+    w.push({ stop_type: "delivery", location_id: null, reference_number: "", appt: "" });
     routeApply(o.id, w, null, '[data-loccombo="stop:' + (w.length - 1) + '"]');
     return;
   }
