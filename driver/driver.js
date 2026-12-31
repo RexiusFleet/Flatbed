@@ -930,7 +930,7 @@
                         var dwh = S.dropKeys[key] === "pick" ? "pick" : "drop", dli = legInfo(ord, dwh), bp = isBagPlant();
                         h += '<td><div class="cell"><div class="chip dropchip leg2' + (dext ? " xchip" : "") + (ord.is_transfer ? " leg-xfer" : "") + '"' + go + ' style="' + dst + '">' +
                             (r.drop_note && !bp ? '<div class="drop-note">' + esc(r.drop_note) + "</div>" : "") +
-                            (dbag ? ckHalfHtml(dwh, legWho(ord), ordTags(ord, dwh, ds)) + ckNumsHtml(ord, true)
+                            (dbag ? ckHalfHtml(dwh, legWho(ord), bp ? [] : ordTags(ord, dwh, ds)) + ckNumsHtml(ord, true) + (bp ? tagsHtml(ordTags(ord, dwh, ds)) : "")
                                 : tagsHtml(ordTags(ord, dwh, ds), dwh) + (dext ? '<div class="ck-stops">' + (ckPlaceHtml(dli.name, dli.city, dli.state) || "<b>" + esc(legWho(ord)) + "</b>") + "</div>"
                                     : '<div class="ck-info">' + esc(legWho(ord)) + "</div>")) +
                             "</div></div></td>";
@@ -979,6 +979,7 @@
     function ordTags(o, which, day) {
         if (!o) return [];
         var bag = o.kind === "internal" && !o.is_transfer;
+        if (isBagPlant()) return loadFlags(o).concat(bag ? bagFlags(o) : []);   // the bag plant page: no APPT, no EARLY / ANYTIME (owner, 2026-12-31)
         if (which && bag) return loadFlags(o).concat(bagFlags(o));   // a bag order's half: the store's name beside LOAD / DELIVER, then only the forklift (the owner's design, 2026-12-31)
         return (hasAppt(o, which) ? ["APPT"] : []).concat(loadFlags(o),
             bag && o.cust_timing ? [String(o.cust_timing).toUpperCase()] : [], bag ? bagFlags(o) : []);
@@ -1039,7 +1040,7 @@
         var edge2 = r.color || (o.cust_timing === "early" ? "var(--early)" : "var(--anytime)");
         return '<div class="chip' + (r.color ? " filled" : "") + (o.is_transfer ? " xfer" : "") + (cls ? " " + cls : "") + '" style="--edge:' + edge2 + ";" + fillStyle(r.color) + '"' + (attrs || "") + ">" +
             (o.is_transfer ? tags + '<div class="ck-info">' + esc(title) + "</div>"
-                : '<div class="who has-city"><span class="nm">' + esc(title) + '</span><span class="bag-city">' + esc(bagCity(o)) + "</span></div>" + tags + ckNumsHtml(o)) + note + "</div>";
+                : '<div class="who has-city"><span class="nm">' + esc(title) + '</span><span class="bag-city">' + esc(bagCity(o)) + "</span></div>" + (isBagPlant() ? ckNumsHtml(o) + tags : tags + ckNumsHtml(o))) + note + "</div>";
     }
 
     /* Bag plant cell: a bag order (07-) is the whole point of this screen — its

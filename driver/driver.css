@@ -586,3 +586,4 @@ body.drv-bagplant .slotrow td>.cell{max-height:calc(var(--row-h,84px) + 3.5rem)}
 body.drv-bagplant .slotrow .chip{max-height:calc(var(--row-h,84px) + 3rem)}
 body.drv-bagplant .chip .who.has-city{flex-wrap:wrap;column-gap:6px}   /* the store's number is never cut to fit its city: the city goes under it */
 body.drv-bagplant .chip .who.has-city .nm{max-width:100%}
+body.drv-bagplant .chip .ck-no + .tags,body.drv-bagplant .chip .ck-more + .tags{margin:3px 0 0}   /* the forklift tag, under the order number and pallets */
