@@ -14,7 +14,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .drv-hdr .brand{white-space:normal;gap:10px}
 .drv-hdr .brand,.drv-title{min-width:0;overflow-wrap:anywhere}
 /* Current Week driver columns widen with the text size too (not on the bag plant TV, which sizes its own). */
-.driver-app:not(.drv-bagplant) table.grid th.trkcol{width:max(var(--col-w,150px),13.2rem)!important}
+.driver-app:not(.drv-bagplant) table.grid th.trkcol{width:max(var(--col-w,150px),13.75rem)!important}   /* 220px: APPT, ANYTIME and NO FORKLIFT on one row */
 .driver-app .slotrow td>.cell{max-height:calc(var(--row-h,84px) + 2.5rem)}
 .driver-app .slotrow .chip{max-height:calc(var(--row-h,84px) + 2rem)}
 

@@ -249,7 +249,7 @@ function schedDay(ds) {
     cls: (ds === TODAY ? "today " : "") + (ds < TODAY ? "past " : "") + (collapsed ? "weekend-collapsed" : "slotrow"),
     head: '<td class="rowhd' + (dn ? " has-daynote" : "") +
       '" rowspan="' + slots + '" id="row-' + ds + '"' + (dn ? ' title="' + esc([dn.text, dn.driver_text ? "For drivers: " + dn.driver_text : ""].filter(Boolean).join("\n")) + '"' : "") +
-      '><span class="dwk">' + DOW[dow] + '</span><br><span class="dnum">' + (+ds.slice(5, 7)) + "/" + ds.slice(8) + "</span>" +   // M/DD, like the drivers' and bag plant pages
+      '><span class="dwk">' + DOW[dow] + '</span><br><span class="dnum">' + (+ds.slice(5, 7)) + "/" + ds.slice(8) + '</span><br><span class="dfull">' + isoToMdy(ds) + "</span>" +   // M/DD big, like the drivers' and bag plant pages, and the full date small under it (owner, 2026-12-31)
       (ds === TODAY ? '<br><span class="today-tag">Today</span>' : "") + holidayHtml(ds) +
       (dn && dn.text ? '<div class="daynote-txt">' + esc(dn.text) + '</div>' : "") +
       (dn && dn.driver_text ? '<div class="daynote-txt daynote-drv"><span>Drivers</span>' + esc(dn.driver_text) + '</div>' : "") + "</td>" };
@@ -866,7 +866,7 @@ function vCurrentWeek() {
     for (var s = 1; s <= slots; s++) {
       h += '<tr class="' + (ds === TODAY ? "today " : "") + (isWeekend ? "weekend-active " : "") + 'slotrow">';
       if (s === 1) h += '<td class="rowhd" rowspan="' + slots + '"><span class="dwk">' + DOW[dow] +
-        '</span><br><span class="dnum">' + ds.slice(8) + "</span>" + holidayHtml(ds) +
+        '</span><br><span class="dnum">' + (+ds.slice(5, 7)) + "/" + ds.slice(8) + '</span><br><span class="dfull">' + isoToMdy(ds) + "</span>" + (ds === TODAY ? '<br><span class="today-tag">Today</span>' : "") + holidayHtml(ds) +
         (dayNote(ds) && dayNote(ds).driver_text ? '<div class="daynote-txt daynote-drv">' + esc(dayNote(ds).driver_text) + "</div>" : "") + "</td>";
       cwTrucks.forEach(function (t) {
         var key = cellKey(t.id, ds, s);

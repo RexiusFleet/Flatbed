@@ -332,6 +332,13 @@ function sizePref(key, oldDefault) {
   if (v === oldDefault && !localStorage.getItem("pref_sizeDefaults2")) { localStorage.removeItem(key); v = null; }
   return v;
 }
+// The column default went from 200 to 220 (2026-12-31): APPT, ANYTIME and NO FORKLIFT fit on one row. A computer with the old 200 saved by Reset moves up once.
+function colPref() {
+  var v = sizePref("pref_colWidth", "150");
+  if (v === "200" && !localStorage.getItem("pref_sizeDefaults3")) { localStorage.removeItem("pref_colWidth"); v = null; }
+  return v;
+}
+try { if (!localStorage.getItem("pref_sizeDefaults3")) setTimeout(function () { localStorage.setItem("pref_sizeDefaults3", "1"); }, 0); } catch (e) { /* not saved on this device */ }
 try { if (!localStorage.getItem("pref_sizeDefaults2")) setTimeout(function () { localStorage.setItem("pref_sizeDefaults2", "1"); }, 0); } catch (e) { /* not saved on this device */ }
 var PREFS = {
   theme: localStorage.getItem("pref_theme") || "light",
@@ -339,7 +346,7 @@ var PREFS = {
   font: localStorage.getItem("pref_font") || "",
   monoFont: localStorage.getItem("pref_monoFont") || "",
   rowHeight: clampInt(sizePref("pref_rowHeight", "96"), 56, 160, 120),
-  colWidth: clampInt(sizePref("pref_colWidth", "150"), 100, 320, 200)
+  colWidth: clampInt(colPref(), 100, 320, 220)
 };
 /* Density used to tighten fixed scheduler cells. Scheduler dimensions are now
    directly adjustable, so comfortable is the only layout and the stale device
@@ -3504,7 +3511,7 @@ function schedDay(ds) {
     cls: (ds === TODAY ? "today " : "") + (ds < TODAY ? "past " : "") + (collapsed ? "weekend-collapsed" : "slotrow"),
     head: '<td class="rowhd' + (dn ? " has-daynote" : "") +
       '" rowspan="' + slots + '" id="row-' + ds + '"' + (dn ? ' title="' + esc([dn.text, dn.driver_text ? "For drivers: " + dn.driver_text : ""].filter(Boolean).join("\n")) + '"' : "") +
-      '><span class="dwk">' + DOW[dow] + '</span><br><span class="dnum">' + (+ds.slice(5, 7)) + "/" + ds.slice(8) + "</span>" +   // M/DD, like the drivers' and bag plant pages
+      '><span class="dwk">' + DOW[dow] + '</span><br><span class="dnum">' + (+ds.slice(5, 7)) + "/" + ds.slice(8) + '</span><br><span class="dfull">' + isoToMdy(ds) + "</span>" +   // M/DD big, like the drivers' and bag plant pages, and the full date small under it (owner, 2026-12-31)
       (ds === TODAY ? '<br><span class="today-tag">Today</span>' : "") + holidayHtml(ds) +
       (dn && dn.text ? '<div class="daynote-txt">' + esc(dn.text) + '</div>' : "") +
       (dn && dn.driver_text ? '<div class="daynote-txt daynote-drv"><span>Drivers</span>' + esc(dn.driver_text) + '</div>' : "") + "</td>" };
@@ -4121,7 +4128,7 @@ function vCurrentWeek() {
     for (var s = 1; s <= slots; s++) {
       h += '<tr class="' + (ds === TODAY ? "today " : "") + (isWeekend ? "weekend-active " : "") + 'slotrow">';
       if (s === 1) h += '<td class="rowhd" rowspan="' + slots + '"><span class="dwk">' + DOW[dow] +
-        '</span><br><span class="dnum">' + ds.slice(8) + "</span>" + holidayHtml(ds) +
+        '</span><br><span class="dnum">' + (+ds.slice(5, 7)) + "/" + ds.slice(8) + '</span><br><span class="dfull">' + isoToMdy(ds) + "</span>" + (ds === TODAY ? '<br><span class="today-tag">Today</span>' : "") + holidayHtml(ds) +
         (dayNote(ds) && dayNote(ds).driver_text ? '<div class="daynote-txt daynote-drv">' + esc(dayNote(ds).driver_text) + "</div>" : "") + "</td>";
       cwTrucks.forEach(function (t) {
         var key = cellKey(t.id, ds, s);
@@ -12759,7 +12766,7 @@ document.addEventListener("click", function (e) {
     forgetAccent(t.dataset.accentForget); render(); toast("Saved color removed"); return;
   }
   if (t.dataset.schedsizeReset) {
-    setPref("rowHeight", 120); setPref("colWidth", 200); render(); toast("Scheduler size reset"); return;
+    setPref("rowHeight", 120); setPref("colWidth", 220); render(); toast("Scheduler size reset"); return;
   }
   if (t.dataset.numberingSave) {
     var numberingBody = {

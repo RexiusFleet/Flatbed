@@ -326,6 +326,13 @@ function sizePref(key, oldDefault) {
   if (v === oldDefault && !localStorage.getItem("pref_sizeDefaults2")) { localStorage.removeItem(key); v = null; }
   return v;
 }
+// The column default went from 200 to 220 (2026-12-31): APPT, ANYTIME and NO FORKLIFT fit on one row. A computer with the old 200 saved by Reset moves up once.
+function colPref() {
+  var v = sizePref("pref_colWidth", "150");
+  if (v === "200" && !localStorage.getItem("pref_sizeDefaults3")) { localStorage.removeItem("pref_colWidth"); v = null; }
+  return v;
+}
+try { if (!localStorage.getItem("pref_sizeDefaults3")) setTimeout(function () { localStorage.setItem("pref_sizeDefaults3", "1"); }, 0); } catch (e) { /* not saved on this device */ }
 try { if (!localStorage.getItem("pref_sizeDefaults2")) setTimeout(function () { localStorage.setItem("pref_sizeDefaults2", "1"); }, 0); } catch (e) { /* not saved on this device */ }
 var PREFS = {
   theme: localStorage.getItem("pref_theme") || "light",
@@ -333,7 +340,7 @@ var PREFS = {
   font: localStorage.getItem("pref_font") || "",
   monoFont: localStorage.getItem("pref_monoFont") || "",
   rowHeight: clampInt(sizePref("pref_rowHeight", "96"), 56, 160, 120),
-  colWidth: clampInt(sizePref("pref_colWidth", "150"), 100, 320, 200)
+  colWidth: clampInt(colPref(), 100, 320, 220)
 };
 /* Density used to tighten fixed scheduler cells. Scheduler dimensions are now
    directly adjustable, so comfortable is the only layout and the stale device

@@ -665,16 +665,17 @@ table.grid td.carriercell{background:color-mix(in srgb,var(--panel-2) 55%,var(--
 .dwk{font-family:var(--mono);font-size:var(--fs-caption);color:var(--ink-3);letter-spacing:.09em}
 tr.today td.rowhd{box-shadow:inset 3px 0 0 var(--focus)}
 tr.today td.rowhd .dnum{color:var(--focus)}
-/* The Scheduler's dates look like the drivers' and bag plant pages' (owner, 2026-12-31): the day, one big M/DD, a Today tag, and a thick line beside the column. */
-#sched-table td.rowhd .dnum{font-size:var(--fs-h1);font-weight:750;white-space:nowrap}
-#sched-table td.rowhd .dwk{color:var(--ink);font-weight:650}
-#sched-table td.rowhd .today-tag{display:inline-block;margin-top:4px;letter-spacing:.06em;padding:1px 4px}
-#sched-table tr.weekend-collapsed td.rowhd .dnum{font-size:var(--fs-body-lg);color:var(--ink-2)}
-#sched-table tr.weekend-collapsed td.rowhd .dwk{color:var(--ink-2)}
-#sched-table tr.weekend-collapsed.today td.rowhd .dnum{color:var(--focus)}
-#sched-table td.rowhd::after,#sched-table th.corner::after{content:"";position:absolute;top:0;bottom:0;right:0;width:4px;background:var(--ink);pointer-events:none}
-#sched-table .slot-lbls{right:7px}
-#sched-table .slot-lbls span:first-child{padding-top:max(0px,calc(100px - var(--row-h,84px)))}   /* AM stays below the big date, whatever the font or row height */
+/* The Scheduler's and the dashboard's Current Week dates look like the drivers' and bag plant pages' (owner, 2026-12-31): the day, one big M/DD, a Today tag, and a thick line beside the column. */
+:is(#sched-table,table.cw-drv) td.rowhd .dnum{font-size:var(--fs-h1);font-weight:750;white-space:nowrap}
+:is(#sched-table,table.cw-drv) td.rowhd .dwk{color:var(--ink);font-weight:650}
+:is(#sched-table,table.cw-drv) td.rowhd .dfull{font-family:var(--mono);font-size:var(--fs-caption);line-height:1.3;color:var(--ink-2);white-space:nowrap;font-variant-numeric:tabular-nums}
+:is(#sched-table,table.cw-drv) td.rowhd .today-tag{display:inline-block;margin-top:4px;letter-spacing:.06em;padding:1px 4px}
+:is(#sched-table,table.cw-drv) tr.weekend-collapsed td.rowhd .dnum{font-size:var(--fs-body-lg);color:var(--ink-2)}
+:is(#sched-table,table.cw-drv) tr.weekend-collapsed td.rowhd .dwk{color:var(--ink-2)}
+:is(#sched-table,table.cw-drv) tr.weekend-collapsed.today td.rowhd .dnum{color:var(--focus)}
+:is(#sched-table,table.cw-drv) td.rowhd::after,:is(#sched-table,table.cw-drv) th.corner::after{content:"";position:absolute;top:0;bottom:0;right:0;width:4px;background:var(--ink);pointer-events:none}
+:is(#sched-table,table.cw-drv) .slot-lbls{right:7px}
+:is(#sched-table,table.cw-drv) .slot-lbls span:first-child{padding-top:max(0px,calc(100px - var(--row-h,84px)))}   /* AM stays below the big date, whatever the font or row height */
 /* History stays editable, but reads as settled at a glance. Keep the wash very
    light so chip colors and contrast remain truthful. */
 table.grid tr.past>td{filter:brightness(.965)}
@@ -2820,9 +2821,9 @@ tr.weekend-collapsed .slot-lbls{display:none}
 .nn-row.bad .nn-in{border-color:var(--bad)}.nn-row.bad .nn-ok{color:var(--bad)}
 @media(max-width:760px){.nn-lbl{display:none}.nn-btn{padding-left:6px;padding-right:6px}.nn-pop{position:fixed;left:8px;right:8px;top:calc(var(--bar-h) + 18px);width:auto}.nn-row{grid-template-columns:minmax(0,1fr) 122px;row-gap:0}.nn-ok:not(:empty){grid-column:2}}
 @media(prefers-reduced-motion:reduce){.nn-pop.pop-in{animation:none}}
-/* 07 and Internal Freight chips, full loads and halves: every size 2px larger than a 12 load's (.xchip), on the Scheduler, Staging, both Current Weeks and the
+/* 07 and Internal Freight chips, full loads and halves: every size 2px larger than a 12 load's (.xchip), the tags 1px (APPT, ANYTIME and NO FORKLIFT fit on one row), on the Scheduler, Staging, both Current Weeks and the
    bag plant page (owner, 2026-12-31). Not Staging's Compact View. They follow the --fs-* sizes at the top of this file. A row grows a little more to fit them. */
-.chip:not(.xchip):not(.rail-mini),.dropchip:not(.xchip){--fs-tag:11px;--fs-caption:calc(.625rem + 2px);--fs-label:calc(.6875rem + 2px);--fs-body-sm:calc(.78125rem + 2px);--fs-body:calc(.8125rem + 2px)}
+.chip:not(.xchip):not(.rail-mini),.dropchip:not(.xchip){--fs-tag:10px;--fs-caption:calc(.625rem + 2px);--fs-label:calc(.6875rem + 2px);--fs-body-sm:calc(.78125rem + 2px);--fs-body:calc(.8125rem + 2px)}
 .slotrow td>.cell{max-height:calc(max(var(--row-h,84px),84px) + 6.5rem)}
 .slotrow .chip{max-height:calc(max(var(--row-h,84px),84px) + 6rem)}
 .chip:not(.rail-mini) .who.has-city{flex-wrap:wrap;column-gap:6px}   /* the store's number is never cut to fit its city: the city goes under it */

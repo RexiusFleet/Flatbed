@@ -821,7 +821,7 @@ document.addEventListener("click", function (e) {
     forgetAccent(t.dataset.accentForget); render(); toast("Saved color removed"); return;
   }
   if (t.dataset.schedsizeReset) {
-    setPref("rowHeight", 120); setPref("colWidth", 200); render(); toast("Scheduler size reset"); return;
+    setPref("rowHeight", 120); setPref("colWidth", 220); render(); toast("Scheduler size reset"); return;
   }
   if (t.dataset.numberingSave) {
     var numberingBody = {
