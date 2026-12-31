@@ -45,7 +45,7 @@ function afStopInit(s, type) {
 // The Pickup / Drop block of a new order: the side window's stop list (same table, same Place cell), for an order not saved yet.
 function afStopsHtml(stops) {
   var h = '<div class="grid-wrap route-wrap"><table class="data route-tbl afr-tbl"><thead><tr><th class="rowgut-h" style="width:26px">#</th>' +
-    '<th style="width:54px">Type</th><th>Place</th><th class="rt-phone-h" style="width:112px">Phone</th><th style="width:21%">Appt</th></tr></thead><tbody>';
+    '<th style="width:54px">Type</th><th>Place</th><th class="rt-phone-h" style="width:112px">Phone</th><th style="width:21%">Stop Info</th></tr></thead><tbody>';
   stops.forEach(function (st, i) {
     var l = st.locId ? locById(st.locId) : null, isP = st.t === "pickup", need = locNeedsAppt(l), r = st.read;
     var readLines = !l && r ? [r.address, [[r.city, r.state].filter(Boolean).join(", "), r.zip].filter(Boolean).join(" ")].filter(Boolean).map(esc).join("<br>") : "";

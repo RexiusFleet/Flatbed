@@ -153,7 +153,7 @@ function routeSectionHtml(o, sug, locked, opts) {
   // another cell, or click the row number, to select several and copy them all. Typing in Name, Address or Phone (no place
   // yet) searches the Pick/Drop List by that.
   var h = '<div class="grid-wrap route-wrap"><table class="data route-tbl" data-rtoid="' + oid + '"><thead><tr><th class="rowgut-h" style="width:26px">#</th>' +
-    '<th style="width:54px">Type</th><th>Place</th><th class="rt-phone-h" style="width:112px">Phone</th><th style="width:21%">Appt</th></tr></thead><tbody>';
+    '<th style="width:54px">Type</th><th>Place</th><th class="rt-phone-h" style="width:112px">Phone</th><th style="width:21%" title="An appointment, or anything the driver should know at this stop. Drivers see it just as you type it">Stop Info</th></tr></thead><tbody>';
   stops.forEach(function (st, i) {
     var fb = !st.location_id && i === 1 && opts.dropFallback ? opts.dropFallback : null;
     var l = st.location_id ? locById(st.location_id) : fb, isP = st.stop_type === "pickup", lockType = i === 0 || locked || !!opts.simple;
@@ -177,8 +177,8 @@ function routeSectionHtml(o, sug, locked, opts) {
       '<td class="rt-phone" data-rtcol="1">' + (l ? '<input class="cell-i" type="text" maxlength="40" data-stopphone="' + i + '" data-locid="' + esc(l.id) +
         '" placeholder="Phone" value="' + esc(stopPhone(o, l.id)) + '" title="Saves to ' + esc(l.name) + ' on the Pick/Drop List">'
         : locCombo(oid, field, null, null, "phone")) + "</td>" +
-      '<td class="rt-appt" data-rtcol="2"><input class="cell-i' + (needAppt && !st.appt ? " appt-need" : "") + '" type="text" maxlength="120" data-stopappt="' + i + '" value="' + esc(st.appt || "") + '"' +
-        (needAppt ? ' placeholder="Required" title="' + esc(l.name + ": " + locApptNote(l)) + '"' : "") + ">" +
+      '<td class="rt-appt" data-rtcol="2"><input class="cell-i' + (needAppt && !st.appt ? " appt-need" : "") + '" type="text" maxlength="200" data-stopappt="' + i + '" value="' + esc(st.appt || "") + '"' +
+        (needAppt ? ' placeholder="Required"' : "") + (st.appt || needAppt ? ' title="' + esc(st.appt || l.name + ": " + locApptNote(l)) + '"' : "") + ">" +
         "</td></tr>";
   });
   h += "</tbody></table></div>";

@@ -50,32 +50,13 @@ function dropLabel(o, which) {
   var p = legPlace(o, which || "drop");
   return [p.name, [p.city, p.state].filter(Boolean).join(", ")].filter(Boolean).join(" · ") || dropWho(o);
 }
-// The numbers line, like a load chip's: Load # and Rexius Order on an external load, the order # on a bag order, IF # on internal freight.
-// One short line: "Load # · Rexius Order" on an external load (labels are in the tooltip and on the driver's card).
-function legNumsText(o) {
-  if (o.is_transfer) return "";   // Internal Freight: no number line (the IF # isn't needed here)
-  if (isExt(o)) return [o.rexius_order_no || "no order #", o.broker_load_no || "no load #"].join(" \u00b7 ");   // Rexius Order # first, like a full load
-  return o.rexius_order_no || "no order #";
-}
-// The arrow points at the full load: down when it is on a later day, up when it is on an earlier day, sideways on the same day.
-// None when the load isn't on the board (Staging). Worked out live, so moving the load flips it.
-function legArrow(oid, key) {
-  var at = placement()[oid]; if (!at || !key) return "";
-  var d0 = String(at).split("|")[1], d1 = String(key).split("|")[1];
-  return d0 > d1 ? "\u2193" : d0 < d1 ? "\u2191" : "";   // same day: no arrow
-}
 // The bottom half of the cell (whatever is typed in the cell shows above it). With `note`: one chip, the note inside on top,
-// the way drivers see it (Current Week). Same outline and color strip as a load chip, colored like the load would be in that
-// cell: an external load in the truck's driver color (the tint of a published load), a bag order or Internal Freight in its fill.
-/* One half chip everywhere (2026-12-11; the drivers' Current Week and the bag plant page draw the same one in driver.js):
-   line 1 the black LOAD / DELIVER tag, (dashboard only) an arrow toward the full load on another day, and the customer (Internal
-   Freight: its whole load name, wrapped); line 2 the place: where it loads, or where it delivers; line 3 (dashboard only) the numbers.
-   Compact: only as tall as its text. Until the publish compare confirms drivers have this exact half it is plain with a dashed
-   outline (any kind of load); then its color: external the driver color tint, bag orders and Internal Freight their own color. */
-function legPlaceName(o, which) {
-  var bc = bagCity(o); if (bc) return bc;   // a bag order: the store's city (its name is already on line 1), on a Load half too
-  var p = legPlace(o, which); return p.name || [p.city, p.state].filter(Boolean).join(", ");
-}
+// the way drivers see it (Current Week). Colored like the load would be in that cell: an external load in the truck's driver color (the tint
+// of a published load), a bag order or Internal Freight in its fill.
+/* One half chip everywhere (the drivers' Current Week and the bag plant page draw the same one in driver.js). A bag order: LOAD / DELIVER and
+   the store on one line, then its order # and pallets. A 12 load: the tag line, then the place and its city (no broker, no numbers). Internal
+   Freight: the tag, then its whole load name. Only as tall as its text. Until the publish compare confirms drivers have this exact half it is
+   plain with a dashed outline (any kind of load); then its color. */
 function dropChipHtml(o, note, key) {
   var which = key ? legWhich(key) : "drop", st, cls = "dropchip leg2" + (o.is_transfer ? " leg-xfer" : "");
   var t = key ? truckById(String(key).split("|")[0]) : null, dc = t && isHex(t.driver_color) ? t.driver_color : "";
@@ -87,14 +68,14 @@ function dropChipHtml(o, note, key) {
     var f = o.is_transfer ? transferChipColor(o) : designationColor(o), tc = isHex(f) ? textOn(f) : "";
     st = isHex(f) ? "--edge:color-mix(in srgb," + tc + " 45%,transparent);--hb:color-mix(in srgb," + f + " 55%,var(--ink));background:" + f + ";color:" + tc : "";
   }
-  var arrow = legArrow(o.id, key), place = legPlaceName(o, which), nums = legNumsText(o);
+  var bag = o.kind === "internal" && !o.is_transfer, lp = legPlace(o, which), body;
+  if (bag) body = ckHalfHtml(which, dropWho(o), chipTags(o, which)) + ckNumsHtml(o, true);
+  else if (o.is_transfer) body = tagsHtml(chipTags(o, which), which) + '<div class="ck-info">' + esc(dropWho(o)) + "</div>";
+  else body = tagsHtml(chipTags(o, which), which) + '<div class="ck-stops">' + (ckPlaceHtml(lp.name, lp.city, lp.state) || "<b>" + esc(dropWho(o)) + "</b>") + "</div>";   // no place yet: whose load it is
   return '<div class="' + cls + '" style="' + st + '"' + (key ? ' draggable="true" data-half="' + key + '"' : "") + ' title="' + (which === "pick" ? "Load (pickup) for " : "Deliver for ") + esc(orderLabel(o)) +
     (unpub ? ". Not published yet" : "") + '. Click to open the load, drag to move it, right-click for more">' +
     (note && String(note).trim() ? '<div class="drop-note">' + esc(note) + "</div>" : "") +
-    '<div class="leg-l1"><span class="drop-tag leg-tag">' + legTag(which) + "</span>" + (arrow ? '<span class="leg-arrow" aria-hidden="true">' + arrow + "</span>" : "") +
-      '<span class="leg-who">' + esc(dropWho(o)) + "</span></div>" +
-    (place ? '<div class="leg-place">' + esc(place) + "</div>" : "") +
-    (nums ? '<div class="meta leg-nums">' + (which === "pick" && o.kind === "internal" && !o.is_transfer ? "<b>" + esc(nums) + "</b>" : esc(nums)) + "</div>" : "") + "</div>";   // a bag order's Load: its number in bold
+    body + "</div>";
 }
 function dropCellFree(key) {
   var p = key.split("|"), cv = CELLS[key];

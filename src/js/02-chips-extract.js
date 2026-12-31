@@ -115,13 +115,33 @@ function gridFmtOf(table, id, field) { return GRIDFMT[table + "|" + id + "|" + f
    order names its bagger customer via `customer_party_id` (D65) — resolve that
    party to its location and read `category_id`. External orders return "" so the
    manual fmt/category path in chipHtml still applies. */
-window.dept12IsStore = function (locId) { var l = locById(locId); return !!(l && l.party_id); };
 function designationColor(o) {
   if (!o || o.kind !== "internal") return "";
   var loc = o.customer_party_id ? locFor(o.customer_party_id) : null;
   var cid = loc && loc.category_id;
   return designationRuleColor(cid);
 }
+/* The same color for Publish (publish-schedule.js), so drivers and the bag plant see what the Scheduler shows. A see-through color goes
+   out as the solid color it makes on the page, so it looks the same on every background there. */
+function solidColor(hex, dark) {
+  if (!/^#[0-9a-f]{8}$/i.test(hex || "")) return hex || "";
+  var a = parseInt(hex.slice(7, 9), 16) / 255, u = colorRgb(dark ? "#16181A" : "#F0EDE6");
+  return "#" + colorRgb(hex.slice(0, 7)).map(function (v, i) { return Math.round(v * a + u[i] * (1 - a)).toString(16).padStart(2, "0"); }).join("");
+}
+window.dept12IsStore = function (locId) { var l = locById(locId); return !!(l && l.party_id); };
+window.dept12BagColor = function (o) {
+  var mine = order(o.id), loc = !mine && o.customer_location_id ? locById(o.customer_location_id) : null;
+  return solidColor(mine ? designationColor(mine) : loc ? designationRuleColor(loc.category_id) : "") || null;
+};
+// The color key on the drivers' and bag plant pages: each designation bag customers have, in the words drivers know.
+window.dept12BagKey = function () {
+  var used = {}, words = ["Early", "Anytime", "Early East", "Anytime East"];
+  (DB.locations || []).forEach(function (l) { if (l.party_id && l.category_id) used[l.category_id] = 1; });
+  return categories().filter(function (c) { return used[c.id] && !c.is_off && designationRuleColor(c.id); }).map(function (c) {
+    var n = String(c.name || ""), w = /early/i.test(n) ? "Early" : /any\s*time/i.test(n) ? "Anytime" : "";
+    return { name: w ? w + (/umatilla|east/i.test(n) ? " East" : "") : n, color: solidColor(designationRuleColor(c.id)) };
+  }).sort(function (a, b) { var x = words.indexOf(a.name), y = words.indexOf(b.name); return (x < 0 ? 9 : x) - (y < 0 ? 9 : y); });
+};
 /* Internal Freight chip color: the load's own color when one is picked (Color in its side window, or Color Selected on the
    Internal Freight page; saved on the order as custom.color), otherwise its department's color (departments.color, set in
    Database → Internal Freight). Neither set: no fill. Drivers get the same color (Publish sends it). */
@@ -529,12 +549,14 @@ function apptSet(oid, which, text) {
     return row;
   });
 }
-// Any appointment on this load, on the order or on one of its stops.
-function apptHas(oid) {
-  var o = order(oid);
-  if (apptGet(oid, "pick") || apptGet(oid, "drop")) return true;
-  return !!(o && o.route_mode === "custom" && orderStops(oid).some(function (s) { return s.notes; }));
+// Any appointment on this load, on the order or on one of its stops (what is typed there may be other stop info: Dept12ApptLike).
+function apptHas(oid, which) {   // which: "pick" / "drop" for a half's own side
+  var o = order(oid), like = window.Dept12ApptLike;
+  if (o && o.route_mode === "custom") return orderStops(oid).some(function (s) { return (!which || (s.stop_type === "pickup") === (which === "pick")) && like(s.notes); });
+  return (which !== "drop" && like(apptGet(oid, "pick"))) || (which !== "pick" && like(apptGet(oid, "drop")));
 }
+// What was typed for a stop, as typed, in its box on a driver's tab.
+function stopInfoHtml(text) { return text ? ' <span class="appt">' + esc(text) + "</span>" : ""; }
 /* Little notepad for the note line on external chips. */
 var NOTEPAD_ICON = '<svg class="notepad" width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 2h9v12h-9zM6 5.5h4M6 8h4M6 10.5h2.5"/></svg> ';
 // A bag (07) order's store city, "Florence, OR": shown on its chip and on its Load / Deliver halves, since many stores share a name.
@@ -593,18 +615,48 @@ function buildChip(o) {
       if (loc.timing_window) flags.push(String(loc.timing_window).toUpperCase());
       /* Color/designation already communicates the lane. The equipment badge
          says only what the driver needs: forklift, Spyder, or no forklift. */
-      if (loc.forklift) {
-        var fork = String(loc.forklift).trim().toLowerCase();
-        if (fork === "nf" || fork === "none" || fork === "no" || fork === "no forklift") flags.push("NO FORKLIFT");
-        else if (fork.indexOf("spyder") >= 0) flags.push("SPYDER");
-        else flags.push("FORKLIFT");
-      }
+      if (forkFlag(loc)) flags.push(forkFlag(loc));
       if (loc.notes) notes.push(loc.notes);
     }
     pnote = o.notes || ""; // this dispatch's own private note, from the drawer — D34
   }
   return { title: title, line: line, route: route, routeA: routeA, routeB: routeB, routeMore: routeMore, nums: nums, city: city, win: win, flags: flags, pnote: pnote,
            note: notes.join(" · "), needsNumber: !o.rexius_order_no && !o.is_transfer };
+}
+// A store's forklift setting as the box on a chip: FORKLIFT, NO FORKLIFT or SPYDER ("" when it isn't filled in).
+function forkFlag(loc) {
+  var f = String((loc && loc.forklift) || "").trim().toLowerCase();
+  return !f ? "" : f === "nf" || f === "none" || f === "no" || f === "no forklift" ? "NO FORKLIFT" : f.indexOf("spyder") >= 0 ? "SPYDER" : "FORKLIFT";
+}
+/* ── The tag line ── every tag on a load, one look, one order and one place: the first line of the chip, whatever the order type, full load
+   or half (a half's black LOAD / DELIVER leads it). The drivers' page draws the same line (driver.js ordTags, tagsHtml).
+   which: "pick" / "drop" on a half (its own side's appointment). A bag order's half has the store's name beside LOAD / DELIVER and then only
+   the forklift tag (the owner's design, 2026-12-31), plus TARP and CURTAIN VAN when set: no APPT, no EARLY / ANYTIME. */
+function chipTags(o, which) {
+  if (!o || sheetImportUnresolved(o)) return [];
+  var loc = o.kind === "internal" && !o.is_transfer && o.customer_party_id ? locFor(o.customer_party_id) : null;
+  if (which && o.kind === "internal" && !o.is_transfer) return [o.tarp ? "TARP" : "", o.curtain_van ? "CURTAIN VAN" : "", forkFlag(loc)].filter(Boolean);
+  return [apptHas(o.id, which) ? "APPT" : "", o.tarp ? "TARP" : "", o.curtain_van ? "CURTAIN VAN" : "",
+    loc && loc.timing_window ? String(loc.timing_window).toUpperCase() : "", forkFlag(loc)].filter(Boolean);
+}
+/* ── The chips' lines, as the owner laid them out in the chip builder (2026-12-31; text sizes in app.css, .ck-*). driver.js draws the same ones. ── */
+// A bag order's numbers: the order # in bold, then "24-PAL"; its extra stops, if any, under them.
+function ckNumsHtml(o, half) {
+  return '<div class="ck-no"><b class="nowrap">' + esc(o.rexius_order_no || "no order #") + "</b>" + (o.pallet_count ? "<span>" + esc(o.pallet_count) + "-PAL</span>" : "") + "</div>" +
+    (o.route_mode === "custom" && !half ? '<div class="ck-more">' + esc(routeCompactLabel(o)) + "</div>" : "");
+}
+// A place on a chip: its name in bold, then "City, ST" ("" when neither is known).
+function ckPlaceHtml(name, city, state) {
+  var c = [city, state].filter(Boolean).join(", ");
+  return (name ? "<b>" + esc(name) + "</b>" : "") + (name && c ? " " : "") + (c ? "<span>" + esc(c) + "</span>" : "");
+}
+// A bag order's half: LOAD / DELIVER and the store on one line.
+function ckHalfHtml(which, name, tags) {
+  return '<div class="tags ck-half"><span class="drop-tag">' + legTag(which) + '</span><b class="ck-store">' + esc(name) + "</b>" + (tags || []).map(function (x) { return '<span class="flag">' + esc(x) + "</span>"; }).join("") + "</div>";
+}
+function tagsHtml(list, which, extra) {
+  var h = (which ? '<span class="drop-tag">' + legTag(which) + "</span>" : "") + list.map(function (x) { return '<span class="flag">' + esc(x) + "</span>"; }).join("") + (extra || "");
+  return h ? '<div class="tags">' + h + "</div>" : "";
 }
 function chipHtml(o, drag, extra, catColor, fmt, pushColor, pushed) {
   // Changed since its load was last published (a full publish or Publish one driver): back to the plain look until published again.
@@ -652,49 +704,23 @@ function chipHtml(o, drag, extra, catColor, fmt, pushColor, pushed) {
          : tinted ? ";background:color-mix(in srgb," + fill + " 17%,var(--panel))" : "";
   var chipTitle = [ch.title, o.is_transfer ? o.po_number : "", ch.line].concat(ch.flags || []).concat(ch.pnote ? [ch.pnote] : []).concat(ch.note ? [ch.note] : [])
     .concat(dispatchNote ? [dispatchNote] : []).filter(Boolean).join(" · ");
-  /* Timing (EARLY/ANYTIME) uses the same high-contrast callout as EAST,
-     forklift, and tarp. A timing-colored badge disappeared into a filled
-     designation chip when the two colors were close. */
-  var f = ch.flags.map(function (x) {
-    return '<span class="flag">' + esc(x) + "</span>";
-  }).join("");
-  if (ch.needsNumber) f += '<span class="flag warn" title="No Rexius order number">NO ORDER #</span>';
-  /* Internal (Bag Orders) chips: PAL count and Solomon # on their own lines,
-     not joined into one "24 PAL · 07-0826-0100" string (Nate, live) — the
-     joined form let the browser's default line-breaking treat the order
-     number's hyphens as break points, splitting it mid-string when the
-     chip ran narrow. .meta-2line stacks unconditionally (not a width-
-     dependent wrap) and .nowrap keeps the order number itself atomic, so
-     it always moves to its own line whole, never splits. Scoped to
-     kind==='internal' only — Internal Freight transfers keep the single
-     joined .meta line (they don't have a real pickup/delivery route).
-     External (non-transfer) chips get their own two-line layout (dashboard
-     only, never Sheets/drivers, Nate: "city to city is one of the most
-     important things im looking at as i scan") — city/state route on its
-     own bold, slightly-larger line via .meta-route, load#/order# below it
-     on the normal small line so neither gets cut off squeezed into one
-     joined string. */
-  var metaHtml = (o.kind === "internal" && !o.is_transfer)
-    ? '<div class="meta meta-2line">' +
-        (o.pallet_count ? "<span>" + esc(o.pallet_count) + " PAL</span>" : "") +
-        '<span class="nowrap">' + esc(o.rexius_order_no || "no order #") + "</span></div>"
+  var tags = tagsHtml(chipTags(o), "", ch.needsNumber ? '<span class="flag warn" title="No Rexius order number">NO ORDER #</span>' : "");
+  /* Under the name. A bag order: its order # and pallets. An external load: City → City in bold (what dispatch scans for), then the Rexius
+     Order # and the Load #, each on its own line. Internal Freight: its department, then PO / Instructions (its side window); drivers get
+     that one as their PO / PU #. */
+  var metaHtml = (o.kind === "internal" && !o.is_transfer) ? ckNumsHtml(o)
     : (isExt(o) && !o.is_transfer)
-    ? '<div class="meta meta-2line meta-route">' + chipRouteHtml(ch.routeA, ch.routeB, ch.routeMore) +
-        // Rexius Order # first: it matters most (2026-12-10)
-        '<span class="numln"><i>Rexius Order:</i> <b class="nowrap">' + esc(o.rexius_order_no || "none") + "</b></span>" +
-        '<span class="numln"><i>Load #:</i> <b class="nowrap">' + esc(o.broker_load_no || "none") + "</b></span></div>"
-    : '<div class="meta"><span>' + esc(ch.line) + "</span></div>";
-  // Internal Freight: PO / Instructions (its side window), plain, right under the load info. Dashboard only: drivers get it in their PO / PU # column.
-  if (o.is_transfer && o.po_number) metaHtml = '<div class="meta xfer-load"><span>' + esc(o.po_number) + "</span></div>" + metaHtml;
-  var hasAppt = plainExt && apptHas(o.id);
-  return '<div class="chip' + (filled ? " filled" : "") + (plainExt ? " xchip" : "") + (o.is_transfer ? " xfer" : "") + (tinted ? " tinted" : "") + (hasAppt ? " has-appt" : "") + '" style="--edge:' + edge + bg + '" draggable="' + (drag ? "true" : "false") +
+    ? '<div class="meta meta-2line meta-route">' + chipRouteHtml(ch.routeA, ch.routeB, ch.routeMore) + "</div>" +
+        '<div class="ck-ln nowrap" title="Rexius Order #">' + esc(o.rexius_order_no || "no order #") + "</div>" +
+        '<div class="ck-ln" title="Load #">' + esc(o.broker_load_no || "no load #") + "</div>"
+    : '<div class="ck-dept">' + esc(o.transfer_department_name || "(no department)") + "</div>" + (o.po_number ? '<div class="ck-ln">' + esc(o.po_number) + "</div>" : "");
+  return '<div class="chip' + (filled ? " filled" : "") + (plainExt ? " xchip" : "") + (o.is_transfer ? " xfer" : "") + (tinted ? " tinted" : "") + '" style="--edge:' + edge + bg + '" draggable="' + (drag ? "true" : "false") +
     '" data-oid="' + o.id + '" title="' + esc(chipTitle) + '" ' + (extra || "") + ">" +
-    (hasAppt ? '<span class="appt-ind" title="This load has an appointment">APPT</span>' : "") +
+    tags +
     // a bag order: the store's city right of its name; a long name is cut short, the city never is
     (ch.city ? '<div class="who has-city"' + (ws ? ' style="' + ws + '"' : "") + '><span class="nm">' + esc(ch.title) + '</span><span class="bag-city">' + esc(ch.city) + "</span></div>"
-      : '<div class="who"' + (ws ? ' style="' + ws + '"' : "") + ">" + esc(ch.title) + "</div>") +
+      : '<div class="who' + (plainExt ? " ck-bk" : "") + '"' + (ws ? ' style="' + ws + '"' : "") + ">" + esc(ch.title) + "</div>") +
     metaHtml +
-    (f ? '<div class="flags">' + f + "</div>" : "") +
     (ch.pnote ? '<div class="note pnote" title="Private note: only you see this">' + NOTEPAD_ICON + esc(ch.pnote) + "</div>" : "") +
     (ch.note ? '<div class="note">' + NOTEPAD_ICON + esc(ch.note) + "</div>" : "") +
     /* Driver tab note (D140) — the pushed note, distinct from ch.note above

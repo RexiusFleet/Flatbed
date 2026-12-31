@@ -206,7 +206,7 @@ document.addEventListener("click", function (e) {
      not a bare `[data-oid]` — the drawer's own carrier-name/location-combo
      inputs also carry data-oid, and a generic match would re-open the
      drawer that's already open around them while typing. */
-  var chip = e.target.closest(".chip[data-oid]") || e.target.closest(".dv-cell[data-oid]");
+  var chip = e.target.closest(".chip[data-oid]") || (!e.target.closest("textarea,button,a") && e.target.closest(".dv-cell[data-oid]"));   // a Driver Tabs card: typing its note or a button in it doesn't open the load
   if (chip) { openOrder(chip.dataset.oid); return; }
   /* Mileage/transfer cells are controls, including their empty padding. Clicking
      anywhere in one focuses its input instead of treating it as a row-open. */

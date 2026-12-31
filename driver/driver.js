@@ -73,11 +73,10 @@
     applyPrefs();
     window.addEventListener("storage", function (e) { if (e.key && e.key.indexOf("pref_") === 0) applyPrefs(); });
 
-    /* Readable text on a filled cell — same threshold as the dashboard's textOn. */
+    /* Readable text on a filled cell: black or white, whichever stands out more on it, the same as the dashboard's textOn. */
     function textOn(hex) {
         if (!hex || hex.charAt(0) !== "#" || hex.length < 7) return "";
-        var c = rgbOf(hex);
-        return (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) > 150 ? "#1a1a1a" : "#ffffff";
+        return contrast(hex.slice(0, 7), "#1a1a1a") >= contrast(hex.slice(0, 7), "#ffffff") ? "#1a1a1a" : "#ffffff";
     }
     function fillStyle(hex) { return hex ? "background:" + esc(hex) + ";color:" + textOn(hex) + ";" : ""; }
     /* Time off with its own look (a paid holiday dispatch designed on the Scheduler): the row's fill replaces the red stripes, its text
@@ -584,7 +583,8 @@
         var side = st.filter(function (x) { return x.stop_type === (which === "pick" ? "pickup" : "delivery"); }), x = side[which === "pick" ? 0 : side.length - 1];
         return x && x.notes ? String(x.notes) : "";
     }
-    function apptTag(text) { return text ? ' <span class="appt">APPT ' + esc(text) + "</span>" : ""; }
+    // What dispatch typed for a stop, as typed, in its box.
+    function apptTag(text) { return text ? ' <span class="appt">' + esc(text) + "</span>" : ""; }
     // A stop's phone, at the end of its PICK / DROP line after a comma (tap to call). From the place list sent with the
     // schedule (S.payload.places, by location id), or the phone already on the load; nothing when there's none.
     function placePhone(id, phone) {
@@ -595,11 +595,13 @@
     }
     // The extra picks and drops of a multi-stop route (published with the load); null for a normal pick and drop.
     function routeStops(o, key) { return o && o.route_mode === "custom" && S.stopsByKey && S.stopsByKey[key] && S.stopsByKey[key].length ? S.stopsByKey[key] : null; }
-    function hasAppt(o) {
+    // An appointment, not other stop info ("gate code 4411"): publish-schedule.js, the same test as the dashboard.
+    function isAppt(text) { return !!text && (!window.Dept12ApptLike || window.Dept12ApptLike(text)); }
+    function hasAppt(o, which) {   // which: "pick" / "drop" for a half's own side
         if (!o) return false;
-        if (o.pick_appt_text || o.drop_appt_text || o.pick_appt || o.drop_appt) return true;
         var st = o.route_mode === "custom" && S.stopsByOrder && S.stopsByOrder[o.id];
-        return !!(st && st.some(function (x) { return x.notes; }));
+        if (st && st.length) return st.some(function (x) { return (!which || (x.stop_type === "pickup") === (which === "pick")) && isAppt(x.notes); });
+        return (which !== "drop" && isAppt(apptLabel(o, "pick"))) || (which !== "pick" && isAppt(apptLabel(o, "drop")));
     }
     function orderForKey(key) { return S.orders && S.orders[S.loadOrder[key]] || null; }
     // Each part of a load (broker, pick, drop) is its own block with a small gap, instead of blank lines that eat the space.
@@ -611,6 +613,15 @@
         Object.keys(S.dropKeys || {}).forEach(function (k) { if (S.loadOrder[k] === oid) out[S.dropKeys[k]] = true; });
         return out;
     }
+    // A 12 (external) load's Broker/Customer: drivers rarely need it, so it is small and under the numbers, not in the colored part.
+    // Only when both sides are on their own Load / Deliver halves does the full load's chip say it, so the chip is not blank.
+    function whoLineHtml(o) { return lsHtml(["<b>Broker/Customer:</b> " + esc(o.broker_name || "—")]); }
+    function whoUnderHtml(key) {
+        var o = orderForKey(key), split, half = S.dropKeys && S.dropKeys[key];
+        if (!o || half === "drop" || o.kind === "internal" || o.is_transfer || !o.broker_name) return "";   // on a full load and a Load half, not on a Deliver half
+        split = splitOf(o.id);
+        return split.pick && split.drop && !half ? "" : '<div class="ord-who"><b>Broker/Customer:</b> ' + esc(o.broker_name) + "</div>";
+    }
     function tabChipHtml(key, r) {
         var o = orderForKey(key);
         if (o && S.dropKeys && S.dropKeys[key]) return dropCardHtml(o, key, r);
@@ -618,7 +629,7 @@
         if (o && o.kind !== "internal" && !o.is_transfer) {
             // The PICK: and DROP: labels always print, even when empty, so the layout
             // reads the same on every load.
-            var day = key.split("|")[1], stops = routeStops(o, key), lines = ["<b>Broker/Customer:</b> " + esc(o.broker_name || "—")];
+            var day = key.split("|")[1], stops = routeStops(o, key), lines = [];   // Broker/Customer is small, under the numbers (whoUnderHtml)
             if (stops) {
                 // A multi-stop route: every pick and drop in order, each with its appointment text.
                 var nP = stops.filter(function (x) { return x.stop_type === "pickup"; }).length, nD = stops.length - nP, cp = 0, cd = 0;
@@ -627,22 +638,19 @@
                     if (isP ? split.pick : split.drop) return;   // that side is on its own Load / Deliver card
                     lines.push("", "<b>" + (isP ? "PICK" : "DROP") + (tot > 1 ? " " + n : "") + ":</b> " + esc(stopLine(x.name, x.address, x.city, x.state)) + placePhone(x.location_id, x.phone) + apptTag(x.notes));
                 });
-                return topFlagsHtml(o) + lsHtml(lines);
+                return tagsHtml(ordTags(o)) + (lsHtml(lines) || whoLineHtml(o));
             }
             var pick = stopLine(o.pickup_name, o.pickup_address, o.pickup_city, o.pickup_state);
             var drop = stopLine(o.delivery_name, o.delivery_address, o.delivery_city, o.delivery_state);
-            return topFlagsHtml(o) + lsHtml(lines.concat([split.pick ? "" : "<b>PICK:</b> " + esc(pick) + placePhone(o.pickup_location_id, o.pickup_phone) + apptTag(apptLabel(o, "pick", day)),
-            split.drop ? "" : "<b>DROP:</b> " + esc(drop) + placePhone(o.delivery_location_id, o.delivery_phone) + apptTag(apptLabel(o, "drop", day))]));
+            return tagsHtml(ordTags(o)) + (lsHtml([split.pick ? "" : "<b>PICK:</b> " + esc(pick) + placePhone(o.pickup_location_id, o.pickup_phone) + apptTag(apptLabel(o, "pick", day)),
+            split.drop ? "" : "<b>DROP:</b> " + esc(drop) + placePhone(o.delivery_location_id, o.delivery_phone) + apptTag(apptLabel(o, "drop", day))]) || whoLineHtml(o));
         }
         // Internal freight: its Pickup and Drop (when either is set) under the load info, printed like an external load's.
-        if (o && o.is_transfer && (o.pickup_name || o.delivery_name)) {
-            return topFlagsHtml(o) + loadTextHtml(r.chip) + '<div style="margin-top:6px">' + lsHtml([split.pick ? "" : "<b>PICK:</b> " + esc(stopLine(o.pickup_name, o.pickup_address, o.pickup_city, o.pickup_state)) + placePhone(o.pickup_location_id, o.pickup_phone),
-                split.drop ? "" : "<b>DROP:</b> " + esc(stopLine(o.delivery_name, o.delivery_address, o.delivery_city, o.delivery_state)) + placePhone(o.delivery_location_id, o.delivery_phone)]) + "</div>";
+        if (o && o.is_transfer && (o.pickup_name || o.delivery_name || apptLabel(o, "pick") || apptLabel(o, "drop"))) {
+            return tagsHtml(ordTags(o)) + loadTextHtml(r.chip) + '<div style="margin-top:6px">' + lsHtml([split.pick ? "" : "<b>PICK:</b> " + esc(stopLine(o.pickup_name, o.pickup_address, o.pickup_city, o.pickup_state)) + placePhone(o.pickup_location_id, o.pickup_phone) + apptTag(apptLabel(o, "pick", key.split("|")[1])),
+                split.drop ? "" : "<b>DROP:</b> " + esc(stopLine(o.delivery_name, o.delivery_address, o.delivery_city, o.delivery_state)) + placePhone(o.delivery_location_id, o.delivery_phone) + apptTag(apptLabel(o, "drop", key.split("|")[1]))]) + "</div>";
         }
-        // Bag orders: the same EARLY / ANYTIME and FORKLIFT boxes as Current Week.
-        var fl = flagsHtml((o && o.kind === "internal" && !o.is_transfer ? bagFlags(o) : []).concat(loadFlags(o)));
         // A bag (07) order on a driver's tab: no order number in the chip, it is listed right under it as Rexius Order #.
-        var chipText = o && o.kind === "internal" && !o.is_transfer ? String(r.chip || "").replace(/[ \t]*\b07-\d{4}-\d{4}\b[ \t]*(?:[-\u2013\u00b7][ \t]*)?/g, "").replace(/\n{2,}/g, "\n").replace(/^\n+|\n+$/g, "") : r.chip;
         // Its appointments print like an external load's; a side that is on its own Load / Deliver card is left off here too.
         // With extra stops, every stop is listed in order, numbered when there is more than one of its kind.
         var bagSt = o && o.kind === "internal" && !o.is_transfer ? routeStops(o, key) : null;
@@ -655,7 +663,9 @@
             var ap = split[w] ? "" : apptLabel(o, w, key.split("|")[1]);
             return ap ? "<b>" + (w === "pick" ? "PICK:" : "DROP:") + "</b>" + apptTag(ap) : "";
         })) : "";
-        return loadTextHtml(chipText) + (bagAp ? '<div style="margin-top:6px">' + bagAp + "</div>" : "") + (fl ? '<div style="margin-top:6px">' + fl + "</div>" : "");
+        // a bag order: the store in bold, its city, its pallets
+        var top = o && o.kind === "internal" && !o.is_transfer ? '<div class="bagtop"><b>' + esc(o.customer_name || "(no customer)") + "</b>" + (bagCity(o) ? "<br>" + esc(bagCity(o)) : "") + (o.pallet_count ? "<br>" + esc(o.pallet_count) + " PAL" : "") + "</div>" : loadTextHtml(r.chip);
+        return tagsHtml(ordTags(o)) + top + (bagAp ? '<div style="margin-top:6px">' + bagAp + "</div>" : "");
     }
     // A Deliver: what dispatch typed in the cell (if anything), then only where the load goes (the delivery, its phone and
     // appointment), and whose load it is.
@@ -672,6 +682,12 @@
         if (!x.location_id) return x.stop_type === "pickup" ? "Bag Plant" : esc(o.customer_name || "");
         if (x.store) return esc([x.name, x.city].filter(Boolean).join(", "));
         return esc(stopLine(x.name, x.address, x.city, x.state)) + placePhone(x.location_id, x.phone);
+    }
+    // "1 pick · 3 drops" on a load with extra stops ("" otherwise).
+    function stopCount(o) {
+        var st = o && o.route_mode === "custom" && S.stopsByOrder && S.stopsByOrder[o.id]; if (!st || !st.length) return "";
+        var p = st.filter(function (x) { return x.stop_type === "pickup"; }).length, d = st.length - p;
+        return p + (p === 1 ? " pick" : " picks") + " · " + d + (d === 1 ? " drop" : " drops");
     }
     // A bag (07) order's store city, "Florence, OR" (many stores share a name).
     function bagCity(o) {
@@ -691,13 +707,12 @@
     function dropCardHtml(o, key, r) {
         var which = S.dropKeys[key] === "pick" ? "pick" : "drop", day = key.split("|")[1], p = legInfo(o, which), more = sideLines(o, which);
         return '<div class="leg-card">' + (r && r.drop_note ? '<div class="drop-note">' + esc(r.drop_note) + "</div>" : "") +
-            // its own appointment (the pickup's on a Load, the drop's on a Deliver) and TARP / CURTAIN VAN, spaced so no box touches another
-            // the LOAD / DELIVER tag, then on the same line whose load it is, worded like a full load's card (Internal Freight: its load info); a bag order's Load half has the store name in capitals
-            lsHtml(['<span class="drop-tag">' + (which === "pick" ? "LOAD" : "DELIVER") + "</span>" + (o.is_transfer ? esc(legWho(o)) : "<b>Broker/Customer:</b> " + esc((which === "pick" && o.kind === "internal" ? String(legWho(o)).toUpperCase() : legWho(o)) || "—")),
-                // a bag (07) order loads at the plant: no PICK place, only its appointment when it has one (its number is listed under the chip as Rexius Order #)
-                more.length ? more.join("<br>") : which === "pick" && o.kind === "internal" && !o.is_transfer ? (legAppt(o, which, day) ? "<b>PICK:</b>" + apptTag(legAppt(o, which, day)) : "") :
-                "<b>" + (which === "pick" ? "PICK:" : "DROP:") + "</b> " + esc(stopLine(p.name, p.address, p.city, p.state)) + placePhone(p.id, p.phone) + apptTag(legAppt(o, which, day))]) +
-            flagsHtml(loadFlags(o)) + "</div>";
+            // a bag order: LOAD / DELIVER and the store on one line; anything else: the tag line (Internal Freight: then its load info; a 12 load goes straight to where)
+            (o.kind === "internal" && !o.is_transfer ? ckHalfHtml(which, legWho(o) || "—", ordTags(o, which, day)) : tagsHtml(ordTags(o, which, day), which)) +
+            lsHtml([o.is_transfer ? esc(legWho(o)) : "",
+                // a bag (07) order: no PICK or DROP place (it loads at the plant, and the drop is on the paperwork), only what was typed for that side (its number is listed under the chip as Rexius Order #)
+                more.length ? more.join("<br>") : o.kind === "internal" && !o.is_transfer ? (legAppt(o, which, day) ? "<b>" + (which === "pick" ? "PICK:" : "DROP:") + "</b>" + apptTag(legAppt(o, which, day)) : "") :
+                "<b>" + (which === "pick" ? "PICK:" : "DROP:") + "</b> " + esc(stopLine(p.name, p.address, p.city, p.state)) + placePhone(p.id, p.phone) + apptTag(legAppt(o, which, day))]) + "</div>";
     }
     function ordNo(o) { return o && o.rexius_order_no || ""; }
     function rexiusOrderNo(key) { return ordNo(orderForKey(key)); }
@@ -817,9 +832,11 @@
 
     /* ── Toolbar ──────────────────────────────────────────────────────────── */
     function bagKeyHtml() {
-        var items = [["Early", "#D9EAD3"], ["Anytime", "#FFF2CC"], ["Early East", "#F1C232"], ["Anytime East", "#783F04"]];
+        // The customers' colors from the dashboard's Database, sent with the schedule (one published before that had these four).
+        var sent = S.payload && S.payload.bag_key, items = sent && sent.length ? sent.map(function (x) { return [x.name, x.color]; })
+            : [["Early", "#D9EAD3"], ["Anytime", "#FFF2CC"], ["Early East", "#F1C232"], ["Anytime East", "#783F04"]];
         return '<span class="bagkey" aria-label="Bag order color code"><span class="bagkey-t">Bag order color code</span>' +
-            items.map(function (x) { return '<span class="bk"><i style="background:' + x[1] + '"></i>' + x[0] + "</span>"; }).join("") + "</span>";
+            items.map(function (x) { return '<span class="bk"><i style="background:' + esc(x[1]) + '"></i>' + esc(x[0]) + "</span>"; }).join("") + "</span>";
     }
     // The banner the office types on the dashboard's Current Week bar (40 characters), one for this page. Nothing shows when it is empty.
     function tickerHtml() { return S.ticker ? '<span class="drv-tick">' + esc(S.ticker) + "</span>" : ""; }
@@ -910,32 +927,27 @@
                         var dcol = esc(t.driver_color || "var(--ext)");
                         var dst = dext ? "--edge:" + dcol + ";--hb:color-mix(in srgb," + dcol + " 55%,var(--ink))" + (t.driver_color ? ";background:color-mix(in srgb," + esc(t.driver_color) + " 9%,var(--panel))" : "")
                             : r.color ? "--edge:color-mix(in srgb," + textOn(r.color) + " 45%,transparent);--hb:color-mix(in srgb," + esc(r.color) + " 55%,var(--ink));" + fillStyle(r.color) : "--edge:var(--rule-2)";   // bag order / Internal Freight: the load's own color
-                        // The same half chip as the dashboard (2026-12-11): the tag and customer, then the place it loads at or delivers to.
-                        // No numbers and no arrow here. Drivers also get dispatch's note on top and the APPT / TARP / CURTAIN VAN boxes;
-                        // the bag plant page gets neither.
+                        // The same half chip as the dashboard (16-drops.js dropChipHtml). Drivers also get dispatch's note on top; the bag plant page doesn't.
                         var dwh = S.dropKeys[key] === "pick" ? "pick" : "drop", dli = legInfo(ord, dwh), bp = isBagPlant();
-                        var dplace = bagCity(ord) || dli.name || [dli.city, dli.state].filter(Boolean).join(", ");
                         h += '<td><div class="cell"><div class="chip dropchip leg2' + (dext ? " xchip" : "") + (ord.is_transfer ? " leg-xfer" : "") + '"' + go + ' style="' + dst + '">' +
                             (r.drop_note && !bp ? '<div class="drop-note">' + esc(r.drop_note) + "</div>" : "") +
-                            '<div class="leg-l1"><span class="drop-tag leg-tag">' + (dwh === "pick" ? "LOAD" : "DELIVER") + "</span>" +
-                            '<span class="leg-who">' + esc(legWho(ord)) + "</span></div>" +
-                            (dplace ? '<div class="leg-place">' + esc(dplace) + "</div>" : "") +
-                            (dbag && dwh === "pick" ? '<div class="leg-place"><b>' + esc(ordNo(ord) || "no order #") + "</b></div>" : "") +   // a bag order's Load: its number in bold
-                            (bp ? "" : flagsHtml((apptLabel(ord, dwh, ds) ? ["APPT"] : []).concat(loadFlags(ord)))) + "</div></div></td>";
+                            (dbag ? ckHalfHtml(dwh, legWho(ord), ordTags(ord, dwh, ds)) + ckNumsHtml(ord, true)
+                                : tagsHtml(ordTags(ord, dwh, ds), dwh) + (dext ? '<div class="ck-stops">' + (ckPlaceHtml(dli.name, dli.city, dli.state) || "<b>" + esc(legWho(ord)) + "</b>") + "</div>"
+                                    : '<div class="ck-info">' + esc(legWho(ord)) + "</div>")) +
+                            "</div></div></td>";
                         return;
                     }
                     // Bag plant: the dashboard's chip (title, City → City, order numbers,
                     // flags), big for bag orders and Internal Freight (the bag people load it), quieter for everything else.
-                    if (ord && (isBagPlant() || (ord.kind !== "internal" && !ord.is_transfer))) {
+                    if (ord) {
                         var kindCls = !isBagPlant() ? "" : S.loadKind[key] === "bag" || S.loadKind[key] === "xfer" ? "bp-bag" : ord.kind !== "internal" && !ord.is_transfer ? "bp-ext" : "bp-other";
                         h += '<td><div class="cell">' + dashChipHtml(ord, r, go, kindCls, isBagPlant() ? "" : t.driver_color) + "</div></td>"; return;
                     }
                     if (isBagPlant()) { h += bagPlantCell(lines, r, S.loadKind[key]); return; }
                     h += '<td><div class="cell"><div class="chip' + (r.color ? " filled" : "") + '"' +
                         (go ? go : ' style="cursor:default;' + fillStyle(r.color) + '"') +
-                        (go && r.color ? ' style="' + fillStyle(r.color) + '"' : "") + '><div class="who">' + esc(lines[0]) + "</div>" +
-                        lines.slice(1).map(function (x) { return '<div class="dnote">' + esc(x) + "</div>"; }).join("") +
-                        (ord && ord.kind === "internal" && !ord.is_transfer ? flagsHtml(bagFlags(ord)) : "") + "</div></div></td>";
+                        (go && r.color ? ' style="' + fillStyle(r.color) + '"' : "") + '>' + tagsHtml(ordTags(ord)) + '<div class="who">' + esc(lines[0]) + "</div>" +
+                        lines.slice(1).map(function (x) { return '<div class="dnote">' + esc(x) + "</div>"; }).join("") + "</div></div></td>";
                 });
                 h += "</tr>";
             }
@@ -948,7 +960,7 @@
        broker on top, City → City and the load/order numbers (or pallets and the
        07- number) underneath, then timing/forklift flags and the driver note. */
     function cityState(city, state) { return city ? city + (state ? ", " + state : "") : "?"; }
-    // FORKLIFT / NO FORKLIFT / SPYDER boxes for a bag order (timing is the color key in the header).
+    // FORKLIFT / NO FORKLIFT / SPYDER for a bag order.
     function bagFlags(o) {
         var flags = [];
         var fk = String(o.cust_forklift || "").trim().toLowerCase();
@@ -962,51 +974,65 @@
         if (f.curtain_van) out.push("CURTAIN VAN");
         return out;
     }
-    // On a driver's tab TARP / CURTAIN VAN sit at the top of the load, above Broker/Customer, away from the APPT boxes.
-    function topFlagsHtml(o) { return flagsHtml(loadFlags(o)).replace('class="flags"', 'class="flags flags-top"'); }
-    function flagsHtml(flags) {
-        return flags.length ? '<div class="flags">' + flags.map(function (x) { return '<span class="flag' + (x === "TARP" || x === "CURTAIN VAN" ? " flag-equip" : "") + '">' + esc(x) + "</span>"; }).join("") + "</div>" : "";
+    /* The tag line: every tag on a load, one look, one order and one place, the first line of the chip, whatever the order type, full load or
+       half (a half's black LOAD / DELIVER leads it). The same line as the dashboard's (02-chips-extract.js chipTags, tagsHtml).
+       which: "pick" / "drop" on a half. */
+    function ordTags(o, which, day) {
+        if (!o) return [];
+        var bag = o.kind === "internal" && !o.is_transfer;
+        if (which && bag) return loadFlags(o).concat(bagFlags(o));   // a bag order's half: the store's name beside LOAD / DELIVER, then only the forklift (the owner's design, 2026-12-31)
+        return (hasAppt(o, which) ? ["APPT"] : []).concat(loadFlags(o),
+            bag && o.cust_timing ? [String(o.cust_timing).toUpperCase()] : [], bag ? bagFlags(o) : []);
+    }
+    /* The chips' lines, as the owner laid them out in the chip builder (2026-12-31; text sizes in app.css, .ck-*): the same ones as the dashboard's
+       (02-chips-extract.js ckNumsHtml, ckPlaceHtml, ckHalfHtml). */
+    function ckNumsHtml(o, half) {
+        return '<div class="ck-no"><b class="nowrap">' + esc(ordNo(o) || "no order #") + "</b>" + (o.pallet_count ? "<span>" + esc(o.pallet_count) + "-PAL</span>" : "") + "</div>" +
+            (stopCount(o) && !half ? '<div class="ck-more">' + stopCount(o) + "</div>" : "");
+    }
+    function ckPlaceHtml(name, city, state) {
+        var c = [city, state].filter(Boolean).join(", ");
+        return (name ? "<b>" + esc(name) + "</b>" : "") + (name && c ? " " : "") + (c ? "<span>" + esc(c) + "</span>" : "");
+    }
+    function ckHalfHtml(which, name, tags) {
+        return '<div class="tags ck-half"><span class="drop-tag">' + (which === "pick" ? "LOAD" : "DELIVER") + '</span><b class="ck-store">' + esc(name) + "</b>" +
+            (tags || []).map(function (x) { return '<span class="flag">' + esc(x) + "</span>"; }).join("") + "</div>";
+    }
+    function tagsHtml(list, which) {
+        var h = (which ? '<span class="drop-tag">' + (which === "pick" ? "LOAD" : "DELIVER") + "</span>" : "") +
+            list.map(function (x) { return '<span class="flag">' + esc(x) + "</span>"; }).join("");
+        return h ? '<div class="tags">' + h + "</div>" : "";
     }
     // dcolor (drivers' page only): the truck's driver color as set on the dashboard. The published row color is
     // that color already washed out for the old sheet, so tinting it again made these chips almost white.
     function dashChipHtml(o, r, attrs, cls, dcolor) {
-        var ext = o.kind !== "internal" && !o.is_transfer, flags = [], title, meta;
+        var ext = o.kind !== "internal" && !o.is_transfer, tags = tagsHtml(ordTags(o)), title, meta;
         if (o.is_transfer) {
             title = o.notes || o.driver_note || "(no load info)";   // the whole Load Info box, not the department
-            meta = "";
         } else if (ext) {
-            // Broker and City → City only: the order and load numbers are on the
-            // driver's own tab, and too much here is confusing.
+            // Whose load it is, small, then where it goes: each place's name in bold and its city (with extra stops: the first and the last).
+            // The order and load numbers are on the driver's own tab.
             title = o.broker_name || "(no customer)";
-            var cst = o.route_mode === "custom" && S.stopsByOrder && S.stopsByOrder[o.id], routeTxt;
-            if (cst && cst.length) {
-                var lastD = cst.slice().reverse().filter(function (x) { return x.stop_type === "delivery"; })[0] || cst[cst.length - 1];
-                routeTxt = (cst[0].chip || cityState(cst[0].city, cst[0].state)) + " → " + (lastD.chip || cityState(lastD.city, lastD.state)) + " · " + cst.length + " stops";
-            } else routeTxt = (o.pickup_chip || cityState(o.pickup_city, o.pickup_state)) + " → " + (o.delivery_chip || cityState(o.delivery_city, o.delivery_state));   // the place's chip name ("SPI Eugene, OR") once published with one
-            meta = '<div class="meta meta-2line meta-route"><span class="route-line">' + esc(routeTxt) + "</span></div>";
-        } else {
-            title = o.customer_name || "(no customer)";
-            meta = '<div class="meta meta-2line">' + (bagCity(o) ? '<span class="bag-city">' + esc(bagCity(o)) + "</span>" : "") + (o.pallet_count ? "<span>" + esc(o.pallet_count) + " PAL</span>" : "") +
-                '<span class="nowrap">' + esc(ordNo(o) || "no order #") + "</span></div>";
-            flags = bagFlags(o);
-        }
-        flags = flags.concat(loadFlags(o));
-        var note = o.driver_note && !(o.is_transfer && !o.notes) ? '<div class="dnote">&#9998; ' + esc(o.driver_note) + "</div>" : "";
+            var cst = o.route_mode === "custom" && S.stopsByOrder && S.stopsByOrder[o.id] || [], pk = legInfo(o, "pick"), dp = legInfo(o, "drop");
+            if (cst.length) { pk = cst[0]; dp = cst.slice().reverse().filter(function (x) { return x.stop_type === "delivery"; })[0] || cst[cst.length - 1]; }
+            meta = [ckPlaceHtml(pk.name, pk.city, pk.state), ckPlaceHtml(dp.name, dp.city, dp.state)].filter(Boolean).join(" ");   // "" = no places yet: the broker is all there is to show
+            if (meta && cst.length) meta += ' <span class="ck-more">· ' + cst.length + " stops</span>";
+        } else title = o.customer_name || "(no customer)";
+        // the Dispatch Note: not on an external load (it is on the driver's own tab), nor on a bag order at the bag plant
+        var note = o.driver_note && !ext && !(o.is_transfer && !o.notes) && !(isBagPlant() && !o.is_transfer) ? '<div class="dnote">&#9998; ' + esc(o.driver_note) + "</div>" : "";
         if (ext) {
             // Every load a driver sees has been pushed, so it wears the pushed look:
             // a soft tint of the driver's color with the solid color as the edge.
             var tint = dcolor || r.color;
             var edge = tint || "var(--ext)";
-            var appt = hasAppt(o);
-            return '<div class="chip xchip' + (tint ? " tinted" : "") + (appt ? " has-appt" : "") + (cls ? " " + cls : "") + '" style="--edge:' + edge +
+            return '<div class="chip xchip' + (tint ? " tinted" : "") + (cls ? " " + cls : "") + '" style="--edge:' + edge +
                 (tint ? ";background:color-mix(in srgb," + esc(tint) + " 17%,var(--panel))" : "") + '"' + (attrs || "") + ">" +
-                (appt ? '<span class="appt-ind">APPT</span>' : "") + '<div class="who">' + esc(title) + "</div>" + meta + flagsHtml(flags) + note + "</div>";
+                tags + (meta ? '<div class="cw-broker">' + esc(title) + '</div><div class="ck-stops">' + meta + "</div>" : '<div class="who">' + esc(title) + "</div>") + "</div>";
         }
         var edge2 = r.color || (o.cust_timing === "early" ? "var(--early)" : "var(--anytime)");
         return '<div class="chip' + (r.color ? " filled" : "") + (o.is_transfer ? " xfer" : "") + (cls ? " " + cls : "") + '" style="--edge:' + edge2 + ";" + fillStyle(r.color) + '"' + (attrs || "") + ">" +
-            '<div class="who">' + esc(title) + "</div>" + meta +
-            (flags.length ? '<div class="flags">' + flags.map(function (x) { return '<span class="flag' + (x === "TARP" || x === "CURTAIN VAN" ? " flag-equip" : "") + '">' + esc(x) + "</span>"; }).join("") + "</div>" : "") +
-            note + "</div>";
+            tags + (o.is_transfer ? '<div class="ck-info">' + esc(title) + "</div>"
+                : '<div class="who has-city"><span class="nm">' + esc(title) + '</span><span class="bag-city">' + esc(bagCity(o)) + "</span></div>" + ckNumsHtml(o)) + note + "</div>";
     }
 
     /* Bag plant cell: a bag order (07-) is the whole point of this screen — its
@@ -1333,61 +1359,17 @@
     // A day's rows by time of day: AM, MID AM, PM (every row after the third is PM). An empty row keeps its place on the tab
     // as a blank box, so a lone PM load is never read as the first job of the day.
     function slotName(i, n) { return window.Dept12SlotName ? window.Dept12SlotName(i, n) : ""; }
-    function slotGridHtml(i, n, html) {
-        var nm = slotName(i, n);
-        if (!html) return '<div class="dvx-open" data-slot="' + nm + '"></div>';
-        return nm ? html.replace(/^<div/, '<div data-slot="' + nm + '"') : html;
-    }
     function slotCardHtml(i, n, html) {
         var nm = slotName(i, n);
         return '<div class="slot-row"><div class="slot-lbl">' + nm + "</div>" + (html || '<div class="drv-card slot-open"></div>') + "</div>";
     }
-    function vDriverGrid(d) {
-        var p = tabWin(d), today = todayIso();
-        var h = '<div class="drv-scroll"><div class="drv-pad" style="padding-top:10px">' +
-            '<div class="dv dv-head"><div class="hd">' + esc(dFirst(d.driver) || "Load") + '</div><div class="hd">Rexius Order #</div><div class="hd">Dispatch Notes</div><div class="hd">PO / PU #</div>' +
-            '<div class="hd">Delivery #</div><div class="hd">Load #</div><div class="hd">Driver Notes</div></div>';
-        p.dates.forEach(function (ds, di) {
-            var rows = d.rows.slice(di * p.slots_per_day, di * p.slots_per_day + daySlots(p, di)), keys = dayLoadKeys(d, ds, rows), total = keys.length;
-            h += '<div class="dvx-wrap"><section class="dvx-day">' + dayHeadHtml(ds, today, "dvx-hd", total);
-            // a day off: every row of the day says OFF, each under its own time label
-            if (rows.some(function (r) { return r.off; })) {
-                h += '<div class="dv dvx-body">' + rows.map(function (r, s) { return slotGridHtml(s, rows.length, offTabHtml(r, "off-cell")); }).join("") + "</div></section></div>";
-                return;
-            }
-            h += '<div class="dv dvx-body">';
-            rows.forEach(function (r, s) {
-                var keep = h; h = "";
-                (function () {
-                var key = d.truck_id + "|" + ds + "|" + (s + 1), isLoad = !!S.loadKeys[key];   // typed cells: text only
-                S.chipTitle[key] = String(r.chip || "").split("\n")[0];
-                if (r.off_cell) { h += offTabHtml(r, "off-cell"); return; }
-                if (!r.chip && !r.notes) return;
-                // A note with numbers (right-click > Add numbers on the dashboard) sits in the columns like a load, so the PO / PU # and Delivery # line up.
-                if (!isLoad && (r.po_number || r.delivery_number)) {
-                    h += '<div><div class="load-txt' + (r.color ? "" : " unfilled") + '" style="' + fillStyle(r.color) + '">' + loadTextHtml(r.chip) + "</div></div>" +
-                        '<div class="mono"></div><div class="dvx-note"></div>' +
-                        '<div class="mono">' + esc(r.po_number || "") + "</div>" +
-                        '<div class="mono">' + esc(r.delivery_number || "") + "</div>" +
-                        '<div class="mono"></div><div></div>';
-                    return;
-                }
-                if (!isLoad) { h += '<div class="dvx-note-row"' + (r.color ? ' style="' + fillStyle(r.color) + '"' : "") + ">" + esc(r.chip) + "</div>"; return; }
-                h += '<div><div class="load-txt' + (r.color ? "" : " unfilled") + '" style="' + fillStyle(r.color) + '">' + storeMapBtn(key) + tabChipHtml(key, r) +
-                    '<div class="chip-scan">' + scanBtn(key) + filesHtml(key) + "</div></div></div>" +
-                    '<div class="mono">' + esc(rexiusOrderNo(key)) + "</div>" +
-                    '<div class="dvx-note">' + esc(r.notes || "") + "</div>" +
-                    '<div class="mono">' + esc(r.po_number || "") + "</div>" +
-                    '<div class="mono">' + esc(r.delivery_number || "") + "</div>" +
-                    '<div class="mono">' + esc(loadNo(key)) + "</div>" +
-                    '<div>' + notesHtml(key) + "</div>";
-                })();
-                h = keep + slotGridHtml(s, rows.length, h);
-            });
-            h += "</div></section></div>";
-        });
-        return h + "</div></div>";
+    // The card under a load's colored part: the note, the numbers, the broker. The same on the tab and in the Current Week pop-up.
+    function cardUnderHtml(key, r) {
+        var o = orderForKey(key), fields = [["Rexius Order #", rexiusOrderNo(key)], ["PO / PU #", r.po_number], ["Delivery #", r.delivery_number], ["Load #", loadNo(key)]].filter(function (f) { return f[1]; });
+        return (r.notes ? '<div class="dvx-note dvx-note-card-line' + (o && o.kind !== "internal" && !o.is_transfer ? " strong" : "") + '"><b>NOTE:</b> ' + esc(r.notes) + "</div>" : "") +
+            (fields.length ? "<dl>" + fields.map(function (f) { return "<dt>" + f[0] + "</dt><dd>" + esc(f[1]) + "</dd>"; }).join("") + "</dl>" : "") + whoUnderHtml(key);
     }
+    // One layout on every screen (the owner's call, 2026-12-31): drivers use phones and tablets, and the dashboard's Driver Tabs draw the same cards (04-views.js dvCardHtml).
     function vDriverCards(d) {
         var p = tabWin(d), today = todayIso(), h = '<div class="drv-scroll"><div class="drv-pad"><div class="drv-days">';
         p.dates.forEach(function (ds, di) {
@@ -1414,11 +1396,7 @@
                         "<dl>" + nfl.map(function (f) { return "<dt>" + f[0] + "</dt><dd>" + esc(f[1]) + "</dd>"; }).join("") + "</dl></div>";
                     return;
                 }
-                var fields = [["Rexius Order #", rexiusOrderNo(key)], ["PO / PU #", r.po_number],
-                ["Delivery #", r.delivery_number], ["Load #", loadNo(key)]].filter(function (f) { return f[1]; });
-                h += '<div class="drv-card"><div class="load-txt' + (r.color ? "" : " unfilled") + '" style="' + fillStyle(r.color) + '">' + storeMapBtn(key) + tabChipHtml(key, r) + "</div>" +
-                    (r.notes ? '<div class="dvx-note dvx-note-card-line"><span class="dvx-note-tag">Note</span>' + esc(r.notes) + "</div>" : "") +
-                    (fields.length ? "<dl>" + fields.map(function (f) { return "<dt>" + f[0] + "</dt><dd>" + esc(f[1]) + "</dd>"; }).join("") + "</dl>" : "") +
+                h += '<div class="drv-card"><div class="load-txt' + (r.color ? "" : " unfilled") + '" style="' + fillStyle(r.color) + '">' + storeMapBtn(key) + tabChipHtml(key, r) + "</div>" + cardUnderHtml(key, r) +
                     '<div class="links">' + scanBtn(key) + "</div>" +
                     '<div class="drv-card-notes">' + (filesHtml(key) ? '<div class="scan-row">' + filesHtml(key) + "</div>" : "") + notesHtml(key) + "</div></div>";
                 })();
@@ -1441,15 +1419,11 @@
         if (!t || di < 0) return null;
         var r = t.rows[di * tw.slots_per_day + (+k[2] - 1)] || {}, dp = dParts(k[1]);
         S.chipTitle[key] = String(r.chip || "").split("\n")[0];
-        var fields = [["Rexius Order #", rexiusOrderNo(key)], ["PO / PU #", r.po_number],
-        ["Delivery #", r.delivery_number], ["Load #", loadNo(key)]].filter(function (f) { return f[1]; });
         return {
             driver: dFirst(t.driver) || String(t.truck), truck: String(t.truck || ""),
             when: dp.dow + " " + (+k[1].slice(5, 7)) + "/" + k[1].slice(8, 10),
             canOpen: allowedTab(String(t.truck)) && S.tab !== String(t.truck),
-            html: '<div class="drv-card"><div class="load-txt' + (r.color ? "" : " unfilled") + '" style="' + fillStyle(r.color) + '">' + storeMapBtn(key) + tabChipHtml(key, r) + "</div>" +
-                (r.notes ? '<div class="dvx-note dvx-note-card-line"><span class="dvx-note-tag">Note</span>' + esc(r.notes) + "</div>" : "") +
-                (fields.length ? "<dl>" + fields.map(function (f) { return "<dt>" + f[0] + "</dt><dd>" + esc(f[1]) + "</dd>"; }).join("") + "</dl>" : "") + "</div>"
+            html: '<div class="drv-card"><div class="load-txt' + (r.color ? "" : " unfilled") + '" style="' + fillStyle(r.color) + '">' + storeMapBtn(key) + tabChipHtml(key, r) + "</div>" + cardUnderHtml(key, r) + "</div>"
         };
     }
 
@@ -1584,12 +1558,12 @@
         var prev = $("#main .grid-wrap, #main .drv-scroll"), top = prev ? prev.scrollTop : 0, left = prev ? prev.scrollLeft : 0;
         var title = d ? (dFirst(d.driver) || "Unassigned") + " · " + d.truck : "Current Week";
         $("#main").innerHTML = toolbarHtml(title) + noticeHtml() +
-            (d ? (NARROW.matches ? vDriverCards(d) : vDriverGrid(d)) : vCurrentWeek());
+            (d ? vDriverCards(d) : vCurrentWeek());
         logTabView();
         var sc = $("#main .grid-wrap, #main .drv-scroll");
         if (S.scrollTo) {
             var target = document.getElementById("d-" + S.scrollTo);
-            if (target && sc) sc.scrollTop = Math.max(0, target.offsetTop - (NARROW.matches ? 0 : 40));
+            if (target && sc) sc.scrollTop = Math.max(0, target.offsetTop);
             S.scrollTo = null;
         } else if (sc && S.keepScroll) { sc.scrollTop = top; sc.scrollLeft = left; }
         S.keepScroll = false;

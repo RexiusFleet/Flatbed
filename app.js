@@ -1225,13 +1225,33 @@ function gridFmtOf(table, id, field) { return GRIDFMT[table + "|" + id + "|" + f
    order names its bagger customer via `customer_party_id` (D65) — resolve that
    party to its location and read `category_id`. External orders return "" so the
    manual fmt/category path in chipHtml still applies. */
-window.dept12IsStore = function (locId) { var l = locById(locId); return !!(l && l.party_id); };
 function designationColor(o) {
   if (!o || o.kind !== "internal") return "";
   var loc = o.customer_party_id ? locFor(o.customer_party_id) : null;
   var cid = loc && loc.category_id;
   return designationRuleColor(cid);
 }
+/* The same color for Publish (publish-schedule.js), so drivers and the bag plant see what the Scheduler shows. A see-through color goes
+   out as the solid color it makes on the page, so it looks the same on every background there. */
+function solidColor(hex, dark) {
+  if (!/^#[0-9a-f]{8}$/i.test(hex || "")) return hex || "";
+  var a = parseInt(hex.slice(7, 9), 16) / 255, u = colorRgb(dark ? "#16181A" : "#F0EDE6");
+  return "#" + colorRgb(hex.slice(0, 7)).map(function (v, i) { return Math.round(v * a + u[i] * (1 - a)).toString(16).padStart(2, "0"); }).join("");
+}
+window.dept12IsStore = function (locId) { var l = locById(locId); return !!(l && l.party_id); };
+window.dept12BagColor = function (o) {
+  var mine = order(o.id), loc = !mine && o.customer_location_id ? locById(o.customer_location_id) : null;
+  return solidColor(mine ? designationColor(mine) : loc ? designationRuleColor(loc.category_id) : "") || null;
+};
+// The color key on the drivers' and bag plant pages: each designation bag customers have, in the words drivers know.
+window.dept12BagKey = function () {
+  var used = {}, words = ["Early", "Anytime", "Early East", "Anytime East"];
+  (DB.locations || []).forEach(function (l) { if (l.party_id && l.category_id) used[l.category_id] = 1; });
+  return categories().filter(function (c) { return used[c.id] && !c.is_off && designationRuleColor(c.id); }).map(function (c) {
+    var n = String(c.name || ""), w = /early/i.test(n) ? "Early" : /any\s*time/i.test(n) ? "Anytime" : "";
+    return { name: w ? w + (/umatilla|east/i.test(n) ? " East" : "") : n, color: solidColor(designationRuleColor(c.id)) };
+  }).sort(function (a, b) { var x = words.indexOf(a.name), y = words.indexOf(b.name); return (x < 0 ? 9 : x) - (y < 0 ? 9 : y); });
+};
 /* Internal Freight chip color: the load's own color when one is picked (Color in its side window, or Color Selected on the
    Internal Freight page; saved on the order as custom.color), otherwise its department's color (departments.color, set in
    Database → Internal Freight). Neither set: no fill. Drivers get the same color (Publish sends it). */
@@ -1639,12 +1659,14 @@ function apptSet(oid, which, text) {
     return row;
   });
 }
-// Any appointment on this load, on the order or on one of its stops.
-function apptHas(oid) {
-  var o = order(oid);
-  if (apptGet(oid, "pick") || apptGet(oid, "drop")) return true;
-  return !!(o && o.route_mode === "custom" && orderStops(oid).some(function (s) { return s.notes; }));
+// Any appointment on this load, on the order or on one of its stops (what is typed there may be other stop info: Dept12ApptLike).
+function apptHas(oid, which) {   // which: "pick" / "drop" for a half's own side
+  var o = order(oid), like = window.Dept12ApptLike;
+  if (o && o.route_mode === "custom") return orderStops(oid).some(function (s) { return (!which || (s.stop_type === "pickup") === (which === "pick")) && like(s.notes); });
+  return (which !== "drop" && like(apptGet(oid, "pick"))) || (which !== "pick" && like(apptGet(oid, "drop")));
 }
+// What was typed for a stop, as typed, in its box on a driver's tab.
+function stopInfoHtml(text) { return text ? ' <span class="appt">' + esc(text) + "</span>" : ""; }
 /* Little notepad for the note line on external chips. */
 var NOTEPAD_ICON = '<svg class="notepad" width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 2h9v12h-9zM6 5.5h4M6 8h4M6 10.5h2.5"/></svg> ';
 // A bag (07) order's store city, "Florence, OR": shown on its chip and on its Load / Deliver halves, since many stores share a name.
@@ -1703,18 +1725,48 @@ function buildChip(o) {
       if (loc.timing_window) flags.push(String(loc.timing_window).toUpperCase());
       /* Color/designation already communicates the lane. The equipment badge
          says only what the driver needs: forklift, Spyder, or no forklift. */
-      if (loc.forklift) {
-        var fork = String(loc.forklift).trim().toLowerCase();
-        if (fork === "nf" || fork === "none" || fork === "no" || fork === "no forklift") flags.push("NO FORKLIFT");
-        else if (fork.indexOf("spyder") >= 0) flags.push("SPYDER");
-        else flags.push("FORKLIFT");
-      }
+      if (forkFlag(loc)) flags.push(forkFlag(loc));
       if (loc.notes) notes.push(loc.notes);
     }
     pnote = o.notes || ""; // this dispatch's own private note, from the drawer — D34
   }
   return { title: title, line: line, route: route, routeA: routeA, routeB: routeB, routeMore: routeMore, nums: nums, city: city, win: win, flags: flags, pnote: pnote,
            note: notes.join(" · "), needsNumber: !o.rexius_order_no && !o.is_transfer };
+}
+// A store's forklift setting as the box on a chip: FORKLIFT, NO FORKLIFT or SPYDER ("" when it isn't filled in).
+function forkFlag(loc) {
+  var f = String((loc && loc.forklift) || "").trim().toLowerCase();
+  return !f ? "" : f === "nf" || f === "none" || f === "no" || f === "no forklift" ? "NO FORKLIFT" : f.indexOf("spyder") >= 0 ? "SPYDER" : "FORKLIFT";
+}
+/* ── The tag line ── every tag on a load, one look, one order and one place: the first line of the chip, whatever the order type, full load
+   or half (a half's black LOAD / DELIVER leads it). The drivers' page draws the same line (driver.js ordTags, tagsHtml).
+   which: "pick" / "drop" on a half (its own side's appointment). A bag order's half has the store's name beside LOAD / DELIVER and then only
+   the forklift tag (the owner's design, 2026-12-31), plus TARP and CURTAIN VAN when set: no APPT, no EARLY / ANYTIME. */
+function chipTags(o, which) {
+  if (!o || sheetImportUnresolved(o)) return [];
+  var loc = o.kind === "internal" && !o.is_transfer && o.customer_party_id ? locFor(o.customer_party_id) : null;
+  if (which && o.kind === "internal" && !o.is_transfer) return [o.tarp ? "TARP" : "", o.curtain_van ? "CURTAIN VAN" : "", forkFlag(loc)].filter(Boolean);
+  return [apptHas(o.id, which) ? "APPT" : "", o.tarp ? "TARP" : "", o.curtain_van ? "CURTAIN VAN" : "",
+    loc && loc.timing_window ? String(loc.timing_window).toUpperCase() : "", forkFlag(loc)].filter(Boolean);
+}
+/* ── The chips' lines, as the owner laid them out in the chip builder (2026-12-31; text sizes in app.css, .ck-*). driver.js draws the same ones. ── */
+// A bag order's numbers: the order # in bold, then "24-PAL"; its extra stops, if any, under them.
+function ckNumsHtml(o, half) {
+  return '<div class="ck-no"><b class="nowrap">' + esc(o.rexius_order_no || "no order #") + "</b>" + (o.pallet_count ? "<span>" + esc(o.pallet_count) + "-PAL</span>" : "") + "</div>" +
+    (o.route_mode === "custom" && !half ? '<div class="ck-more">' + esc(routeCompactLabel(o)) + "</div>" : "");
+}
+// A place on a chip: its name in bold, then "City, ST" ("" when neither is known).
+function ckPlaceHtml(name, city, state) {
+  var c = [city, state].filter(Boolean).join(", ");
+  return (name ? "<b>" + esc(name) + "</b>" : "") + (name && c ? " " : "") + (c ? "<span>" + esc(c) + "</span>" : "");
+}
+// A bag order's half: LOAD / DELIVER and the store on one line.
+function ckHalfHtml(which, name, tags) {
+  return '<div class="tags ck-half"><span class="drop-tag">' + legTag(which) + '</span><b class="ck-store">' + esc(name) + "</b>" + (tags || []).map(function (x) { return '<span class="flag">' + esc(x) + "</span>"; }).join("") + "</div>";
+}
+function tagsHtml(list, which, extra) {
+  var h = (which ? '<span class="drop-tag">' + legTag(which) + "</span>" : "") + list.map(function (x) { return '<span class="flag">' + esc(x) + "</span>"; }).join("") + (extra || "");
+  return h ? '<div class="tags">' + h + "</div>" : "";
 }
 function chipHtml(o, drag, extra, catColor, fmt, pushColor, pushed) {
   // Changed since its load was last published (a full publish or Publish one driver): back to the plain look until published again.
@@ -1762,49 +1814,23 @@ function chipHtml(o, drag, extra, catColor, fmt, pushColor, pushed) {
          : tinted ? ";background:color-mix(in srgb," + fill + " 17%,var(--panel))" : "";
   var chipTitle = [ch.title, o.is_transfer ? o.po_number : "", ch.line].concat(ch.flags || []).concat(ch.pnote ? [ch.pnote] : []).concat(ch.note ? [ch.note] : [])
     .concat(dispatchNote ? [dispatchNote] : []).filter(Boolean).join(" · ");
-  /* Timing (EARLY/ANYTIME) uses the same high-contrast callout as EAST,
-     forklift, and tarp. A timing-colored badge disappeared into a filled
-     designation chip when the two colors were close. */
-  var f = ch.flags.map(function (x) {
-    return '<span class="flag">' + esc(x) + "</span>";
-  }).join("");
-  if (ch.needsNumber) f += '<span class="flag warn" title="No Rexius order number">NO ORDER #</span>';
-  /* Internal (Bag Orders) chips: PAL count and Solomon # on their own lines,
-     not joined into one "24 PAL · 07-0826-0100" string (Nate, live) — the
-     joined form let the browser's default line-breaking treat the order
-     number's hyphens as break points, splitting it mid-string when the
-     chip ran narrow. .meta-2line stacks unconditionally (not a width-
-     dependent wrap) and .nowrap keeps the order number itself atomic, so
-     it always moves to its own line whole, never splits. Scoped to
-     kind==='internal' only — Internal Freight transfers keep the single
-     joined .meta line (they don't have a real pickup/delivery route).
-     External (non-transfer) chips get their own two-line layout (dashboard
-     only, never Sheets/drivers, Nate: "city to city is one of the most
-     important things im looking at as i scan") — city/state route on its
-     own bold, slightly-larger line via .meta-route, load#/order# below it
-     on the normal small line so neither gets cut off squeezed into one
-     joined string. */
-  var metaHtml = (o.kind === "internal" && !o.is_transfer)
-    ? '<div class="meta meta-2line">' +
-        (o.pallet_count ? "<span>" + esc(o.pallet_count) + " PAL</span>" : "") +
-        '<span class="nowrap">' + esc(o.rexius_order_no || "no order #") + "</span></div>"
+  var tags = tagsHtml(chipTags(o), "", ch.needsNumber ? '<span class="flag warn" title="No Rexius order number">NO ORDER #</span>' : "");
+  /* Under the name. A bag order: its order # and pallets. An external load: City → City in bold (what dispatch scans for), then the Rexius
+     Order # and the Load #, each on its own line. Internal Freight: its department, then PO / Instructions (its side window); drivers get
+     that one as their PO / PU #. */
+  var metaHtml = (o.kind === "internal" && !o.is_transfer) ? ckNumsHtml(o)
     : (isExt(o) && !o.is_transfer)
-    ? '<div class="meta meta-2line meta-route">' + chipRouteHtml(ch.routeA, ch.routeB, ch.routeMore) +
-        // Rexius Order # first: it matters most (2026-12-10)
-        '<span class="numln"><i>Rexius Order:</i> <b class="nowrap">' + esc(o.rexius_order_no || "none") + "</b></span>" +
-        '<span class="numln"><i>Load #:</i> <b class="nowrap">' + esc(o.broker_load_no || "none") + "</b></span></div>"
-    : '<div class="meta"><span>' + esc(ch.line) + "</span></div>";
-  // Internal Freight: PO / Instructions (its side window), plain, right under the load info. Dashboard only: drivers get it in their PO / PU # column.
-  if (o.is_transfer && o.po_number) metaHtml = '<div class="meta xfer-load"><span>' + esc(o.po_number) + "</span></div>" + metaHtml;
-  var hasAppt = plainExt && apptHas(o.id);
-  return '<div class="chip' + (filled ? " filled" : "") + (plainExt ? " xchip" : "") + (o.is_transfer ? " xfer" : "") + (tinted ? " tinted" : "") + (hasAppt ? " has-appt" : "") + '" style="--edge:' + edge + bg + '" draggable="' + (drag ? "true" : "false") +
+    ? '<div class="meta meta-2line meta-route">' + chipRouteHtml(ch.routeA, ch.routeB, ch.routeMore) + "</div>" +
+        '<div class="ck-ln nowrap" title="Rexius Order #">' + esc(o.rexius_order_no || "no order #") + "</div>" +
+        '<div class="ck-ln" title="Load #">' + esc(o.broker_load_no || "no load #") + "</div>"
+    : '<div class="ck-dept">' + esc(o.transfer_department_name || "(no department)") + "</div>" + (o.po_number ? '<div class="ck-ln">' + esc(o.po_number) + "</div>" : "");
+  return '<div class="chip' + (filled ? " filled" : "") + (plainExt ? " xchip" : "") + (o.is_transfer ? " xfer" : "") + (tinted ? " tinted" : "") + '" style="--edge:' + edge + bg + '" draggable="' + (drag ? "true" : "false") +
     '" data-oid="' + o.id + '" title="' + esc(chipTitle) + '" ' + (extra || "") + ">" +
-    (hasAppt ? '<span class="appt-ind" title="This load has an appointment">APPT</span>' : "") +
+    tags +
     // a bag order: the store's city right of its name; a long name is cut short, the city never is
     (ch.city ? '<div class="who has-city"' + (ws ? ' style="' + ws + '"' : "") + '><span class="nm">' + esc(ch.title) + '</span><span class="bag-city">' + esc(ch.city) + "</span></div>"
-      : '<div class="who"' + (ws ? ' style="' + ws + '"' : "") + ">" + esc(ch.title) + "</div>") +
+      : '<div class="who' + (plainExt ? " ck-bk" : "") + '"' + (ws ? ' style="' + ws + '"' : "") + ">" + esc(ch.title) + "</div>") +
     metaHtml +
-    (f ? '<div class="flags">' + f + "</div>" : "") +
     (ch.pnote ? '<div class="note pnote" title="Private note: only you see this">' + NOTEPAD_ICON + esc(ch.pnote) + "</div>" : "") +
     (ch.note ? '<div class="note">' + NOTEPAD_ICON + esc(ch.note) + "</div>" : "") +
     /* Driver tab note (D140) — the pushed note, distinct from ch.note above
@@ -3418,39 +3444,21 @@ function drvCwChipHtml(o, key) {
     return '<div class="chip' + cls + '" style="' + style + '" draggable="true" data-oid="' + o.id + '" data-from="' + key + '" title="' +
       esc(buildChip(o).title) + '">' + inner + "</div>";
   };
-  var note = o.driver_note && !(o.is_transfer && !o.notes) ? '<div class="dnote">&#9998; ' + esc(o.driver_note) + "</div>" : "";
   if (isExt(o) && !o.is_transfer) {
-    var stops = o.route_mode === "custom" ? orderStops(o.id) : null, route;
-    if (stops && stops.length) {
-      var first = locById(stops[0].location_id) || {}, lastD = stops.slice().reverse().filter(function (x) { return x.stop_type === "delivery"; })[0] || stops[stops.length - 1];
-      var ld = locById(lastD.location_id) || {};
-      route = [locChipName(first) || "?", locChipName(ld) || "?", stops.length + " stops"];
-    } else {
-      var pl = locById(o.pickup_location_id) || {}, dl = locById(o.delivery_location_id) || {};
-      route = [locChipName(pl) || "?", locChipName(dl) || "?", ""];
-    }
-    var appt = apptHas(o.id), edge = dcolor || "var(--ext)";
-    return wrap(" xchip" + (dcolor ? " tinted" : "") + (appt ? " has-appt" : ""),
+    // whose load it is, small, then where it goes: each place's name in bold and its city (with extra stops: the first and the last)
+    var stops = o.route_mode === "custom" ? orderStops(o.id) : [], a = locById(o.pickup_location_id) || {}, b = locById(o.delivery_location_id) || {};
+    if (stops.length) { a = locById(stops[0].location_id) || {}; b = locById((stops.slice().reverse().filter(function (x) { return x.stop_type === "delivery"; })[0] || stops[stops.length - 1]).location_id) || {}; }
+    var edge = dcolor || "var(--ext)", way = [ckPlaceHtml(a.name, a.city, a.state), ckPlaceHtml(b.name, b.city, b.state)].filter(Boolean).join(" "), who = esc(o.broker_name || "(no customer)");
+    return wrap(" xchip" + (dcolor ? " tinted" : ""),
       "--edge:" + edge + (dcolor ? ";background:color-mix(in srgb," + dcolor + " 17%,var(--panel))" : ""),
-      (appt ? '<span class="appt-ind">APPT</span>' : "") + '<div class="who">' + esc(o.broker_name || "(no customer)") + "</div>" +
-      '<div class="meta meta-2line meta-route">' + chipRouteHtml(route[0], route[1], route[2]) + "</div>" + note);
+      tagsHtml(chipTags(o)) + (way ? '<div class="cw-broker">' + who + '</div><div class="ck-stops">' + way + (stops.length ? ' <span class="ck-more">· ' + stops.length + " stops</span>" : "") + "</div>" : '<div class="who">' + who + "</div>"));   // no places yet: the broker is all there is
   }
-  // Bag orders and internal freight: the published chip's lines (customer / city and forklift / order and pallets, or the
-  // Load Info text), the forklift boxes, in the designation or department color, like the drivers' page.
-  var d = dvChip(o, null, truck, null), fill = isHex(d.color) ? d.color : "";
-  var lines = o.is_transfer ? ([o.notes, o.driver_note].filter(Boolean).join("\n") || "(no load info)").split("\n")
-    : [o.customer_name || "(no customer)"].concat((function () {
-        var loc = o.customer_party_id ? locFor(o.customer_party_id) : null, cst = loc ? [loc.city, loc.state].filter(Boolean).join(" ") : "";
-        return [(cst + (loc && loc.forklift ? " - " + loc.forklift : "")).trim(), (o.rexius_order_no || "(no order #)") + (o.pallet_count ? " - " + o.pallet_count + " PAL" : "")];
-      })());
-  lines = lines.filter(function (x) { return String(x).trim(); });
-  var flags = "";
-  if (o.kind === "internal" && !o.is_transfer) {
-    var loc2 = o.customer_party_id ? locFor(o.customer_party_id) : null, fk = String((loc2 && loc2.forklift) || "").trim().toLowerCase();
-    if (fk) flags = '<div class="flags"><span class="flag">' + (fk === "nf" || fk === "none" || fk === "no" || fk === "no forklift" ? "NO FORKLIFT" : fk.indexOf("spyder") >= 0 ? "SPYDER" : "FORKLIFT") + "</span></div>";
-  }
+  // Bag orders and Internal Freight in the designation or department color, like the drivers' page.
+  var d = dvChip(o, null, truck, null), fill = isHex(d.color) ? d.color : "", bag = !o.is_transfer;
+  var note = o.driver_note && !(o.is_transfer && !o.notes) ? '<div class="dnote">&#9998; ' + esc(o.driver_note) + "</div>" : "";
   return wrap(fill ? " filled" : "", fill ? "--edge:" + fill + ";background:" + fill + ";color:" + textOn(fill) : "--edge:var(--rule-2)",
-    '<div class="who">' + esc(lines[0] || "") + "</div>" + lines.slice(1).map(function (x) { return '<div class="dnote">' + esc(x) + "</div>"; }).join("") + flags);
+    tagsHtml(chipTags(o)) + (bag ? '<div class="who has-city"><span class="nm">' + esc(o.customer_name || "(no customer)") + '</span><span class="bag-city">' + esc(bagCity(o)) + "</span></div>" + ckNumsHtml(o)
+      : '<div class="ck-info">' + esc(o.notes || o.driver_note || "(no load info)") + "</div>") + note);
 }
 /* ── Rolling calendar (D53) ──────────────────────────────────────────────────
    The Scheduler is no longer one fixed year — it renders a moving window of
@@ -4139,7 +4147,6 @@ function currentWeekDates(n) {
    (driver/driver.js): same columns, same load chip text, same scan button
    spot. Keep the two in step when either changes. The Dispatch Notes, PO/PU #
    and Delivery # boxes stay editable here; everything else is read-only. */
-var DV_LEGEND = { "early|false": "#D9EAD3", "anytime|false": "#FFF2CC", "early|true": "#F1C232", "anytime|true": "#783F04" };
 function dvLighten(hex) {
   var x = String(hex || "").replace(/^#+/, "");
   if (x.length === 8) x = x.slice(0, 6);
@@ -4154,53 +4161,49 @@ function dvPlace(l) {
 }
 // A stop's phone at the end of its PICK / DROP line, the same as drivers get (driver.js placePhone): the place's phone.
 function dvPhone(o, locId) { var ph = locId ? stopPhone(o, locId) : ""; return ph ? ", " + esc(ph) : ""; }
+// The small Broker/Customer of a 12 (external) load, where drivers get it (driver.js whoUnderHtml): under the numbers, on a full load and a Load half.
+function dvWhoHtml(o, which) {
+  return isExt(o) && !o.is_transfer && o.broker_name && which !== "drop" ? '<div class="ord-who"><b>Broker/Customer:</b> ' + esc(o.broker_name) + "</div>" : "";
+}
 /* The chip text and fill a driver gets for one slot. */
 function dvChip(o, v, truck, day) {
   if (!o) return { html: v && v.text ? esc(v.text) : "", color: v && v.fmt && v.fmt.fill || (v && v.cat) || null };
   if (o.is_transfer) {
     // the Pickup and Drop (when either is set) print the same way as on an external load
-    var pd = o.pickup_location_id || o.delivery_location_id ? "\n\n<b>PICK:</b> " + esc(dvPlace(locById(o.pickup_location_id))) + dvPhone(o, o.pickup_location_id) +
-      "\n\n<b>DROP:</b> " + esc(dvPlace(locById(o.delivery_location_id))) + dvPhone(o, o.delivery_location_id) : "";
-    return { html: esc(o.notes || o.driver_note || "(no load info)") + pd,
+    var pd = o.pickup_location_id || o.delivery_location_id || apptGet(o.id, "pick") || apptGet(o.id, "drop") ? '<div class="ls"><b>PICK:</b> ' + esc(dvPlace(locById(o.pickup_location_id))) + dvPhone(o, o.pickup_location_id) + stopInfoHtml(apptGet(o.id, "pick")) +
+      '</div><div class="ls"><b>DROP:</b> ' + esc(dvPlace(locById(o.delivery_location_id))) + dvPhone(o, o.delivery_location_id) + stopInfoHtml(apptGet(o.id, "drop")) + "</div>" : "";
+    return { html: tagsHtml(chipTags(o)) + '<div class="ls">' + esc(o.notes || o.driver_note || "(no load info)") + "</div>" + pd,
              color: transferChipColor(o) || null };
   }
   if (isExt(o)) {
-    var tag = function (t) { return t ? ' <span class="appt">APPT ' + esc(t) + "</span>" : ""; };
-    var lines = ["<b>Broker/Customer:</b> " + esc(o.broker_name || "—")];
+    var tag = stopInfoHtml;
+    var lines = [];   // Broker/Customer is small, under the order number (dvWhoHtml)
     var cs = o.route_mode === "custom" ? orderStops(o.id) : null;
     if (cs && cs.length) {
       var nPick = cs.filter(function (s) { return s.stop_type === "pickup"; }).length, nDrop = cs.length - nPick, cp = 0, cd = 0;
       cs.forEach(function (s) {
         var isP = s.stop_type === "pickup", n = isP ? ++cp : ++cd, tot = isP ? nPick : nDrop;
-        lines.push("", "<b>" + (isP ? "PICK" : "DROP") + (tot > 1 ? " " + n : "") + ":</b> " + esc(dvPlace(locById(s.location_id))) + dvPhone(o, s.location_id) + tag(s.notes));
+        lines.push("<b>" + (isP ? "PICK" : "DROP") + (tot > 1 ? " " + n : "") + ":</b> " + esc(dvPlace(locById(s.location_id))) + dvPhone(o, s.location_id) + tag(s.notes));
       });
     } else {
-      lines.push("", "<b>PICK:</b> " + esc(dvPlace(locById(o.pickup_location_id))) + dvPhone(o, o.pickup_location_id) + tag(apptGet(o.id, "pick")),
-        "", "<b>DROP:</b> " + esc(dvPlace(locById(o.delivery_location_id))) + dvPhone(o, o.delivery_location_id) + tag(apptGet(o.id, "drop")));
+      lines.push("<b>PICK:</b> " + esc(dvPlace(locById(o.pickup_location_id))) + dvPhone(o, o.pickup_location_id) + tag(apptGet(o.id, "pick")),
+        "<b>DROP:</b> " + esc(dvPlace(locById(o.delivery_location_id))) + dvPhone(o, o.delivery_location_id) + tag(apptGet(o.id, "drop")));
     }
-    return { html: lines.join("\n"),
+    return { html: tagsHtml(chipTags(o)) + lines.map(function (l) { return '<div class="ls">' + l + "</div>"; }).join(""),
       color: truck && truck.driver_color ? dvLighten(truck.driver_color) : null };
   }
   var loc = o.customer_party_id ? locFor(o.customer_party_id) : null;
-  var citystate = loc ? [loc.city, loc.state].filter(Boolean).join(" ") : "";
-  var info = (citystate + (loc && loc.forklift ? " - " + loc.forklift : "")).trim();
-  var orderLine = (o.rexius_order_no || "(no order #)") + (o.pallet_count ? " - " + o.pallet_count + " PAL" : "");
-  var text = [o.customer_name || "(no customer)", info, orderLine].filter(Boolean).join("\n");
-  var flags = [];
-  var fk = String((loc && loc.forklift) || "").trim().toLowerCase();
-  if (fk) flags.push(fk === "nf" || fk === "none" || fk === "no" || fk === "no forklift" ? "NO FORKLIFT" : fk.indexOf("spyder") >= 0 ? "SPYDER" : "FORKLIFT");
-  var flagHtml = flags.length ? '<div class="flags" style="margin-top:6px">' + flags.map(function (x) { return '<span class="flag">' + esc(x) + "</span>"; }).join("") + "</div>" : "";
-  // its appointments, worded like an external load's; a side on its own Load / Deliver half is left off, as on the driver's page
-  // (with extra stops, every stop is listed in order: bagStopPlace)
+  // What was typed for its pick and drop; a side on its own Load / Deliver half is left off, as on the driver's page. With extra stops,
+  // every stop is listed in order (bagStopPlace), whether or not anything is typed for it.
   var bst = o.route_mode === "custom" ? orderStops(o.id) : [], bn = { pickup: 0, delivery: 0 }, bt = routeCounts(o.id);
-  var apHtml = (bst.length ? bst.map(function (s) { return { w: s.stop_type === "pickup" ? "pick" : "drop", t: s.notes, at: bagStopPlace(o, s), n: bt[s.stop_type] > 1 ? " " + ++bn[s.stop_type] : "" }; })
+  var apHtml = (bst.length ? bst.map(function (s) { return { w: s.stop_type === "pickup" ? "pick" : "drop", t: s.notes, at: bagStopPlace(o, s, loc), n: bt[s.stop_type] > 1 ? " " + ++bn[s.stop_type] : "" }; })
     : ["pick", "drop"].map(function (w) { return { w: w, t: apptGet(o.id, w), n: "" }; })).map(function (a) {
     if ((!a.t && !a.at) || Object.keys(CELLS).some(function (k) { return dropOf(k) === o.id && legWhich(k) === a.w; })) return "";
-    return '<div class="ls"><b>' + (a.w === "pick" ? "PICK" : "DROP") + a.n + ":</b> " + esc(a.at || "") + (a.t ? ' <span class="appt">APPT ' + esc(a.t) + "</span>" : "") + "</div>";
+    return '<div class="ls"><b>' + (a.w === "pick" ? "PICK" : "DROP") + a.n + ":</b> " + esc(a.at || "") + stopInfoHtml(a.t) + "</div>";
   }).join("");
   if (apHtml) apHtml = '<div style="margin-top:6px">' + apHtml + "</div>";
-  return { html: esc(text).replace(/(\b07-\d{4}-\d{4}\b)/g, "<b>$1</b>") + apHtml + flagHtml,
-    color: loc ? (DV_LEGEND[(loc.timing_window || "") + "|" + !!loc.is_umatilla] || null) : null };
+  return { html: tagsHtml(chipTags(o)) + '<div class="bagtop"><b>' + esc(o.customer_name || "(no customer)") + "</b>" + (bagCity(o) ? "<br>" + esc(bagCity(o)) : "") + (o.pallet_count ? "<br>" + esc(o.pallet_count) + " PAL" : "") + "</div>" + apHtml,
+    color: solidColor(designationColor(o), themeIsDark()) || null };   // solid, so it matches the Scheduler on this lighter background
 }
 // A stop on a bag (07) order with extra stops, as the driver reads it: a store on the order's paperwork is its name and city; any other place
 // gets its address and phone too; a pick with no place is the bag plant. The same words as driver.js bagStopText.
@@ -4284,7 +4287,7 @@ document.addEventListener("click", function (e) {
   document.body.style.overflow = "hidden";
 }, true);
 function dvStoreMapBtn(o) {
-  return dvMaps(o).map(function (m) { return '<button class="btn sm" data-smap-dv="' + o.id + '" data-smap-k="' + m.k + '">' + m.label + "</button>"; }).join("");
+  return dvMaps(o).map(function (m) { return '<button class="btn sm smap-btn" type="button" data-smap-dv="' + o.id + '" data-smap-k="' + m.k + '">' + m.label + "</button>"; }).join("");
 }
 function closeDvStoreMap() {
   var el = document.querySelector(".smap");
@@ -4310,102 +4313,61 @@ document.addEventListener("click", function (e) {
   if (e.target.closest && e.target.closest("[data-smap-close]")) { e.stopPropagation(); closeDvStoreMap(); }
 }, true);
 document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeDvStoreMap(); });
-function dvNum(o, val) {
-  return '<div class="dv-cell dv-num mono" data-oid="' + o.id + '" title="Open this load to edit">' + esc(val || "") + "</div>";
+/* One slot of a driver's tab, drawn as the card the driver gets on a phone or tablet (driver.js vDriverCards), and edited right here: drag the card,
+   click it to open the load, type in NOTE (the Dispatch Note), click a typed or empty box to write in it. */
+function dvCardHtml(key) {
+  var v = CELLS[key], truck = truckById(key.split("|")[0]), half = dropOf(key) && order(dropOf(key)), o = half || (v && v.oid ? order(v.oid) : null);
+  if (!half && cellIsOff(key)) return offTabCell(key, (v.text || "").trim() || "OFF", ' class="drv-card off off-hatch' + (offFill(v) ? " off-own" : "") + ' dv-cell dv-typed" data-key="' + key + '"');
+  if (!o) {
+    var typed = dvChip(null, v, truck), nf = (v && v.fmt) || {}, nums = [["PO / PU #", nf.pu], ["Delivery #", nf.del]].filter(function (f) { return f[1]; });
+    var fill = isHex(typed.color) ? ' style="background:' + typed.color + ";color:" + textOn(typed.color) + '"' : "";
+    if (!typed.html) return '<div class="drv-card slot-open dv-cell dv-typed" data-key="' + key + '" title="Click to write a note"' + fill + "></div>";
+    if (!nums.length) return '<div class="drv-card dvx-note-card dv-cell dv-typed" data-key="' + key + '" title="Click to edit"' + fill + ">" + typed.html + "</div>";
+    return '<div class="drv-card dv-cell dv-typed" data-key="' + key + '" title="Click to edit"><div class="load-txt' + (fill ? "" : " unfilled") + '"' + fill + ">" + typed.html + "</div>" + dvNumsHtml(nums) + "</div>";
+  }
+  var which = half ? legWhich(key) : "", ch = dvChip(o, v, truck, key.split("|")[1]), ext = isExt(o);   // isExt: a 12 load or Internal Freight (its PO / Instructions is the driver's PO / PU #)
+  var col = isHex(ch.color) ? ' style="background:' + ch.color + ";color:" + textOn(ch.color) + '"' : "";
+  return '<div class="drv-card dv-cell" data-key="' + key + '" draggable="true" ' + (half ? 'data-half="' + key + '" title="Click to open the load, drag to move this half"' : 'data-oid="' + o.id + '" data-from="' + key + '" title="Click to open the load, drag to move it"') + ">" +
+    '<div class="load-txt' + (col ? "" : " unfilled") + '"' + col + ">" + dvStoreMapBtn(o) + (half ? dvHalfHtml(o, key, which) : ch.html) + "</div>" +
+    // the load's Dispatch Note, typed right in the driver's NOTE line (on a half it only shows: it is edited on the load)
+    (half ? (o.driver_note ? '<div class="dvx-note dvx-note-card-line' + (ext && !o.is_transfer ? " strong" : "") + '"><b>NOTE:</b> ' + esc(o.driver_note) + "</div>" : "")
+      : '<div class="dvx-note dvx-note-card-line dv-noteline' + (ext && !o.is_transfer ? " strong" : "") + (o.driver_note ? "" : " none") + '"><b>NOTE:</b><textarea class="dv-note" rows="1" data-notekey="' + key + '" data-oid="' + o.id + '" placeholder="Dispatch note (drivers see no note)" aria-label="Dispatch note">' + esc(o.driver_note || "") + "</textarea></div>") +
+    dvNumsHtml([["Rexius Order #", o.rexius_order_no], ["PO / PU #", ext && o.po_number], ["Delivery #", ext && !o.is_transfer && o.delivery_number], ["Load #", ext && !o.is_transfer && o.broker_load_no]].filter(function (f) { return f[1]; })) +
+    dvWhoHtml(o, which) +
+    '<div class="links"><button class="btn sm dv-dead" type="button" tabindex="-1" title="Drivers use this on their own page">Scan POD</button></div>' +
+    '<div class="drv-card-notes">' + (dvScanStatusHtml(o.id) ? '<div class="scan-row">' + dvScanStatusHtml(o.id) + "</div>" : "") + dvDriverNotesHtml(o.id) + "</div></div>";
 }
+function dvNumsHtml(list) { return list.length ? "<dl>" + list.map(function (f) { return "<dt>" + f[0] + "</dt><dd>" + esc(f[1]) + "</dd>"; }).join("") + "</dl>" : ""; }
 // A half of a load with extra stops: every stop on its side, in order ("" for a normal pick and drop), as on the driver's page (sideLines).
 function sideLinesHtml(o, which) {
   var st = o.route_mode === "custom" ? orderStops(o.id).filter(function (s) { return (s.stop_type === "pickup") === (which === "pick"); }) : [], bag = o.kind === "internal" && !o.is_transfer;
   var store = bag && o.customer_party_id ? locFor(o.customer_party_id) : null;
   return st.map(function (s, i) {
     return "<b>" + (which === "pick" ? "PICK" : "DROP") + (st.length > 1 ? " " + (i + 1) : "") + ":</b> " +
-      (bag ? esc(bagStopPlace(o, s, store)) : esc(dvPlace(locById(s.location_id))) + dvPhone(o, s.location_id)) + (s.notes ? ' <span class="appt">APPT ' + esc(s.notes) + "</span>" : "");
+      (bag ? esc(bagStopPlace(o, s, store)) : esc(dvPlace(locById(s.location_id))) + dvPhone(o, s.location_id)) + stopInfoHtml(s.notes);
   }).join("<br>");
 }
-function dvSlotCellsHtml(key) {
-  var dro = dropOf(key) && order(dropOf(key));
-  if (dro) {   // a drop day: the drop card the driver gets, and the load's numbers (edited on the load)
-    var dwh = legWhich(key), dp = legPlace(dro, dwh), dsc = [dp.city, dp.state].filter(Boolean).join(", "), dap = legApptText(dro, dwh), dbag = dro.kind === "internal" && !dro.is_transfer, dmore = sideLinesHtml(dro, dwh);
-    return '<div class="dv-cell" data-key="' + key + '" draggable="true" data-half="' + key + '" style="cursor:grab" title="Drag to move this half"><div class="load-txt unfilled">' + (String(CELLS[key].text || "").trim() ? '<div class="drop-note">' + esc(CELLS[key].text) + "</div>" : "") +
-      '<span class="drop-tag">' + legTag(legWhich(key)) + "</span>" + (dro.is_transfer ? "" : "<b>Broker/Customer:</b> ") + esc(dwh === "pick" && dbag ? String(dropWho(dro)).toUpperCase() : dropWho(dro)) + "<br>" +
-      (dmore ? (dbag ? "<b>" + esc(dro.rexius_order_no || "no order #") + "</b><br>" : "") + dmore : dwh === "pick" && dbag ? "<b>" + esc(dro.rexius_order_no || "no order #") + "</b>" + (dap ? '<br><b>PICK:</b> <span class="appt">APPT ' + esc(dap) + "</span>" : "") :   // a bag order loads at the plant: its number and its appointment, no PICK place
-      "<b>" + (dwh === "pick" ? "PICK:" : "DROP:") + "</b> " + esc([dp.name, dp.address, dsc].filter(Boolean).join(", ") || "(not set on the load)") +
-      dvPhone(dro, dp.id) + (dap ? ' <span class="appt">APPT ' + esc(dap) + "</span>" : "")) +
-      '<div class="chip-scan"><button class="btn sm dv-dead" tabindex="-1" title="Drivers use this on their own page">Scan POD</button>' + dvScanStatusHtml(dro.id) + "</div></div></div>" +
-      dvNum(dro, dro.rexius_order_no) + '<div class="dv-cell">' + esc(dro.driver_note || "") + "</div>" +
-      dvNum(dro, isExt(dro) ? dro.po_number : "") + dvNum(dro, isExt(dro) ? dro.delivery_number : "") + dvNum(dro, isExt(dro) ? dro.broker_load_no : "") +
-      '<div class="dv-cell">' + dvDriverNotesHtml(dro.id) + "</div>";
-  }
-  var v = CELLS[key], o = v && v.oid ? order(v.oid) : null, truck = truckById(key.split("|")[0]);
-  var ch = dvChip(o, v, truck, key.split("|")[1]);
-  var chipBody = ch.html ? '<div class="load-txt' + (ch.color ? "" : " unfilled") + '"' +
-    (isHex(ch.color) ? ' style="background:' + ch.color + ";color:" + textOn(ch.color) + '"' : "") + ">" + ch.html +
-    (o && o.is_transfer && dvMaps(o).length ? '<div class="chip-scan">' + dvStoreMapBtn(o) + "</div>" : "") +
-    (o && !o.is_transfer ? '<div class="chip-scan">' + dvStoreMapBtn(o) + '<button class="btn sm dv-dead" tabindex="-1" title="Drivers use this on their own page">Scan POD</button>' +
-      dvScanStatusHtml(o.id) + "</div>" : "") + "</div>" : "";
-  if (cellIsOff(key)) {
-    // one slot marked off: a striped row with OFF, the way the driver's own page shows it
-    var oh = '<div class="off-hatch"' + (offFill(v) ? ' style="background:' + offFill(v) + '"' : "") + "></div>";
-    return offTabCell(key, (v.text || "").trim() || "OFF", ' class="dv-cell dv-typed off-hatch" data-key="' + key + '"') + oh + oh + oh + oh + oh + oh;
-  }
-  if (!o) {
-    // A typed or empty slot is edited right in the chip cell (click it), the
-    // same text the Scheduler and Current Week edit.
-    return '<div class="dv-cell dv-typed" data-key="' + key + '" title="Click to write a note">' + chipBody + "</div>" +
-      "<div></div><div></div><div></div><div></div><div></div><div></div>";
-  }
-  var driverNoteInput = '<textarea class="dv-note" data-notekey="' + key + '" data-oid="' + o.id +
-    '" placeholder="Note">' + esc(o.driver_note || "") + "</textarea>";
-  // Exactly the driver's columns: Dispatch Notes is the order's note to the driver only (customer notes never go out),
-  // and Driver Notes lists what the driver sent (they have no Add Note button any more).
-  var dnotes = dvDriverNotesHtml(o.id);
-  return '<div class="dv-cell" data-key="' + key + '" draggable="true" data-oid="' + o.id + '" data-from="' + key +
-    '" style="cursor:grab">' + chipBody + "</div>" +
-    // The numbers come from the load itself: click one to open the load's side
-    // window, where they're edited (and reach drivers on the next push).
-    dvNum(o, o.rexius_order_no) +
-    '<div class="dv-cell">' + driverNoteInput + "</div>" +
-    dvNum(o, isExt(o) ? o.po_number : "") +
-    dvNum(o, isExt(o) ? o.delivery_number : "") +
-    dvNum(o, isExt(o) ? o.broker_load_no : "") +
-    '<div class="dv-cell">' + dnotes + "</div>";
+// The colored part of a Load or Deliver half on a driver's tab (driver.js dropCardHtml).
+function dvHalfHtml(o, key, which) {
+  var bag = o.kind === "internal" && !o.is_transfer, p = legPlace(o, which), ap = legApptText(o, which), more = sideLinesHtml(o, which), side = "<b>" + (which === "pick" ? "PICK:" : "DROP:") + "</b>";
+  var at = more || (bag ? (ap ? side + stopInfoHtml(ap) : "") : side + " " + esc(dvPlace(p) || "(not set on the load)") + dvPhone(o, p.id) + stopInfoHtml(ap));
+  return (String(CELLS[key].text || "").trim() ? '<div class="drop-note">' + esc(CELLS[key].text) + "</div>" : "") +
+    (bag ? ckHalfHtml(which, dropWho(o), chipTags(o, which)) : tagsHtml(chipTags(o, which), which) + (o.is_transfer ? '<div class="ls">' + esc(dropWho(o)) + "</div>" : "")) +
+    (at ? '<div class="ls">' + at + "</div>" : "");
 }
-/* Repaints one Driver Tabs slot in place after its data changes (drag-drop
-   move, note save) — finds the slot's Load cell by data-key, then swaps it
-   and its 6 known siblings (Notes/PO-PU#/Delivery#/Store Maps/Pickup/Drop,
-   in that fixed order, D185) for freshly built ones. Returns false if the
-   slot isn't currently on screen (a different truck tab is showing), so
-   callers can fall back. */
+// A slot with its AM / MID AM / PM label at the left, as on the driver's page.
+function dvSlotHtml(key, label) { return '<div class="slot-row dv-slot" data-dvslot="' + key + '"><div class="slot-lbl">' + label + "</div>" + dvCardHtml(key) + "</div>"; }
+/* Repaints one Driver Tabs slot in place after its data changes (a move, a note saved). Returns false if the slot isn't on screen
+   (a different truck's tab is showing), so callers can fall back. */
 function repaintDvSlot(key) {
-  var loadEl = document.querySelector('.dv-cell[data-key="' + CSS.escape(key) + '"]');
-  if (!loadEl) return false;
-  var temp = document.createElement("div");
-  temp.innerHTML = dvSlotCellsHtml(key);
-  var newEls = [].slice.call(temp.children);
-  var oldEls = [loadEl], cur = loadEl;
-  for (var i = 1; i < newEls.length; i++) { cur = cur.nextElementSibling; if (!cur) return false; oldEls.push(cur); }
-  oldEls.forEach(function (old, idx) { old.replaceWith(newEls[idx]); });
+  var el = document.querySelector('.dv-slot[data-dvslot="' + CSS.escape(key) + '"]'); if (!el) return false;
+  var tmp = document.createElement("div"); tmp.innerHTML = dvCardHtml(key);
+  el.replaceChild(tmp.firstChild, el.lastElementChild);
   return true;
 }
-/* Driver Tabs — an editable view onto a single driver's real Google Sheets
-   tab (D137), column-for-column: DATE | {driver name} | NOTES | PO/PU# |
-   DELIVERY# | STORE MAPS | PICKUP | DROP, matching push-driver-tabs' own
-   B:I layout letter-for-letter (D185 — Nate: "whatever i edit inside of
-   the driver tabs on the dash i can just directly push to the sheet and
-   its perfect all of its in the same spots"; the view had drifted out of
-   sync with D178–D183's column changes — PO#/Delivery# didn't exist here
-   at all, and Pickup/Drop sat where PO#/Delivery# now live on the real
-   sheet). The Load column renders the actual scheduler chip (D140 — was
-   raw ported text before, which looked and read nothing like the same
-   load's chip everywhere else in the app); Notes edits the order's
-   driver_note, the one note that's actually pushed to the driver's Sheets
-   tab (D140 — was the load's own notes field before, a third,
-   since-retired note concept nobody could tell apart from the other two).
-   PO/PU# and Delivery# edit the same `po_number`/`delivery_number` fields
-   `_driver_week_payload` reads for columns E/F — external orders only,
-   same gate the payload itself uses. Bypasses .pad (05-settings-nav-
-   search.js) the same way Current Week does, so the header is pixel-
-   identical between the two views. */
+/* Driver Tabs: one truck's tab exactly as its driver sees it on a phone or tablet (they never use a computer, so there is no wide version:
+   the owner's call, 2026-12-31), and editable: every change is the load's own, so it shows everywhere. Bypasses .pad (05-settings-nav-search.js)
+   the same way Current Week does, so the header is pixel-identical between the two views. */
 function vDriverView() {
   /* Truck picker (D116), not driver — one tab per truck (Fleet's sort_order),
      linked to the same entity the Scheduler and the real Google Sheets driver
@@ -4437,36 +4399,33 @@ function vDriverView() {
         esc(dFirst(t.driver_name) || "Unassigned") + '<span class="trk">' + esc(t.number) + "</span></button>";
     }).join("") + "</nav></div>";
   var dvTruck = truckById(DRIVER_VIEW);
-  // The same columns, in the same order, as a driver's own tab.
-  h += '<div class="driver-app dv-embed"><div class="dv">' +
-    '<div class="hd">' + esc((dvTruck && dFirst(dvTruck.driver_name)) || "Load") + '</div><div class="hd">Rexius Order #</div>' +
-    '<div class="hd">Dispatch Notes</div><div class="hd">PO / PU #</div><div class="hd">Delivery #</div>' +
-    '<div class="hd">Load #</div><div class="hd">Driver Notes</div>';
-  if (!dvTruck) return h + "</div></div></div>";
+  if (!dvTruck) return h + "</div>";
+  h += '<div class="driver-app dv-embed"><div class="drv-pad"><div class="drv-days">';
   var dates = currentWeekDates(pubDaysFor(dvTruck.id));   // their own number of days when Publish settings gives them one
-  // Every slot renders (an empty slot is still a drop target), with a day bar
-  // between days exactly like the driver's page.
-  for (var i = 0; i < dates.length; i++) {
-    var day = dates[i], ds = iso(day);
-    h += '<div class="day-bar' + (ds === TODAY ? " today" : "") + '" id="d-' + ds + '"><span class="dwk">' + DOW[day.getUTCDay()] +
-      '</span><span class="dnum">' + isoToMdy(ds) + "</span>" + (holidayOf(ds) ? '<span class="holiday-tag">' + esc(holidayOf(ds)) + "</span>" : "") + (ds === TODAY ? '<span class="today-tag">Today</span>' : "") +
+  var slotNm = function (i, n) { return window.Dept12SlotName ? window.Dept12SlotName(i, n) : ""; };
+  var head = function (day, ds, tag) {
+    return '<div class="dvx-wrap"><section class="drv-day"><div class="drv-day-hd" id="d-' + ds + '"><span class="dwk">' + DOW[day.getUTCDay()] + '</span><span class="dnum">' + (+ds.slice(5, 7)) + "/" + ds.slice(8, 10) + "</span>" +
+      (ds === TODAY ? '<span class="today-tag">Today</span>' : "") + (holidayOf(ds) ? '<span class="holiday-tag">' + esc(holidayOf(ds)) + "</span>" : "") + (tag || "") +
       (dayNote(ds) && dayNote(ds).driver_text ? '<div class="day-note">' + esc(dayNote(ds).driver_text) + "</div>" : "") + "</div>";
-    if (OFFDAYS[dvTruck.id + "|" + ds]) {   // a day off: every row of the day says OFF (or PTO, ...), each under its own time label
-      for (var so = 1, nO = Math.max(3, DAYSLOT[ds] || 0); so <= nO; so++) h += offTabCell(cellKey(dvTruck.id, ds, so), dayOffWord(dvTruck.id + "|" + ds), ' class="off-cell off-hatch" data-slot="' + (window.Dept12SlotName ? window.Dept12SlotName(so - 1, nO) : "") + '"');
-      continue;
+  };
+  // Every slot shows (an empty one is still a place to drop a load): 3 rows, or as many as the day has on the Scheduler.
+  dates.forEach(function (day) {
+    var ds = iso(day), n = Math.max(3, DAYSLOT[ds] || 0), off = OFFDAYS[dvTruck.id + "|" + ds];
+    h += head(day, ds);
+    for (var s = 1; s <= n; s++) {
+      var k = cellKey(dvTruck.id, ds, s);
+      h += off ? '<div class="slot-row"><div class="slot-lbl">' + slotNm(s - 1, n) + "</div>" + offTabCell(k, dayOffWord(dvTruck.id + "|" + ds), ' class="drv-card off off-hatch' + (offFill(CELLS[k]) ? " off-own" : "") + '"') + "</div>" : dvSlotHtml(k, slotNm(s - 1, n));
     }
-    // 3 rows, or as many as the day has on the Scheduler (a 4th row shows here and on the driver's own page).
-    for (var s = 1, nS = Math.max(3, DAYSLOT[ds] || 0); s <= nS; s++) h += dvSlotCellsHtml(cellKey(dvTruck.id, ds, s));
-  }
+    h += "</section></div>";
+  });
   // Loads that go out early: picked up (a Load half) in these days, sitting on a later day. That day shows with only that load.
   var ahead = aheadForWindow(dates.map(function (x) { return iso(x); }))[dvTruck.id] || {};
   Object.keys(ahead).sort().forEach(function (ads) {
-    var ad = new Date(ads + "T00:00:00Z");
-    h += '<div class="day-bar" id="d-' + ads + '"><span class="dwk">' + DOW[ad.getUTCDay()] + '</span><span class="dnum">' + isoToMdy(ads) +
-      '</span><span class="holiday-tag" title="This day is past what drivers see, but this load is picked up before then, so it goes out with Publish">Goes out with its pickup</span></div>';
-    Object.keys(ahead[ads]).sort(function (a, b) { return a - b; }).forEach(function (sl) { h += dvSlotCellsHtml(cellKey(dvTruck.id, ads, +sl)); });
+    h += head(new Date(ads + "T00:00:00Z"), ads, '<span class="holiday-tag" title="This day is past what drivers see, but this load is picked up before then, so it goes out with Publish">Goes out with its pickup</span>');
+    Object.keys(ahead[ads]).sort(function (a, b) { return a - b; }).forEach(function (sl) { h += dvSlotHtml(cellKey(dvTruck.id, ads, +sl), slotNm(+sl - 1, Math.max(3, DAYSLOT[ads] || 0))); });
+    h += "</section></div>";
   });
-  h += "</div></div></div>";
+  h += "</div></div></div></div>";
   return h;
 }
 /* ═══ 04b-orders ═══ the three order trackers (External Orders, Bag Orders, Internal Freight) and the Billing page ═══ */
@@ -7324,16 +7283,16 @@ function prefBtn(key, val, label) {
 function schedulerSizingHtml() {
   var chip1 =
     '<div class="chip" style="--edge:#2F5D8C" draggable="false">' +
+      '<div class="tags"><span class="flag">EARLY</span><span class="flag">FORKLIFT</span></div>' +
       '<div class="who">SAMPLE CUSTOMER CO</div>' +
-      '<div class="meta"><span>24 PAL · Sample Order</span></div>' +
-      '<div class="flags"><span class="flag">EARLY</span><span class="flag">FORKLIFT</span></div>' +
+      '<div class="ck-no"><b>Sample Order</b><span>24-PAL</span></div>' +
       '<div class="note">' + NOTEPAD_ICON + 'Call ahead before delivery</div>' +
     "</div>";
   var chip2 =
     '<div class="chip filled" style="--edge:#3F7D3A;background:#3F7D3A;color:#fff" draggable="false">' +
+      '<div class="tags"><span class="flag">ANYTIME</span></div>' +
       '<div class="who">SAMPLE FLOWERS INC</div>' +
-      '<div class="meta"><span>18 PAL · Sample Order</span></div>' +
-      '<div class="flags"><span class="flag">ANYTIME</span></div>' +
+      '<div class="ck-no"><b>Sample Order</b><span>18-PAL</span></div>' +
       '<div class="dnote">&#9998; Dock 3, ask for Mike</div>' +
     "</div>";
   return '<section class="set-card set-wide"><div class="set-title"><div><div class="set-h">Scheduler sizing</div>' +
@@ -8758,7 +8717,7 @@ function routeSectionHtml(o, sug, locked, opts) {
   // another cell, or click the row number, to select several and copy them all. Typing in Name, Address or Phone (no place
   // yet) searches the Pick/Drop List by that.
   var h = '<div class="grid-wrap route-wrap"><table class="data route-tbl" data-rtoid="' + oid + '"><thead><tr><th class="rowgut-h" style="width:26px">#</th>' +
-    '<th style="width:54px">Type</th><th>Place</th><th class="rt-phone-h" style="width:112px">Phone</th><th style="width:21%">Appt</th></tr></thead><tbody>';
+    '<th style="width:54px">Type</th><th>Place</th><th class="rt-phone-h" style="width:112px">Phone</th><th style="width:21%" title="An appointment, or anything the driver should know at this stop. Drivers see it just as you type it">Stop Info</th></tr></thead><tbody>';
   stops.forEach(function (st, i) {
     var fb = !st.location_id && i === 1 && opts.dropFallback ? opts.dropFallback : null;
     var l = st.location_id ? locById(st.location_id) : fb, isP = st.stop_type === "pickup", lockType = i === 0 || locked || !!opts.simple;
@@ -8782,8 +8741,8 @@ function routeSectionHtml(o, sug, locked, opts) {
       '<td class="rt-phone" data-rtcol="1">' + (l ? '<input class="cell-i" type="text" maxlength="40" data-stopphone="' + i + '" data-locid="' + esc(l.id) +
         '" placeholder="Phone" value="' + esc(stopPhone(o, l.id)) + '" title="Saves to ' + esc(l.name) + ' on the Pick/Drop List">'
         : locCombo(oid, field, null, null, "phone")) + "</td>" +
-      '<td class="rt-appt" data-rtcol="2"><input class="cell-i' + (needAppt && !st.appt ? " appt-need" : "") + '" type="text" maxlength="120" data-stopappt="' + i + '" value="' + esc(st.appt || "") + '"' +
-        (needAppt ? ' placeholder="Required" title="' + esc(l.name + ": " + locApptNote(l)) + '"' : "") + ">" +
+      '<td class="rt-appt" data-rtcol="2"><input class="cell-i' + (needAppt && !st.appt ? " appt-need" : "") + '" type="text" maxlength="200" data-stopappt="' + i + '" value="' + esc(st.appt || "") + '"' +
+        (needAppt ? ' placeholder="Required"' : "") + (st.appt || needAppt ? ' title="' + esc(st.appt || l.name + ": " + locApptNote(l)) + '"' : "") + ">" +
         "</td></tr>";
   });
   h += "</tbody></table></div>";
@@ -10450,7 +10409,7 @@ function afStopInit(s, type) {
 // The Pickup / Drop block of a new order: the side window's stop list (same table, same Place cell), for an order not saved yet.
 function afStopsHtml(stops) {
   var h = '<div class="grid-wrap route-wrap"><table class="data route-tbl afr-tbl"><thead><tr><th class="rowgut-h" style="width:26px">#</th>' +
-    '<th style="width:54px">Type</th><th>Place</th><th class="rt-phone-h" style="width:112px">Phone</th><th style="width:21%">Appt</th></tr></thead><tbody>';
+    '<th style="width:54px">Type</th><th>Place</th><th class="rt-phone-h" style="width:112px">Phone</th><th style="width:21%">Stop Info</th></tr></thead><tbody>';
   stops.forEach(function (st, i) {
     var l = st.locId ? locById(st.locId) : null, isP = st.t === "pickup", need = locNeedsAppt(l), r = st.read;
     var readLines = !l && r ? [r.address, [[r.city, r.state].filter(Boolean).join(", "), r.zip].filter(Boolean).join(" ")].filter(Boolean).map(esc).join("<br>") : "";
@@ -12050,7 +12009,7 @@ document.addEventListener("click", function (e) {
      not a bare `[data-oid]` — the drawer's own carrier-name/location-combo
      inputs also carry data-oid, and a generic match would re-open the
      drawer that's already open around them while typing. */
-  var chip = e.target.closest(".chip[data-oid]") || e.target.closest(".dv-cell[data-oid]");
+  var chip = e.target.closest(".chip[data-oid]") || (!e.target.closest("textarea,button,a") && e.target.closest(".dv-cell[data-oid]"));   // a Driver Tabs card: typing its note or a button in it doesn't open the load
   if (chip) { openOrder(chip.dataset.oid); return; }
   /* Mileage/transfer cells are controls, including their empty padding. Clicking
      anywhere in one focuses its input instead of treating it as a row-open. */
@@ -17779,32 +17738,13 @@ function dropLabel(o, which) {
   var p = legPlace(o, which || "drop");
   return [p.name, [p.city, p.state].filter(Boolean).join(", ")].filter(Boolean).join(" · ") || dropWho(o);
 }
-// The numbers line, like a load chip's: Load # and Rexius Order on an external load, the order # on a bag order, IF # on internal freight.
-// One short line: "Load # · Rexius Order" on an external load (labels are in the tooltip and on the driver's card).
-function legNumsText(o) {
-  if (o.is_transfer) return "";   // Internal Freight: no number line (the IF # isn't needed here)
-  if (isExt(o)) return [o.rexius_order_no || "no order #", o.broker_load_no || "no load #"].join(" \u00b7 ");   // Rexius Order # first, like a full load
-  return o.rexius_order_no || "no order #";
-}
-// The arrow points at the full load: down when it is on a later day, up when it is on an earlier day, sideways on the same day.
-// None when the load isn't on the board (Staging). Worked out live, so moving the load flips it.
-function legArrow(oid, key) {
-  var at = placement()[oid]; if (!at || !key) return "";
-  var d0 = String(at).split("|")[1], d1 = String(key).split("|")[1];
-  return d0 > d1 ? "\u2193" : d0 < d1 ? "\u2191" : "";   // same day: no arrow
-}
 // The bottom half of the cell (whatever is typed in the cell shows above it). With `note`: one chip, the note inside on top,
-// the way drivers see it (Current Week). Same outline and color strip as a load chip, colored like the load would be in that
-// cell: an external load in the truck's driver color (the tint of a published load), a bag order or Internal Freight in its fill.
-/* One half chip everywhere (2026-12-11; the drivers' Current Week and the bag plant page draw the same one in driver.js):
-   line 1 the black LOAD / DELIVER tag, (dashboard only) an arrow toward the full load on another day, and the customer (Internal
-   Freight: its whole load name, wrapped); line 2 the place: where it loads, or where it delivers; line 3 (dashboard only) the numbers.
-   Compact: only as tall as its text. Until the publish compare confirms drivers have this exact half it is plain with a dashed
-   outline (any kind of load); then its color: external the driver color tint, bag orders and Internal Freight their own color. */
-function legPlaceName(o, which) {
-  var bc = bagCity(o); if (bc) return bc;   // a bag order: the store's city (its name is already on line 1), on a Load half too
-  var p = legPlace(o, which); return p.name || [p.city, p.state].filter(Boolean).join(", ");
-}
+// the way drivers see it (Current Week). Colored like the load would be in that cell: an external load in the truck's driver color (the tint
+// of a published load), a bag order or Internal Freight in its fill.
+/* One half chip everywhere (the drivers' Current Week and the bag plant page draw the same one in driver.js). A bag order: LOAD / DELIVER and
+   the store on one line, then its order # and pallets. A 12 load: the tag line, then the place and its city (no broker, no numbers). Internal
+   Freight: the tag, then its whole load name. Only as tall as its text. Until the publish compare confirms drivers have this exact half it is
+   plain with a dashed outline (any kind of load); then its color. */
 function dropChipHtml(o, note, key) {
   var which = key ? legWhich(key) : "drop", st, cls = "dropchip leg2" + (o.is_transfer ? " leg-xfer" : "");
   var t = key ? truckById(String(key).split("|")[0]) : null, dc = t && isHex(t.driver_color) ? t.driver_color : "";
@@ -17816,14 +17756,14 @@ function dropChipHtml(o, note, key) {
     var f = o.is_transfer ? transferChipColor(o) : designationColor(o), tc = isHex(f) ? textOn(f) : "";
     st = isHex(f) ? "--edge:color-mix(in srgb," + tc + " 45%,transparent);--hb:color-mix(in srgb," + f + " 55%,var(--ink));background:" + f + ";color:" + tc : "";
   }
-  var arrow = legArrow(o.id, key), place = legPlaceName(o, which), nums = legNumsText(o);
+  var bag = o.kind === "internal" && !o.is_transfer, lp = legPlace(o, which), body;
+  if (bag) body = ckHalfHtml(which, dropWho(o), chipTags(o, which)) + ckNumsHtml(o, true);
+  else if (o.is_transfer) body = tagsHtml(chipTags(o, which), which) + '<div class="ck-info">' + esc(dropWho(o)) + "</div>";
+  else body = tagsHtml(chipTags(o, which), which) + '<div class="ck-stops">' + (ckPlaceHtml(lp.name, lp.city, lp.state) || "<b>" + esc(dropWho(o)) + "</b>") + "</div>";   // no place yet: whose load it is
   return '<div class="' + cls + '" style="' + st + '"' + (key ? ' draggable="true" data-half="' + key + '"' : "") + ' title="' + (which === "pick" ? "Load (pickup) for " : "Deliver for ") + esc(orderLabel(o)) +
     (unpub ? ". Not published yet" : "") + '. Click to open the load, drag to move it, right-click for more">' +
     (note && String(note).trim() ? '<div class="drop-note">' + esc(note) + "</div>" : "") +
-    '<div class="leg-l1"><span class="drop-tag leg-tag">' + legTag(which) + "</span>" + (arrow ? '<span class="leg-arrow" aria-hidden="true">' + arrow + "</span>" : "") +
-      '<span class="leg-who">' + esc(dropWho(o)) + "</span></div>" +
-    (place ? '<div class="leg-place">' + esc(place) + "</div>" : "") +
-    (nums ? '<div class="meta leg-nums">' + (which === "pick" && o.kind === "internal" && !o.is_transfer ? "<b>" + esc(nums) + "</b>" : esc(nums)) + "</div>" : "") + "</div>";   // a bag order's Load: its number in bold
+    body + "</div>";
 }
 function dropCellFree(key) {
   var p = key.split("|"), cv = CELLS[key];

@@ -13,16 +13,6 @@
 "use strict";
 
 /* === Week payload (converted from payload.ts) ================================ */
-const LEGEND_COLORS = {
-  "early|false": "#D9EAD3",
-  // green  — Early Store
-  "anytime|false": "#FFF2CC",
-  // yellow — Anytime
-  "early|true": "#F1C232",
-  // dark yellow — Early EAST
-  "anytime|true": "#783F04"
-  // brown  — Anytime EAST
-};
 const TRUCK_OFF_COLOR = "#000000";
 const s = (v) => (v === null || v === void 0 ? "" : String(v)).trim();
 function pyRound(x) {
@@ -37,8 +27,7 @@ function fmtLocation(name, address, city, state, phone) {
 }
 function internalChipText(o, pallets = null) {
   const customer = o.customer_name || "(no customer)";
-  const citystate = [s(o.cust_city), s(o.cust_state)].filter(Boolean).join(" ");
-  const info = citystate + (o.cust_forklift ? " - " + o.cust_forklift : "");
+  const info = [s(o.cust_city), s(o.cust_state)].filter(Boolean).join(" ");   // the forklift is on the tag line
   let orderLine = o.rexius_order_no || "(no order #)";
   if (pallets !== null && pallets !== void 0) orderLine += ` - ${pallets} PAL`;
   return [customer, info.trim(), orderLine].filter(Boolean).join("\n");
@@ -88,6 +77,11 @@ function driverChipText(o, pallets, stops) {
   }
   return internalChipText(o, pallets);
 }
+// "1 pick · 3 drops" on a load with extra stops.
+function stopCount(stops) {
+  const p = stops.filter((x) => x.stop_type === "pickup").length, d = stops.length - p;
+  return `${p} pick${p === 1 ? "" : "s"} \u00B7 ${d} drop${d === 1 ? "" : "s"}`;
+}
 function currentWeekChipText(o, stops) {
   const loc = (name, city, state) => {
     const citystate = [s(city), s(state)].filter(Boolean).join(" ");
@@ -112,7 +106,7 @@ function currentWeekChipText(o, stops) {
     if (drop) stopLines.push("DROP: " + drop);
     return stopLines.length ? [header, stopLines.join("\n")].join("\n\n") : header;
   }
-  return internalChipText(o, o.pallet_count);
+  return internalChipText(o, o.pallet_count) + (o.route_mode === "custom" && stops.length ? "\n" + stopCount(stops) : "");
 }
 function lightenHex(h, whiteMix = 0.78) {
   let x = (h || "").replace(/^#+/, "");
@@ -126,7 +120,7 @@ function lightenHex(h, whiteMix = 0.78) {
 function chipFill(o, driverColor) {
   if (o.is_transfer) return o.transfer_department_color || null;
   if (o.kind === "external") return driverColor ? lightenHex(driverColor) : null;
-  return LEGEND_COLORS[`${o.cust_timing}|${!!o.cust_umatilla}`] || null;
+  return o.bag_color || null;   // a bag (07) order: its customer's designation color from the Database (set in push)
 }
 // OFF or PTO typed on its own marks that cell off (the dashboard draws it with the same test: 04-views.js cellIsOff).
 function offWord(t) { t = String(t == null ? "" : t).trim().toUpperCase(); return t === "OFF" || t === "PTO" ? t : ""; }
@@ -345,13 +339,35 @@ async function push(d, rpc) {
       });
     }
   }
+  // Bag (07) orders take the color set for their customer in the Database, the same one the Scheduler shows; the color key on the
+  // drivers' and bag plant pages goes out with them.
+  if (window.dept12BagColor && data && data.orders) data.orders.forEach(function (o) { if (o.kind === "internal" && !o.is_transfer) o.bag_color = window.dept12BagColor(o); });
   // Stops that are a customer's store: a bag order's paperwork has their address, so its driver tab shows only the name and city.
   if (window.dept12IsStore && data && data.stops) data.stops.forEach(function (s) { if (window.dept12IsStore(s.location_id)) s.store = true; });
-  return cleanPayload(buildPayload(dates, data));
+  var payload = buildPayload(dates, data);
+  payload.bag_key = window.dept12BagKey ? window.dept12BagKey() : [];
+  return cleanPayload(payload);
 }
 
 window.Dept12BuildSchedule = push;
 })();
+
+/* ── Is what was typed for a stop an appointment? (2026-12-31) ────────────────────────────────────────────
+   A stop's Stop Info box holds an appointment ("7am", "1/5 9-11"), or anything else the driver should know there ("gate code 4411",
+   "call 30 min out"). The APPT tag on a load is for the first kind only: a time, a window of hours or a date, or the word itself.
+   Numbers that belong to something else (a gate, dock or PO number, minutes, pallets, a phone) are ignored. All three pages use it. */
+window.Dept12ApptLike = function (text) {
+  var t = String(text == null ? "" : text).toLowerCase();
+  if (!t.trim()) return false;
+  if (/\bapp(ts?|ointments?)\b/.test(t)) return true;
+  if (/\bfcfs\b|first come/.test(t)) return false;                      // first come, first served: hours, not an appointment
+  t = t.replace(/\(?\b\d{3}\)?[-.\s]\d{3}[-.\s]\d{4}\b/g, " ")
+    .replace(/\b(gate|code|dock|door|bay|suite|ste|bldg|building|unit|po|pu|ref|load|exit|hwy|lane|row)\b[\s:#]*(code|number|no\.?|is)?[\s:#]*\w*\d\w*/g, " ").replace(/#\s*\w*\d\w*/g, " ")
+    .replace(/\b\d{1,3}\s*(-\s*\d{1,3}\s*)?(min|mins|minutes?|hrs?|hours?|pal|pallets?|ft|feet|miles?|mi|lbs?|straps?|tarps?)\b/g, " ");
+  return /\b\d{1,2}(:?\d{2})?\s*[ap]\.?m?\b/.test(t) || /\b\d{1,2}:\d{2}\b/.test(t) || /\bnoon\b|\bmidnight\b/.test(t) ||
+    /\b\d{1,2}\s*(-|\u2013|to)\s*\d{1,2}\b/.test(t) || /\b\d{1,2}\/\d{1,2}\b/.test(t) || /(\b(at|by|before|after)|@)\s*\d{1,2}\b/.test(t) ||
+    /^\s*\d{1,2}\s*$/.test(t) || /\b(0\d|1\d|2[0-3])[0-5]\d\b/.test(t);
+};
 
 /* ── Time of day on a day's rows (2026-12-18) ─────────────────────────────────────────────────────────────
    A day's rows read AM, MID AM, PM from the top; every row after the third is PM too (rows are only ever added at the
@@ -396,14 +412,6 @@ window.Dept12BuildSchedule = push;
         }).join("");
       });
       watch();
-      // 2. Driver Tabs on the dashboard: each row's first cell carries its name (drawn by CSS)
-      var count = {};
-      var cells = [].slice.call(document.querySelectorAll(".dv > .dv-cell[data-key]"));
-      cells.forEach(function (c) { var k = c.getAttribute("data-key").split("|"); count[k[0] + "|" + k[1]] = Math.max(count[k[0] + "|" + k[1]] || 0, +k[2] || 0); });
-      cells.forEach(function (c) {
-        var k = c.getAttribute("data-key").split("|"), nm = slotName((+k[2] || 1) - 1, count[k[0] + "|" + k[1]] || 3);
-        if (c.getAttribute("data-slot") !== nm) c.setAttribute("data-slot", nm);
-      });
     } finally { working = false; }
   }
   function soon() { clearTimeout(timer); timer = setTimeout(layout, 80); }
