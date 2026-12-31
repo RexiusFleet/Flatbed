@@ -579,9 +579,9 @@ body.driver-app:not(.drv-bagplant) .scan-big{min-height:56px;font-size:var(--fs-
 .load-txt .bagtop + div{margin-top:6px}
 body .drv-card .links .btn.btn.sm{min-height:40px;padding:6px 14px;font-size:var(--fs-btn);font-weight:700;display:inline-flex;align-items:center;border-radius:var(--r-md)}
 body .load-txt .btn.btn.sm.smap-btn,body .dv-embed .load-txt .btn.btn.sm{min-height:40px;padding:6px 14px;font-size:var(--fs-body);font-weight:700;display:inline-flex;align-items:center;border-radius:var(--r-md)}
-/* Bag plant page: the text on the load chips is 2px larger than on every other page (owner, 2026-12-31). Only the chips: the header, dates, driver names and
-   AM / PM labels are the usual sizes. Change a size at the top of this file and these follow. */
-body.drv-bagplant .chip{--fs-tag:11px;--fs-caption:calc(.625rem + 2px);--fs-label:calc(.6875rem + 2px);--fs-body-sm:calc(.78125rem + 2px);--fs-body:calc(.8125rem + 2px)}
+/* Bag plant page: the text on the 07 and Internal Freight chips is 2px larger than on every other page (owner, 2026-12-31): the loads the plant works on. The 12 load
+   chips (.xchip, full and halves), the header, dates, driver names and AM / PM labels are the usual sizes. Change a size at the top of this file and these follow. */
+body.drv-bagplant .chip:not(.xchip){--fs-tag:11px;--fs-caption:calc(.625rem + 2px);--fs-label:calc(.6875rem + 2px);--fs-body-sm:calc(.78125rem + 2px);--fs-body:calc(.8125rem + 2px)}
 body.drv-bagplant .slotrow td>.cell{max-height:calc(var(--row-h,84px) + 3.5rem)}
 body.drv-bagplant .slotrow .chip{max-height:calc(var(--row-h,84px) + 3rem)}
 body.drv-bagplant .chip .who.has-city{flex-wrap:wrap;column-gap:6px}   /* the store's number is never cut to fit its city: the city goes under it */
