@@ -3511,7 +3511,7 @@ function schedDay(ds) {
     cls: (ds === TODAY ? "today " : "") + (ds < TODAY ? "past " : "") + (collapsed ? "weekend-collapsed" : "slotrow"),
     head: '<td class="rowhd' + (dn ? " has-daynote" : "") +
       '" rowspan="' + slots + '" id="row-' + ds + '"' + (dn ? ' title="' + esc([dn.text, dn.driver_text ? "For drivers: " + dn.driver_text : ""].filter(Boolean).join("\n")) + '"' : "") +
-      '><span class="dwk">' + DOW[dow] + '</span><br><span class="dnum">' + (+ds.slice(5, 7)) + "/" + ds.slice(8) + '</span><br><span class="dfull">' + isoToMdy(ds) + "</span>" +   // M/DD big, like the drivers' and bag plant pages, and the full date small under it (owner, 2026-12-31)
+      '><span class="dwk">' + DOW[dow] + '</span><br><span class="dnum">' + ds.slice(8) + '</span><br><span class="dfull">' + isoToMdy(ds) + "</span>" +   // the day number big, the full date small under it (owner, 2026-12-31; Current Week has M/DD)
       (ds === TODAY ? '<br><span class="today-tag">Today</span>' : "") + holidayHtml(ds) +
       (dn && dn.text ? '<div class="daynote-txt">' + esc(dn.text) + '</div>' : "") +
       (dn && dn.driver_text ? '<div class="daynote-txt daynote-drv"><span>Drivers</span>' + esc(dn.driver_text) + '</div>' : "") + "</td>" };
