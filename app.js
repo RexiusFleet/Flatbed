@@ -830,7 +830,7 @@ function navArrowShortcutAvailable(e, axis, allowShift) {
   if (active && (/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) || active.isContentEditable)) return false;
   // Just left a box or dropdown (Enter / Esc / a redraw): an arrow press then was meant for that box, not to switch pages.
   if (Date.now() - FIELD_LEFT_AT < 2000) return false;
-  if (document.querySelector("#modal.on,#viewer.on,#profile-menu,#palette,#ctxmenu,#rdx-add,#mot-cal,#sgn-pop,.act-pop")) return false;
+  if (document.querySelector("#modal.on,#viewer.on,#profile-menu,#palette,#ctxmenu,#rdx-add,#mot-cal,#sgn-pop,.act-pop,#nn-pop")) return false;
   if (e.defaultPrevented || (typeof RDX !== "undefined" && RDX.drag)) return false;
   if (!NAV.some(function (section) { return section.k === SEC; }) && SEC !== "settings") return false;
   if (axis === "section-ext") return navVisibleSections().length + (subsOf("settings").length ? 1 : 0) >= 2;
@@ -1750,9 +1750,11 @@ function chipTags(o, which) {
     loc && loc.timing_window ? String(loc.timing_window).toUpperCase() : "", forkFlag(loc)].filter(Boolean);
 }
 /* ── The chips' lines, as the owner laid them out in the chip builder (2026-12-31; text sizes in app.css, .ck-*). driver.js draws the same ones. ── */
-// A bag order's numbers: the order # in bold, then "24-PAL"; its extra stops, if any, under them.
-function ckNumsHtml(o, half) {
-  return '<div class="ck-no"><b class="nowrap">' + esc(o.rexius_order_no || "no order #") + "</b>" + (o.pallet_count ? "<span>" + esc(o.pallet_count) + "-PAL</span>" : "") + "</div>" +
+// The red NO ORDER # on the Scheduler sits right where the number goes (owner, 2026-12-31).
+var NO_NUM_TAG = '<span class="flag warn" title="No Rexius order number yet: type it in the list beside New Order, or open the load">NO ORDER #</span>';
+// A bag order's numbers: the order # in bold, then "24-PAL"; its extra stops, if any, under them. alert: the red NO ORDER # when it has none.
+function ckNumsHtml(o, half, alert) {
+  return '<div class="ck-no">' + (alert ? NO_NUM_TAG : '<b class="nowrap">' + esc(o.rexius_order_no || "no order #") + "</b>") + (o.pallet_count ? "<span>" + esc(o.pallet_count) + "-PAL</span>" : "") + "</div>" +
     (o.route_mode === "custom" && !half ? '<div class="ck-more">' + esc(routeCompactLabel(o)) + "</div>" : "");
 }
 // A place on a chip: its name in bold, then "City, ST" ("" when neither is known).
@@ -1763,6 +1765,10 @@ function ckPlaceHtml(name, city, state) {
 // A bag order's half: LOAD / DELIVER and the store on one line.
 function ckHalfHtml(which, name, tags) {
   return '<div class="tags ck-half"><span class="drop-tag">' + legTag(which) + '</span><b class="ck-store">' + esc(name) + "</b>" + (tags || []).map(function (x) { return '<span class="flag">' + esc(x) + "</span>"; }).join("") + "</div>";
+}
+// A bag order's full load on a driver's tab: the store, then its tags on the same line.
+function ckStoreTagsHtml(name, tags) {
+  return '<div class="tags ck-half"><b class="ck-store">' + esc(name) + "</b>" + tags.map(function (x) { return '<span class="flag">' + esc(x) + "</span>"; }).join("") + "</div>";
 }
 function tagsHtml(list, which, extra) {
   var h = (which ? '<span class="drop-tag">' + legTag(which) + "</span>" : "") + list.map(function (x) { return '<span class="flag">' + esc(x) + "</span>"; }).join("") + (extra || "");
@@ -1814,22 +1820,24 @@ function chipHtml(o, drag, extra, catColor, fmt, pushColor, pushed) {
          : tinted ? ";background:color-mix(in srgb," + fill + " 17%,var(--panel))" : "";
   var chipTitle = [ch.title, o.is_transfer ? o.po_number : "", ch.line].concat(ch.flags || []).concat(ch.pnote ? [ch.pnote] : []).concat(ch.note ? [ch.note] : [])
     .concat(dispatchNote ? [dispatchNote] : []).filter(Boolean).join(" · ");
-  var tags = tagsHtml(chipTags(o), "", ch.needsNumber ? '<span class="flag warn" title="No Rexius order number">NO ORDER #</span>' : "");
+  var tags = tagsHtml(chipTags(o));
   /* Under the name. A bag order: its order # and pallets. An external load: City → City in bold (what dispatch scans for), then the Rexius
      Order # and the Load #, each on its own line. Internal Freight: its department, then PO / Instructions (its side window); drivers get
      that one as their PO / PU #. */
-  var metaHtml = (o.kind === "internal" && !o.is_transfer) ? ckNumsHtml(o)
+  var metaHtml = (o.kind === "internal" && !o.is_transfer) ? ckNumsHtml(o, false, ch.needsNumber)
     : (isExt(o) && !o.is_transfer)
     ? '<div class="meta meta-2line meta-route">' + chipRouteHtml(ch.routeA, ch.routeB, ch.routeMore) + "</div>" +
-        '<div class="ck-ln nowrap" title="Rexius Order #">' + esc(o.rexius_order_no || "no order #") + "</div>" +
-        '<div class="ck-ln" title="Load #">' + esc(o.broker_load_no || "no load #") + "</div>"
+        '<div class="ck-ln nowrap"><i>Rexius Order #:</i> ' + (ch.needsNumber ? NO_NUM_TAG : esc(o.rexius_order_no || "none")) + "</div>" +
+        '<div class="ck-ln"><i>Load #:</i> ' + esc(o.broker_load_no || "none") + "</div>"
     : '<div class="ck-dept">' + esc(o.transfer_department_name || "(no department)") + "</div>" + (o.po_number ? '<div class="ck-ln">' + esc(o.po_number) + "</div>" : "");
   return '<div class="chip' + (filled ? " filled" : "") + (plainExt ? " xchip" : "") + (o.is_transfer ? " xfer" : "") + (tinted ? " tinted" : "") + '" style="--edge:' + edge + bg + '" draggable="' + (drag ? "true" : "false") +
     '" data-oid="' + o.id + '" title="' + esc(chipTitle) + '" ' + (extra || "") + ">" +
-    tags +
-    // a bag order: the store's city right of its name; a long name is cut short, the city never is
+    // a bag order: the store and its city (a long name is cut short, the city never is), its tags under them. A 12 load: its tags right of the
+    // broker, whose name is cut to make room. Internal Freight: tags, then its load info.
+    (o.is_transfer ? tags : "") + (plainExt ? '<div class="ck-top">' : "") +
     (ch.city ? '<div class="who has-city"' + (ws ? ' style="' + ws + '"' : "") + '><span class="nm">' + esc(ch.title) + '</span><span class="bag-city">' + esc(ch.city) + "</span></div>"
       : '<div class="who' + (plainExt ? " ck-bk" : "") + '"' + (ws ? ' style="' + ws + '"' : "") + ">" + esc(ch.title) + "</div>") +
+    (o.is_transfer ? "" : tags) + (plainExt ? "</div>" : "") +
     metaHtml +
     (ch.pnote ? '<div class="note pnote" title="Private note: only you see this">' + NOTEPAD_ICON + esc(ch.pnote) + "</div>" : "") +
     (ch.note ? '<div class="note">' + NOTEPAD_ICON + esc(ch.note) + "</div>" : "") +
@@ -3457,8 +3465,8 @@ function drvCwChipHtml(o, key) {
   var d = dvChip(o, null, truck, null), fill = isHex(d.color) ? d.color : "", bag = !o.is_transfer;
   var note = o.driver_note && !(o.is_transfer && !o.notes) ? '<div class="dnote">&#9998; ' + esc(o.driver_note) + "</div>" : "";
   return wrap(fill ? " filled" : "", fill ? "--edge:" + fill + ";background:" + fill + ";color:" + textOn(fill) : "--edge:var(--rule-2)",
-    tagsHtml(chipTags(o)) + (bag ? '<div class="who has-city"><span class="nm">' + esc(o.customer_name || "(no customer)") + '</span><span class="bag-city">' + esc(bagCity(o)) + "</span></div>" + ckNumsHtml(o)
-      : '<div class="ck-info">' + esc(o.notes || o.driver_note || "(no load info)") + "</div>") + note);
+    (bag ? '<div class="who has-city"><span class="nm">' + esc(o.customer_name || "(no customer)") + '</span><span class="bag-city">' + esc(bagCity(o)) + "</span></div>" + tagsHtml(chipTags(o)) + ckNumsHtml(o)
+      : tagsHtml(chipTags(o)) + '<div class="ck-info">' + esc(o.notes || o.driver_note || "(no load info)") + "</div>") + note);
 }
 /* ── Rolling calendar (D53) ──────────────────────────────────────────────────
    The Scheduler is no longer one fixed year — it renders a moving window of
@@ -4202,8 +4210,13 @@ function dvChip(o, v, truck, day) {
     return '<div class="ls"><b>' + (a.w === "pick" ? "PICK" : "DROP") + a.n + ":</b> " + esc(a.at || "") + stopInfoHtml(a.t) + "</div>";
   }).join("");
   if (apHtml) apHtml = '<div style="margin-top:6px">' + apHtml + "</div>";
-  return { html: tagsHtml(chipTags(o)) + '<div class="bagtop"><b>' + esc(o.customer_name || "(no customer)") + "</b>" + (bagCity(o) ? "<br>" + esc(bagCity(o)) : "") + (o.pallet_count ? "<br>" + esc(o.pallet_count) + " PAL" : "") + "</div>" + apHtml,
+  return { html: ckStoreTagsHtml(o.customer_name || "(no customer)", chipTags(o)) + bagUnderHtml(o) + apHtml,
     color: solidColor(designationColor(o), themeIsDark()) || null };   // solid, so it matches the Scheduler on this lighter background
+}
+// A bag order's city and pallets, under its store on a driver's tab (full loads and Load halves).
+function bagUnderHtml(o) {
+  var l = [bagCity(o) ? esc(bagCity(o)) : "", o.pallet_count ? esc(o.pallet_count) + " PAL" : ""].filter(Boolean).join("<br>");
+  return l ? '<div class="bagtop">' + l + "</div>" : "";
 }
 // A stop on a bag (07) order with extra stops, as the driver reads it: a store on the order's paperwork is its name and city; any other place
 // gets its address and phone too; a pick with no place is the bag plant. The same words as driver.js bagStopText.
@@ -4352,7 +4365,7 @@ function dvHalfHtml(o, key, which) {
   var bag = o.kind === "internal" && !o.is_transfer, p = legPlace(o, which), ap = legApptText(o, which), more = sideLinesHtml(o, which), side = "<b>" + (which === "pick" ? "PICK:" : "DROP:") + "</b>";
   var at = more || (bag ? (ap ? side + stopInfoHtml(ap) : "") : side + " " + esc(dvPlace(p) || "(not set on the load)") + dvPhone(o, p.id) + stopInfoHtml(ap));
   return (String(CELLS[key].text || "").trim() ? '<div class="drop-note">' + esc(CELLS[key].text) + "</div>" : "") +
-    (bag ? ckHalfHtml(which, dropWho(o), chipTags(o, which)) : tagsHtml(chipTags(o, which), which) + (o.is_transfer ? '<div class="ls">' + esc(dropWho(o)) + "</div>" : "")) +
+    (bag ? ckHalfHtml(which, dropWho(o), chipTags(o, which)) + (which === "pick" ? bagUnderHtml(o) : "") : tagsHtml(chipTags(o, which), which) + (o.is_transfer ? '<div class="ls">' + esc(dropWho(o)) + "</div>" : "")) +
     (at ? '<div class="ls">' + at + "</div>" : "");
 }
 // A slot with its AM / MID AM / PM label at the left, as on the driver's page.
@@ -7283,15 +7296,15 @@ function prefBtn(key, val, label) {
 function schedulerSizingHtml() {
   var chip1 =
     '<div class="chip" style="--edge:#2F5D8C" draggable="false">' +
-      '<div class="tags"><span class="flag">EARLY</span><span class="flag">FORKLIFT</span></div>' +
       '<div class="who">SAMPLE CUSTOMER CO</div>' +
+      '<div class="tags"><span class="flag">EARLY</span><span class="flag">FORKLIFT</span></div>' +
       '<div class="ck-no"><b>Sample Order</b><span>24-PAL</span></div>' +
       '<div class="note">' + NOTEPAD_ICON + 'Call ahead before delivery</div>' +
     "</div>";
   var chip2 =
     '<div class="chip filled" style="--edge:#3F7D3A;background:#3F7D3A;color:#fff" draggable="false">' +
-      '<div class="tags"><span class="flag">ANYTIME</span></div>' +
       '<div class="who">SAMPLE FLOWERS INC</div>' +
+      '<div class="tags"><span class="flag">ANYTIME</span></div>' +
       '<div class="ck-no"><b>Sample Order</b><span>18-PAL</span></div>' +
       '<div class="dnote">&#9998; Dock 3, ask for Mike</div>' +
     "</div>";
@@ -8069,7 +8082,7 @@ function renderPage() {
   var openSuggest = document.getElementById("loc-suggest-portal");
   if (openSuggest) openSuggest.style.display = "none";
   $("#conn").textContent = "";
-  syncHeaderSeen();
+  syncHeaderSeen(); noNumSync();
   // The persistent top-level .sections/.subs bars are retired (D200). The
   // sidebar owns section navigation. Database and Settings use in-page tabs.
   renderSideNav();
@@ -11801,6 +11814,81 @@ function groupMerge() {
     askMarkBilled(os.map(function (o) { return o.id; }));
   }).catch(function (e) { toast("Group merge failed: " + e.message, true); });
 }
+/* ── Orders with no Rexius order number (2026-12-31, the owner's ask) ──
+   A button right of New Order with how many there are; it opens a list with a box on each to type the number in. The boxes are ordinary order
+   boxes (data-oedit), so dashes, saving, Undo and the chip on the Scheduler work as they do everywhere else. The button is gone when none are left.
+   Listed: every order with no number that is on the Scheduler from 30 days back on (the ones whose chip says NO ORDER #), and any other that is still open.
+   Left out: Internal Freight (never has one), cancelled orders, and older ones already billed or brought over delivered from the old spreadsheets. */
+var NN = { open: false };
+function noNumNeeds(o) {
+  return !o.is_transfer && !String(o.rexius_order_no || "").trim() && o.stage !== "cancelled" && !isHistorical(o) && !sheetImportUnresolved(o);
+}
+function noNumList() {
+  var pm = placement(), from = iso(addDays(new Date(TODAY + "T00:00:00Z"), -30));
+  return orders().filter(function (o) {
+    if (!noNumNeeds(o)) return false;
+    return pm[o.id] && pm[o.id].split("|")[1] >= from || !(o.billed_date || (isSheetImport(o) && o.delivery_date));
+  }).map(function (o) {
+    var at = (pm[o.id] || "").split("|"), ds = at[1] || "", tk = ds ? truckById(at[0]) : null;
+    return { o: o, ds: ds, when: ds ? DOW[new Date(ds + "T00:00:00Z").getUTCDay()] + " " + isoToMdy(ds) + (tk ? " \u00b7 " + (dFirst(tk.driver_name) || "Truck " + tk.number) : "") : STAGED.indexOf(o.id) >= 0 ? "In Staging" : o.delivery_date ? "Delivered " + isoToMdy(String(o.delivery_date).slice(0, 10)) : "Not scheduled" };
+  }).sort(function (a, b) {   // today and later first, then the ones not on the Scheduler, then past days, latest first
+    var g = function (x) { return !x.ds ? 1 : x.ds >= TODAY ? 0 : 2; }, d = g(a) - g(b); if (d) return d;
+    return a.ds === b.ds ? 0 : (a.ds < b.ds) === (g(a) === 0) ? -1 : 1;
+  });
+}
+function noNumRowHtml(x) {
+  var o = x.o, bag = o.kind === "internal", ch = buildChip(o);
+  var what = bag ? [bagCity(o), o.pallet_count ? o.pallet_count + " PAL" : ""] : [ch.routeA !== "?" || ch.routeB !== "?" ? ch.routeA + " \u2192 " + ch.routeB : "", o.broker_load_no ? "Load # " + o.broker_load_no : ""];
+  if (!what.filter(Boolean).length && o.notes) what = [o.notes];   // nothing else to tell it by: the private note
+  var ph = bag ? formatOrderNumber(orderNumberSettings().internal_pattern || "07-{MM}{YY}-{####}", TODAY.slice(5, 7), String(YEAR), 1) : externalOrderPlaceholder();
+  return '<div class="nn-row" data-nn="' + o.id + '"><button type="button" class="nn-what" data-nnopen="' + o.id + '" title="Open this order"><b>' + esc(ch.title) + "</b><span>" +
+    esc([x.when].concat(what).filter(Boolean).join(" \u00b7 ")) + '</span></button><input class="nn-in" data-oedit="' + o.id + '" data-field="rexius_order_no" value="" placeholder="' + esc(ph) +
+    '" aria-label="Rexius order number for ' + esc(ch.title) + '" autocomplete="off" spellcheck="false" inputmode="numeric"><span class="nn-ok" aria-live="polite"></span></div>';
+}
+// Draws the button, and the list while it is open. A box being typed in is never redrawn: its row is only marked saved.
+function noNumSync() {
+  var w = $("#nn-wrap"); if (!w || !DB || !DB.orders) return;
+  var pop = $("#nn-pop"), list = noNumList(), n = list.length;
+  if (!NN.open) { w.innerHTML = n ? noNumBtnHtml(n) : ""; return; }
+  if (!pop) { w.innerHTML = noNumBtnHtml(n) + '<div class="nn-pop pop-in" id="nn-pop" role="dialog" aria-label="Orders with no order number"><div class="nn-hd">Orders With No Order #</div><div class="nn-list">' + list.map(noNumRowHtml).join("") + "</div></div>"; return; }
+  $("#hdr-nonum").outerHTML = noNumBtnHtml(n);
+  var box = pop.querySelector(".nn-list"), have = {};
+  [].forEach.call(box.children, function (row) {
+    var o = order(row.dataset.nn), inp = row.querySelector("input"), done = !o || !noNumNeeds(o); have[row.dataset.nn] = 1;
+    row.classList.toggle("ok", done); row.querySelector(".nn-ok").textContent = done ? "Saved" : "";
+    if (done) row.classList.remove("bad");
+    if (inp !== document.activeElement && done && o) inp.value = o.rexius_order_no || "";
+    else if (inp !== document.activeElement && !done && row.dataset.was) inp.value = "";   // Undo took the number away again
+    if (done) row.dataset.was = "1"; else delete row.dataset.was;
+  });
+  list.forEach(function (x) { if (!have[x.o.id]) box.insertAdjacentHTML("beforeend", noNumRowHtml(x)); });
+}
+function noNumBtnHtml(n) {
+  return '<button class="btn sm nn-btn" id="hdr-nonum" type="button" aria-expanded="' + NN.open + '" aria-haspopup="dialog" title="Orders that still need a Rexius order number"><span class="nn-lbl">No Order #</span><span class="nn-ct">' + n + "</span></button>";
+}
+function noNumClose(focus) {
+  if (!NN.open) return;
+  var a = document.activeElement; if (a && a.closest && a.closest("#nn-pop")) a.blur();   // saves what is typed in it
+  NN.open = false; noNumSync(); if (focus && $("#hdr-nonum")) $("#hdr-nonum").focus();
+}
+// What to say when an order number is refused: in words when it is already on another order.
+function orderNoError(err) { return /orders_solomon_unique|duplicate key/i.test(err.message) ? "That order number is already on another order" : err.message; }
+// A number that didn't save (already used, no connection): the box keeps it, outlined red, under the message that says why.
+function noNumFailed(oid) { var r = document.querySelector('.nn-row[data-nn="' + oid + '"]'); if (r) { r.classList.add("bad"); r.querySelector(".nn-ok").textContent = "Not saved"; } }
+document.addEventListener("click", function (e) {
+  if (!e.target.closest) return;
+  if (e.target.closest("#hdr-nonum")) { if (NN.open) { noNumClose(); return; } NN.open = true; noNumSync(); var f = $("#nn-pop .nn-in"); if (f) f.focus(); return; }
+  var op = e.target.closest("[data-nnopen]"); if (op) { var id = op.dataset.nnopen; noNumClose(); openOrder(id); return; }
+  if (NN.open && !e.target.closest("#nn-pop") && !e.target.closest("#toast")) noNumClose();
+});
+document.addEventListener("keydown", function (e) {
+  if (!NN.open) return;
+  if (e.key === "Escape" && !document.querySelector("#modal.on,#viewer.on")) { e.preventDefault(); e.stopPropagation(); noNumClose(true); return; }
+  var t = e.target; if (e.key !== "Enter" || !t.classList || !t.classList.contains("nn-in")) return;
+  e.preventDefault(); e.stopPropagation(); t.value = fmtOrderNo(t.value, orderNoKind(t));   // Enter: save and go to the next box
+  var all = [].slice.call(document.querySelectorAll("#nn-pop .nn-row:not(.ok) .nn-in")), next = all[all.indexOf(t) + 1];
+  if (next) next.focus(); else t.blur();
+}, true);
 /* A click on the dim area around a popup, the side window or the viewer closes it, but only when the press started AND ended there
    too: selecting text in a box and letting go outside the popup ends as a "click" on the dim area and must not close it. */
 var PRESS_TARGET = null, RELEASE_TARGET = null;
@@ -12848,7 +12936,8 @@ document.addEventListener("change", function (e) {
       histPush("edit " + ofield,
         function () { return orderFieldSet(ov.id, ofield, oprev); },
         function () { return orderFieldSet(ov.id, ofield, onext); });
-    }).catch(function (err) { toast(err.message, true); });
+      if (ofield === "rexius_order_no") noNumSync();
+    }).catch(function (err) { var no = ofield === "rexius_order_no"; toast(no ? orderNoError(err) : err.message, true); if (no) noNumFailed(ov.id); });
   }
   if (e.target.dataset && e.target.dataset.assignTruck) {
     api("assign-truck", { truck_id: e.target.dataset.assignTruck, driver_id: e.target.value || null })

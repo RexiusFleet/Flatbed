@@ -1045,7 +1045,8 @@ document.addEventListener("change", function (e) {
       histPush("edit " + ofield,
         function () { return orderFieldSet(ov.id, ofield, oprev); },
         function () { return orderFieldSet(ov.id, ofield, onext); });
-    }).catch(function (err) { toast(err.message, true); });
+      if (ofield === "rexius_order_no") noNumSync();
+    }).catch(function (err) { var no = ofield === "rexius_order_no"; toast(no ? orderNoError(err) : err.message, true); if (no) noNumFailed(ov.id); });
   }
   if (e.target.dataset && e.target.dataset.assignTruck) {
     api("assign-truck", { truck_id: e.target.dataset.assignTruck, driver_id: e.target.value || null })

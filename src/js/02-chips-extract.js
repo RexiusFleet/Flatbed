@@ -640,9 +640,11 @@ function chipTags(o, which) {
     loc && loc.timing_window ? String(loc.timing_window).toUpperCase() : "", forkFlag(loc)].filter(Boolean);
 }
 /* ── The chips' lines, as the owner laid them out in the chip builder (2026-12-31; text sizes in app.css, .ck-*). driver.js draws the same ones. ── */
-// A bag order's numbers: the order # in bold, then "24-PAL"; its extra stops, if any, under them.
-function ckNumsHtml(o, half) {
-  return '<div class="ck-no"><b class="nowrap">' + esc(o.rexius_order_no || "no order #") + "</b>" + (o.pallet_count ? "<span>" + esc(o.pallet_count) + "-PAL</span>" : "") + "</div>" +
+// The red NO ORDER # on the Scheduler sits right where the number goes (owner, 2026-12-31).
+var NO_NUM_TAG = '<span class="flag warn" title="No Rexius order number yet: type it in the list beside New Order, or open the load">NO ORDER #</span>';
+// A bag order's numbers: the order # in bold, then "24-PAL"; its extra stops, if any, under them. alert: the red NO ORDER # when it has none.
+function ckNumsHtml(o, half, alert) {
+  return '<div class="ck-no">' + (alert ? NO_NUM_TAG : '<b class="nowrap">' + esc(o.rexius_order_no || "no order #") + "</b>") + (o.pallet_count ? "<span>" + esc(o.pallet_count) + "-PAL</span>" : "") + "</div>" +
     (o.route_mode === "custom" && !half ? '<div class="ck-more">' + esc(routeCompactLabel(o)) + "</div>" : "");
 }
 // A place on a chip: its name in bold, then "City, ST" ("" when neither is known).
@@ -653,6 +655,10 @@ function ckPlaceHtml(name, city, state) {
 // A bag order's half: LOAD / DELIVER and the store on one line.
 function ckHalfHtml(which, name, tags) {
   return '<div class="tags ck-half"><span class="drop-tag">' + legTag(which) + '</span><b class="ck-store">' + esc(name) + "</b>" + (tags || []).map(function (x) { return '<span class="flag">' + esc(x) + "</span>"; }).join("") + "</div>";
+}
+// A bag order's full load on a driver's tab: the store, then its tags on the same line.
+function ckStoreTagsHtml(name, tags) {
+  return '<div class="tags ck-half"><b class="ck-store">' + esc(name) + "</b>" + tags.map(function (x) { return '<span class="flag">' + esc(x) + "</span>"; }).join("") + "</div>";
 }
 function tagsHtml(list, which, extra) {
   var h = (which ? '<span class="drop-tag">' + legTag(which) + "</span>" : "") + list.map(function (x) { return '<span class="flag">' + esc(x) + "</span>"; }).join("") + (extra || "");
@@ -704,22 +710,24 @@ function chipHtml(o, drag, extra, catColor, fmt, pushColor, pushed) {
          : tinted ? ";background:color-mix(in srgb," + fill + " 17%,var(--panel))" : "";
   var chipTitle = [ch.title, o.is_transfer ? o.po_number : "", ch.line].concat(ch.flags || []).concat(ch.pnote ? [ch.pnote] : []).concat(ch.note ? [ch.note] : [])
     .concat(dispatchNote ? [dispatchNote] : []).filter(Boolean).join(" · ");
-  var tags = tagsHtml(chipTags(o), "", ch.needsNumber ? '<span class="flag warn" title="No Rexius order number">NO ORDER #</span>' : "");
+  var tags = tagsHtml(chipTags(o));
   /* Under the name. A bag order: its order # and pallets. An external load: City → City in bold (what dispatch scans for), then the Rexius
      Order # and the Load #, each on its own line. Internal Freight: its department, then PO / Instructions (its side window); drivers get
      that one as their PO / PU #. */
-  var metaHtml = (o.kind === "internal" && !o.is_transfer) ? ckNumsHtml(o)
+  var metaHtml = (o.kind === "internal" && !o.is_transfer) ? ckNumsHtml(o, false, ch.needsNumber)
     : (isExt(o) && !o.is_transfer)
     ? '<div class="meta meta-2line meta-route">' + chipRouteHtml(ch.routeA, ch.routeB, ch.routeMore) + "</div>" +
-        '<div class="ck-ln nowrap" title="Rexius Order #">' + esc(o.rexius_order_no || "no order #") + "</div>" +
-        '<div class="ck-ln" title="Load #">' + esc(o.broker_load_no || "no load #") + "</div>"
+        '<div class="ck-ln nowrap"><i>Rexius Order #:</i> ' + (ch.needsNumber ? NO_NUM_TAG : esc(o.rexius_order_no || "none")) + "</div>" +
+        '<div class="ck-ln"><i>Load #:</i> ' + esc(o.broker_load_no || "none") + "</div>"
     : '<div class="ck-dept">' + esc(o.transfer_department_name || "(no department)") + "</div>" + (o.po_number ? '<div class="ck-ln">' + esc(o.po_number) + "</div>" : "");
   return '<div class="chip' + (filled ? " filled" : "") + (plainExt ? " xchip" : "") + (o.is_transfer ? " xfer" : "") + (tinted ? " tinted" : "") + '" style="--edge:' + edge + bg + '" draggable="' + (drag ? "true" : "false") +
     '" data-oid="' + o.id + '" title="' + esc(chipTitle) + '" ' + (extra || "") + ">" +
-    tags +
-    // a bag order: the store's city right of its name; a long name is cut short, the city never is
+    // a bag order: the store and its city (a long name is cut short, the city never is), its tags under them. A 12 load: its tags right of the
+    // broker, whose name is cut to make room. Internal Freight: tags, then its load info.
+    (o.is_transfer ? tags : "") + (plainExt ? '<div class="ck-top">' : "") +
     (ch.city ? '<div class="who has-city"' + (ws ? ' style="' + ws + '"' : "") + '><span class="nm">' + esc(ch.title) + '</span><span class="bag-city">' + esc(ch.city) + "</span></div>"
       : '<div class="who' + (plainExt ? " ck-bk" : "") + '"' + (ws ? ' style="' + ws + '"' : "") + ">" + esc(ch.title) + "</div>") +
+    (o.is_transfer ? "" : tags) + (plainExt ? "</div>" : "") +
     metaHtml +
     (ch.pnote ? '<div class="note pnote" title="Private note: only you see this">' + NOTEPAD_ICON + esc(ch.pnote) + "</div>" : "") +
     (ch.note ? '<div class="note">' + NOTEPAD_ICON + esc(ch.note) + "</div>" : "") +

@@ -663,9 +663,8 @@
             var ap = split[w] ? "" : apptLabel(o, w, key.split("|")[1]);
             return ap ? "<b>" + (w === "pick" ? "PICK:" : "DROP:") + "</b>" + apptTag(ap) : "";
         })) : "";
-        // a bag order: the store in bold, its city, its pallets
-        var top = o && o.kind === "internal" && !o.is_transfer ? '<div class="bagtop"><b>' + esc(o.customer_name || "(no customer)") + "</b>" + (bagCity(o) ? "<br>" + esc(bagCity(o)) : "") + (o.pallet_count ? "<br>" + esc(o.pallet_count) + " PAL" : "") + "</div>" : loadTextHtml(r.chip);
-        return tagsHtml(ordTags(o)) + top + (bagAp ? '<div style="margin-top:6px">' + bagAp + "</div>" : "");
+        // a bag order: the store in bold and its tags on one line, then its city and pallets
+        return (o && o.kind === "internal" && !o.is_transfer ? ckStoreTagsHtml(o.customer_name || "(no customer)", ordTags(o)) + bagUnderHtml(o) : tagsHtml(ordTags(o)) + loadTextHtml(r.chip)) + (bagAp ? '<div style="margin-top:6px">' + bagAp + "</div>" : "");
     }
     // A Deliver: what dispatch typed in the cell (if anything), then only where the load goes (the delivery, its phone and
     // appointment), and whose load it is.
@@ -708,7 +707,7 @@
         var which = S.dropKeys[key] === "pick" ? "pick" : "drop", day = key.split("|")[1], p = legInfo(o, which), more = sideLines(o, which);
         return '<div class="leg-card">' + (r && r.drop_note ? '<div class="drop-note">' + esc(r.drop_note) + "</div>" : "") +
             // a bag order: LOAD / DELIVER and the store on one line; anything else: the tag line (Internal Freight: then its load info; a 12 load goes straight to where)
-            (o.kind === "internal" && !o.is_transfer ? ckHalfHtml(which, legWho(o) || "—", ordTags(o, which, day)) : tagsHtml(ordTags(o, which, day), which)) +
+            (o.kind === "internal" && !o.is_transfer ? ckHalfHtml(which, legWho(o) || "—", ordTags(o, which, day)) + (which === "pick" ? bagUnderHtml(o) : "") : tagsHtml(ordTags(o, which, day), which)) +
             lsHtml([o.is_transfer ? esc(legWho(o)) : "",
                 // a bag (07) order: no PICK or DROP place (it loads at the plant, and the drop is on the paperwork), only what was typed for that side (its number is listed under the chip as Rexius Order #)
                 more.length ? more.join("<br>") : o.kind === "internal" && !o.is_transfer ? (legAppt(o, which, day) ? "<b>" + (which === "pick" ? "PICK:" : "DROP:") + "</b>" + apptTag(legAppt(o, which, day)) : "") :
@@ -998,6 +997,14 @@
         return '<div class="tags ck-half"><span class="drop-tag">' + (which === "pick" ? "LOAD" : "DELIVER") + '</span><b class="ck-store">' + esc(name) + "</b>" +
             (tags || []).map(function (x) { return '<span class="flag">' + esc(x) + "</span>"; }).join("") + "</div>";
     }
+    // A bag order's full load on a driver's tab: the store, then its tags on the same line; its city and pallets go under it (full loads and Load halves).
+    function ckStoreTagsHtml(name, tags) {
+        return '<div class="tags ck-half"><b class="ck-store">' + esc(name) + "</b>" + tags.map(function (x) { return '<span class="flag">' + esc(x) + "</span>"; }).join("") + "</div>";
+    }
+    function bagUnderHtml(o) {
+        var l = [bagCity(o) ? esc(bagCity(o)) : "", o.pallet_count ? esc(o.pallet_count) + " PAL" : ""].filter(Boolean).join("<br>");
+        return l ? '<div class="bagtop">' + l + "</div>" : "";
+    }
     function tagsHtml(list, which) {
         var h = (which ? '<span class="drop-tag">' + (which === "pick" ? "LOAD" : "DELIVER") + "</span>" : "") +
             list.map(function (x) { return '<span class="flag">' + esc(x) + "</span>"; }).join("");
@@ -1031,8 +1038,8 @@
         }
         var edge2 = r.color || (o.cust_timing === "early" ? "var(--early)" : "var(--anytime)");
         return '<div class="chip' + (r.color ? " filled" : "") + (o.is_transfer ? " xfer" : "") + (cls ? " " + cls : "") + '" style="--edge:' + edge2 + ";" + fillStyle(r.color) + '"' + (attrs || "") + ">" +
-            tags + (o.is_transfer ? '<div class="ck-info">' + esc(title) + "</div>"
-                : '<div class="who has-city"><span class="nm">' + esc(title) + '</span><span class="bag-city">' + esc(bagCity(o)) + "</span></div>" + ckNumsHtml(o)) + note + "</div>";
+            (o.is_transfer ? tags + '<div class="ck-info">' + esc(title) + "</div>"
+                : '<div class="who has-city"><span class="nm">' + esc(title) + '</span><span class="bag-city">' + esc(bagCity(o)) + "</span></div>" + tags + ckNumsHtml(o)) + note + "</div>";
     }
 
     /* Bag plant cell: a bag order (07-) is the whole point of this screen — its

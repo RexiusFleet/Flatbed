@@ -27,15 +27,15 @@ function prefBtn(key, val, label) {
 function schedulerSizingHtml() {
   var chip1 =
     '<div class="chip" style="--edge:#2F5D8C" draggable="false">' +
-      '<div class="tags"><span class="flag">EARLY</span><span class="flag">FORKLIFT</span></div>' +
       '<div class="who">SAMPLE CUSTOMER CO</div>' +
+      '<div class="tags"><span class="flag">EARLY</span><span class="flag">FORKLIFT</span></div>' +
       '<div class="ck-no"><b>Sample Order</b><span>24-PAL</span></div>' +
       '<div class="note">' + NOTEPAD_ICON + 'Call ahead before delivery</div>' +
     "</div>";
   var chip2 =
     '<div class="chip filled" style="--edge:#3F7D3A;background:#3F7D3A;color:#fff" draggable="false">' +
-      '<div class="tags"><span class="flag">ANYTIME</span></div>' +
       '<div class="who">SAMPLE FLOWERS INC</div>' +
+      '<div class="tags"><span class="flag">ANYTIME</span></div>' +
       '<div class="ck-no"><b>Sample Order</b><span>18-PAL</span></div>' +
       '<div class="dnote">&#9998; Dock 3, ask for Mike</div>' +
     "</div>";
@@ -813,7 +813,7 @@ function renderPage() {
   var openSuggest = document.getElementById("loc-suggest-portal");
   if (openSuggest) openSuggest.style.display = "none";
   $("#conn").textContent = "";
-  syncHeaderSeen();
+  syncHeaderSeen(); noNumSync();
   // The persistent top-level .sections/.subs bars are retired (D200). The
   // sidebar owns section navigation. Database and Settings use in-page tabs.
   renderSideNav();

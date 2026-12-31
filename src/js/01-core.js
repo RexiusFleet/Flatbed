@@ -824,7 +824,7 @@ function navArrowShortcutAvailable(e, axis, allowShift) {
   if (active && (/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) || active.isContentEditable)) return false;
   // Just left a box or dropdown (Enter / Esc / a redraw): an arrow press then was meant for that box, not to switch pages.
   if (Date.now() - FIELD_LEFT_AT < 2000) return false;
-  if (document.querySelector("#modal.on,#viewer.on,#profile-menu,#palette,#ctxmenu,#rdx-add,#mot-cal,#sgn-pop,.act-pop")) return false;
+  if (document.querySelector("#modal.on,#viewer.on,#profile-menu,#palette,#ctxmenu,#rdx-add,#mot-cal,#sgn-pop,.act-pop,#nn-pop")) return false;
   if (e.defaultPrevented || (typeof RDX !== "undefined" && RDX.drag)) return false;
   if (!NAV.some(function (section) { return section.k === SEC; }) && SEC !== "settings") return false;
   if (axis === "section-ext") return navVisibleSections().length + (subsOf("settings").length ? 1 : 0) >= 2;

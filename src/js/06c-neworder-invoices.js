@@ -630,3 +630,78 @@ function groupMerge() {
     askMarkBilled(os.map(function (o) { return o.id; }));
   }).catch(function (e) { toast("Group merge failed: " + e.message, true); });
 }
+/* ── Orders with no Rexius order number (2026-12-31, the owner's ask) ──
+   A button right of New Order with how many there are; it opens a list with a box on each to type the number in. The boxes are ordinary order
+   boxes (data-oedit), so dashes, saving, Undo and the chip on the Scheduler work as they do everywhere else. The button is gone when none are left.
+   Listed: every order with no number that is on the Scheduler from 30 days back on (the ones whose chip says NO ORDER #), and any other that is still open.
+   Left out: Internal Freight (never has one), cancelled orders, and older ones already billed or brought over delivered from the old spreadsheets. */
+var NN = { open: false };
+function noNumNeeds(o) {
+  return !o.is_transfer && !String(o.rexius_order_no || "").trim() && o.stage !== "cancelled" && !isHistorical(o) && !sheetImportUnresolved(o);
+}
+function noNumList() {
+  var pm = placement(), from = iso(addDays(new Date(TODAY + "T00:00:00Z"), -30));
+  return orders().filter(function (o) {
+    if (!noNumNeeds(o)) return false;
+    return pm[o.id] && pm[o.id].split("|")[1] >= from || !(o.billed_date || (isSheetImport(o) && o.delivery_date));
+  }).map(function (o) {
+    var at = (pm[o.id] || "").split("|"), ds = at[1] || "", tk = ds ? truckById(at[0]) : null;
+    return { o: o, ds: ds, when: ds ? DOW[new Date(ds + "T00:00:00Z").getUTCDay()] + " " + isoToMdy(ds) + (tk ? " \u00b7 " + (dFirst(tk.driver_name) || "Truck " + tk.number) : "") : STAGED.indexOf(o.id) >= 0 ? "In Staging" : o.delivery_date ? "Delivered " + isoToMdy(String(o.delivery_date).slice(0, 10)) : "Not scheduled" };
+  }).sort(function (a, b) {   // today and later first, then the ones not on the Scheduler, then past days, latest first
+    var g = function (x) { return !x.ds ? 1 : x.ds >= TODAY ? 0 : 2; }, d = g(a) - g(b); if (d) return d;
+    return a.ds === b.ds ? 0 : (a.ds < b.ds) === (g(a) === 0) ? -1 : 1;
+  });
+}
+function noNumRowHtml(x) {
+  var o = x.o, bag = o.kind === "internal", ch = buildChip(o);
+  var what = bag ? [bagCity(o), o.pallet_count ? o.pallet_count + " PAL" : ""] : [ch.routeA !== "?" || ch.routeB !== "?" ? ch.routeA + " \u2192 " + ch.routeB : "", o.broker_load_no ? "Load # " + o.broker_load_no : ""];
+  if (!what.filter(Boolean).length && o.notes) what = [o.notes];   // nothing else to tell it by: the private note
+  var ph = bag ? formatOrderNumber(orderNumberSettings().internal_pattern || "07-{MM}{YY}-{####}", TODAY.slice(5, 7), String(YEAR), 1) : externalOrderPlaceholder();
+  return '<div class="nn-row" data-nn="' + o.id + '"><button type="button" class="nn-what" data-nnopen="' + o.id + '" title="Open this order"><b>' + esc(ch.title) + "</b><span>" +
+    esc([x.when].concat(what).filter(Boolean).join(" \u00b7 ")) + '</span></button><input class="nn-in" data-oedit="' + o.id + '" data-field="rexius_order_no" value="" placeholder="' + esc(ph) +
+    '" aria-label="Rexius order number for ' + esc(ch.title) + '" autocomplete="off" spellcheck="false" inputmode="numeric"><span class="nn-ok" aria-live="polite"></span></div>';
+}
+// Draws the button, and the list while it is open. A box being typed in is never redrawn: its row is only marked saved.
+function noNumSync() {
+  var w = $("#nn-wrap"); if (!w || !DB || !DB.orders) return;
+  var pop = $("#nn-pop"), list = noNumList(), n = list.length;
+  if (!NN.open) { w.innerHTML = n ? noNumBtnHtml(n) : ""; return; }
+  if (!pop) { w.innerHTML = noNumBtnHtml(n) + '<div class="nn-pop pop-in" id="nn-pop" role="dialog" aria-label="Orders with no order number"><div class="nn-hd">Orders With No Order #</div><div class="nn-list">' + list.map(noNumRowHtml).join("") + "</div></div>"; return; }
+  $("#hdr-nonum").outerHTML = noNumBtnHtml(n);
+  var box = pop.querySelector(".nn-list"), have = {};
+  [].forEach.call(box.children, function (row) {
+    var o = order(row.dataset.nn), inp = row.querySelector("input"), done = !o || !noNumNeeds(o); have[row.dataset.nn] = 1;
+    row.classList.toggle("ok", done); row.querySelector(".nn-ok").textContent = done ? "Saved" : "";
+    if (done) row.classList.remove("bad");
+    if (inp !== document.activeElement && done && o) inp.value = o.rexius_order_no || "";
+    else if (inp !== document.activeElement && !done && row.dataset.was) inp.value = "";   // Undo took the number away again
+    if (done) row.dataset.was = "1"; else delete row.dataset.was;
+  });
+  list.forEach(function (x) { if (!have[x.o.id]) box.insertAdjacentHTML("beforeend", noNumRowHtml(x)); });
+}
+function noNumBtnHtml(n) {
+  return '<button class="btn sm nn-btn" id="hdr-nonum" type="button" aria-expanded="' + NN.open + '" aria-haspopup="dialog" title="Orders that still need a Rexius order number"><span class="nn-lbl">No Order #</span><span class="nn-ct">' + n + "</span></button>";
+}
+function noNumClose(focus) {
+  if (!NN.open) return;
+  var a = document.activeElement; if (a && a.closest && a.closest("#nn-pop")) a.blur();   // saves what is typed in it
+  NN.open = false; noNumSync(); if (focus && $("#hdr-nonum")) $("#hdr-nonum").focus();
+}
+// What to say when an order number is refused: in words when it is already on another order.
+function orderNoError(err) { return /orders_solomon_unique|duplicate key/i.test(err.message) ? "That order number is already on another order" : err.message; }
+// A number that didn't save (already used, no connection): the box keeps it, outlined red, under the message that says why.
+function noNumFailed(oid) { var r = document.querySelector('.nn-row[data-nn="' + oid + '"]'); if (r) { r.classList.add("bad"); r.querySelector(".nn-ok").textContent = "Not saved"; } }
+document.addEventListener("click", function (e) {
+  if (!e.target.closest) return;
+  if (e.target.closest("#hdr-nonum")) { if (NN.open) { noNumClose(); return; } NN.open = true; noNumSync(); var f = $("#nn-pop .nn-in"); if (f) f.focus(); return; }
+  var op = e.target.closest("[data-nnopen]"); if (op) { var id = op.dataset.nnopen; noNumClose(); openOrder(id); return; }
+  if (NN.open && !e.target.closest("#nn-pop") && !e.target.closest("#toast")) noNumClose();
+});
+document.addEventListener("keydown", function (e) {
+  if (!NN.open) return;
+  if (e.key === "Escape" && !document.querySelector("#modal.on,#viewer.on")) { e.preventDefault(); e.stopPropagation(); noNumClose(true); return; }
+  var t = e.target; if (e.key !== "Enter" || !t.classList || !t.classList.contains("nn-in")) return;
+  e.preventDefault(); e.stopPropagation(); t.value = fmtOrderNo(t.value, orderNoKind(t));   // Enter: save and go to the next box
+  var all = [].slice.call(document.querySelectorAll("#nn-pop .nn-row:not(.ok) .nn-in")), next = all[all.indexOf(t) + 1];
+  if (next) next.focus(); else t.blur();
+}, true);

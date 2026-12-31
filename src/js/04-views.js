@@ -219,8 +219,8 @@ function drvCwChipHtml(o, key) {
   var d = dvChip(o, null, truck, null), fill = isHex(d.color) ? d.color : "", bag = !o.is_transfer;
   var note = o.driver_note && !(o.is_transfer && !o.notes) ? '<div class="dnote">&#9998; ' + esc(o.driver_note) + "</div>" : "";
   return wrap(fill ? " filled" : "", fill ? "--edge:" + fill + ";background:" + fill + ";color:" + textOn(fill) : "--edge:var(--rule-2)",
-    tagsHtml(chipTags(o)) + (bag ? '<div class="who has-city"><span class="nm">' + esc(o.customer_name || "(no customer)") + '</span><span class="bag-city">' + esc(bagCity(o)) + "</span></div>" + ckNumsHtml(o)
-      : '<div class="ck-info">' + esc(o.notes || o.driver_note || "(no load info)") + "</div>") + note);
+    (bag ? '<div class="who has-city"><span class="nm">' + esc(o.customer_name || "(no customer)") + '</span><span class="bag-city">' + esc(bagCity(o)) + "</span></div>" + tagsHtml(chipTags(o)) + ckNumsHtml(o)
+      : tagsHtml(chipTags(o)) + '<div class="ck-info">' + esc(o.notes || o.driver_note || "(no load info)") + "</div>") + note);
 }
 /* ── Rolling calendar (D53) ──────────────────────────────────────────────────
    The Scheduler is no longer one fixed year — it renders a moving window of
@@ -964,8 +964,13 @@ function dvChip(o, v, truck, day) {
     return '<div class="ls"><b>' + (a.w === "pick" ? "PICK" : "DROP") + a.n + ":</b> " + esc(a.at || "") + stopInfoHtml(a.t) + "</div>";
   }).join("");
   if (apHtml) apHtml = '<div style="margin-top:6px">' + apHtml + "</div>";
-  return { html: tagsHtml(chipTags(o)) + '<div class="bagtop"><b>' + esc(o.customer_name || "(no customer)") + "</b>" + (bagCity(o) ? "<br>" + esc(bagCity(o)) : "") + (o.pallet_count ? "<br>" + esc(o.pallet_count) + " PAL" : "") + "</div>" + apHtml,
+  return { html: ckStoreTagsHtml(o.customer_name || "(no customer)", chipTags(o)) + bagUnderHtml(o) + apHtml,
     color: solidColor(designationColor(o), themeIsDark()) || null };   // solid, so it matches the Scheduler on this lighter background
+}
+// A bag order's city and pallets, under its store on a driver's tab (full loads and Load halves).
+function bagUnderHtml(o) {
+  var l = [bagCity(o) ? esc(bagCity(o)) : "", o.pallet_count ? esc(o.pallet_count) + " PAL" : ""].filter(Boolean).join("<br>");
+  return l ? '<div class="bagtop">' + l + "</div>" : "";
 }
 // A stop on a bag (07) order with extra stops, as the driver reads it: a store on the order's paperwork is its name and city; any other place
 // gets its address and phone too; a pick with no place is the bag plant. The same words as driver.js bagStopText.
@@ -1114,7 +1119,7 @@ function dvHalfHtml(o, key, which) {
   var bag = o.kind === "internal" && !o.is_transfer, p = legPlace(o, which), ap = legApptText(o, which), more = sideLinesHtml(o, which), side = "<b>" + (which === "pick" ? "PICK:" : "DROP:") + "</b>";
   var at = more || (bag ? (ap ? side + stopInfoHtml(ap) : "") : side + " " + esc(dvPlace(p) || "(not set on the load)") + dvPhone(o, p.id) + stopInfoHtml(ap));
   return (String(CELLS[key].text || "").trim() ? '<div class="drop-note">' + esc(CELLS[key].text) + "</div>" : "") +
-    (bag ? ckHalfHtml(which, dropWho(o), chipTags(o, which)) : tagsHtml(chipTags(o, which), which) + (o.is_transfer ? '<div class="ls">' + esc(dropWho(o)) + "</div>" : "")) +
+    (bag ? ckHalfHtml(which, dropWho(o), chipTags(o, which)) + (which === "pick" ? bagUnderHtml(o) : "") : tagsHtml(chipTags(o, which), which) + (o.is_transfer ? '<div class="ls">' + esc(dropWho(o)) + "</div>" : "")) +
     (at ? '<div class="ls">' + at + "</div>" : "");
 }
 // A slot with its AM / MID AM / PM label at the left, as on the driver's page.

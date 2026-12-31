@@ -2743,9 +2743,14 @@ tr.weekend-collapsed .slot-lbls{display:none}
 .chip .meta.meta-route .route-line,.chip.xchip .meta.meta-route .route-line{font-size:var(--fs-label);font-weight:700;line-height:1.25}
 .ck-no{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 6px;font-size:var(--fs-caption);line-height:1.3;font-variant-numeric:tabular-nums;flex:none}
 .ck-no b{font-weight:700;white-space:nowrap}
-.dropchip .ck-no,.drv-bagplant .chip.bp-bag .ck-no b{font-size:var(--fs-label)}
+.dropchip .ck-no{font-size:var(--fs-label)}
 .ck-more{font-size:var(--fs-caption);line-height:1.3}
-.ck-ln{font-size:var(--fs-label);line-height:1.25;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;flex:none}
+.ck-ln{font-size:var(--fs-caption);line-height:1.25;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;flex:none}
+.ck-ln i{font-style:normal;color:var(--ink-2)}
+.ck-top{display:flex;align-items:center;gap:5px;min-width:0;flex:none}
+.slotrow .chip .ck-top .who,.chip .ck-top .who{flex:0 1 auto;min-width:0}
+.ck-top .tags{flex:0 0 auto;max-width:calc(100% - 72px);margin:0}
+.who + .tags{margin-top:2px}.ck-top .who + .tags{margin-top:0}
 .ck-dept{font-size:var(--fs-caption);line-height:1.3;flex:none}
 .ck-stops{font-size:var(--fs-label);line-height:1.3;overflow-wrap:anywhere}
 .ck-stops b{font-weight:700}
@@ -2768,3 +2773,29 @@ tr.weekend-collapsed .slot-lbls{display:none}
 .dv-noteline .dv-note:hover{background:var(--panel-2)}
 .dv-noteline .dv-note:focus{background:var(--panel);box-shadow:0 0 0 1px var(--focus)}
 .dv-noteline.none{font-size:var(--fs-label);color:var(--ink-3)}
+/* NO ORDER # in the number's own place on a Scheduler chip: the size of the tags */
+.ck-no .flag,.ck-ln .flag{font:700 var(--fs-tag)/1.4 var(--mono);letter-spacing:.03em;padding:0 4px;border-width:1.5px;white-space:nowrap}
+/* Orders with no order number: the button right of New Order and its list (06c-neworder-invoices.js) */
+.nn-wrap{position:relative;flex:none;margin-left:6px}
+.nn-wrap:empty{display:none}
+.nn-btn{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.nn-ct{min-width:18px;padding:0 5px;border-radius:9px;background:var(--bad);color:#fff;font-size:var(--fs-caption);font-weight:700;line-height:18px;text-align:center}
+.nn-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:60;width:min(460px,92vw);max-height:min(560px,calc(100vh - 80px));display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--rule-2);
+  border-radius:var(--r-md);box-shadow:0 10px 30px rgba(0,0,0,.18);transform-origin:top right}
+.nn-pop.pop-in{animation:menu-in var(--motion-ui) var(--ease-ui) both}
+.nn-hd{padding:10px 12px 8px;font-size:var(--fs-body);font-weight:700;border-bottom:1px solid var(--rule)}
+.nn-list{overflow:auto;overscroll-behavior:contain}
+.nn-row{display:grid;grid-template-columns:minmax(0,1fr) 128px 62px;align-items:center;gap:8px;padding:6px 12px}
+.nn-row + .nn-row{border-top:1px solid var(--rule)}
+.nn-what{min-width:0;border:0;background:none;padding:2px 0;text-align:left;color:var(--ink);font:inherit;cursor:pointer}
+.nn-what b,.nn-what span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nn-what b{font-size:var(--fs-body-sm);font-weight:650}
+.nn-what span{font-size:var(--fs-label);color:var(--ink-2)}
+.nn-what:hover b{text-decoration:underline}
+.nn-in{width:100%;box-sizing:border-box;height:var(--ctl-h);border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--panel-2);color:var(--ink);padding:0 8px;font:inherit;font-size:var(--fs-body-sm);font-variant-numeric:tabular-nums}
+.nn-in::placeholder{color:var(--ink-3)}
+.nn-in:focus{outline:none;border-color:var(--focus);box-shadow:0 0 0 1px var(--focus);background:var(--panel)}
+.nn-ok{white-space:nowrap;font-size:var(--fs-label);font-weight:650;color:var(--good)}
+.nn-row.bad .nn-in{border-color:var(--bad)}.nn-row.bad .nn-ok{color:var(--bad)}
+@media(max-width:760px){.nn-lbl{display:none}.nn-btn{padding-left:6px;padding-right:6px}.nn-pop{position:fixed;left:8px;right:8px;top:calc(var(--bar-h) + 18px);width:auto}.nn-row{grid-template-columns:minmax(0,1fr) 122px;row-gap:0}.nn-ok:not(:empty){grid-column:2}}
+@media(prefers-reduced-motion:reduce){.nn-pop.pop-in{animation:none}}
