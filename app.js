@@ -1726,12 +1726,17 @@ function buildChip(o) {
       /* Color/designation already communicates the lane. The equipment badge
          says only what the driver needs: forklift, Spyder, or no forklift. */
       if (forkFlag(loc)) flags.push(forkFlag(loc));
-      if (loc.notes) notes.push(loc.notes);
+      if (chipNoteText(loc.notes)) notes.push(chipNoteText(loc.notes));
     }
     pnote = o.notes || ""; // this dispatch's own private note, from the drawer — D34
   }
   return { title: title, line: line, route: route, routeA: routeA, routeB: routeB, routeMore: routeMore, nums: nums, city: city, win: win, flags: flags, pnote: pnote,
            note: notes.join(" · "), needsNumber: !o.rexius_order_no && !o.is_transfer };
+}
+// A store's note as its chips show it: the words, never a web link (a store's booking page filled the chip). The link stays on file: the
+// Database, and the order's side window, where it can be clicked.
+function chipNoteText(t) {
+  return String(t || "").replace(/\b(?:https?:\/\/|www\.)\S+/gi, "").replace(/[ \t]{2,}/g, " ").replace(/[\s:;,\-\u2013\u00b7(]+$/, "").trim();
 }
 // A store's forklift setting as the box on a chip: FORKLIFT, NO FORKLIFT or SPYDER ("" when it isn't filled in).
 function forkFlag(loc) {
@@ -1824,20 +1829,20 @@ function chipHtml(o, drag, extra, catColor, fmt, pushColor, pushed) {
   /* Under the name. A bag order: its order # and pallets. An external load: City → City in bold (what dispatch scans for), then the Rexius
      Order # and the Load #, each on its own line. Internal Freight: its department, then PO / Instructions (its side window); drivers get
      that one as their PO / PU #. */
-  var metaHtml = (o.kind === "internal" && !o.is_transfer) ? ckNumsHtml(o, false, ch.needsNumber)
+  var metaHtml = (o.kind === "internal" && !o.is_transfer) ? ckNumsHtml(o, false, ch.needsNumber) + tags
     : (isExt(o) && !o.is_transfer)
     ? '<div class="meta meta-2line meta-route">' + chipRouteHtml(ch.routeA, ch.routeB, ch.routeMore) + "</div>" +
-        '<div class="ck-ln nowrap"><i>Rexius Order #:</i> ' + (ch.needsNumber ? NO_NUM_TAG : esc(o.rexius_order_no || "none")) + "</div>" +
+        (ch.needsNumber ? '<div class="ck-no">' + NO_NUM_TAG + "</div>" : '<div class="ck-ln nowrap"><i>Rexius Order #:</i> ' + esc(o.rexius_order_no || "none") + "</div>") +   // the red tag takes the whole line (owner, 2026-12-31)
         '<div class="ck-ln"><i>Load #:</i> ' + esc(o.broker_load_no || "none") + "</div>"
     : '<div class="ck-dept">' + esc(o.transfer_department_name || "(no department)") + "</div>" + (o.po_number ? '<div class="ck-ln">' + esc(o.po_number) + "</div>" : "");
   return '<div class="chip' + (filled ? " filled" : "") + (plainExt ? " xchip" : "") + (o.is_transfer ? " xfer" : "") + (tinted ? " tinted" : "") + '" style="--edge:' + edge + bg + '" draggable="' + (drag ? "true" : "false") +
     '" data-oid="' + o.id + '" title="' + esc(chipTitle) + '" ' + (extra || "") + ">" +
-    // a bag order: the store and its city (a long name is cut short, the city never is), its tags under them. A 12 load: its tags right of the
+    // a bag order: the store and its city (a long name is cut short, the city never is), the order # and pallets, then its tags. A 12 load: its tags right of the
     // broker, whose name is cut to make room. Internal Freight: tags, then its load info.
     (o.is_transfer ? tags : "") + (plainExt ? '<div class="ck-top">' : "") +
     (ch.city ? '<div class="who has-city"' + (ws ? ' style="' + ws + '"' : "") + '><span class="nm">' + esc(ch.title) + '</span><span class="bag-city">' + esc(ch.city) + "</span></div>"
       : '<div class="who' + (plainExt ? " ck-bk" : "") + '"' + (ws ? ' style="' + ws + '"' : "") + ">" + esc(ch.title) + "</div>") +
-    (o.is_transfer ? "" : tags) + (plainExt ? "</div>" : "") +
+    (plainExt ? tags + "</div>" : "") +
     metaHtml +
     (ch.pnote ? '<div class="note pnote" title="Private note: only you see this">' + NOTEPAD_ICON + esc(ch.pnote) + "</div>" : "") +
     (ch.note ? '<div class="note">' + NOTEPAD_ICON + esc(ch.note) + "</div>" : "") +
@@ -2661,7 +2666,11 @@ function handleLocPick(opt) {
     inp.value = !l ? "" : shw === "address" ? routeAddr(l) : shw === "phone" ? String(l.phone || "") : l.name; inp.dataset.locid = opt.dataset.locpick;
     if (/^stop:/.test(field)) { drawerStopPick(oid, field, opt.dataset.locpick); return; }
     body[field] = opt.dataset.locpick;
-    api("order/update", body).then(function (row) { patchOrderLocal(oid, row); }).then(reload).then(function () { if (DRAWER_OID === oid) routeReopen(oid); }).catch(function (e) { toast(e.message, true); });
+    if (DRAWER_OID !== oid) { api("order/update", body).then(function (row) { patchOrderLocal(oid, row); }).then(reload).catch(function (e) { toast(e.message, true); }); return; }
+    if (ROUTE_WANT[oid]) { drawerStopPick(oid, field, opt.dataset.locpick); return; }
+    var here = {}; here[field] = body[field]; patchOrderLocal(oid, here);          // shown at once; it saves behind (routeQueue)
+    routeReopen(oid, routeInfoSel(field));
+    routeQueue(oid, function () { return api("order/update", body); }, true);
   } else {
     // A real fill-out form, not a guessed comma-split (Nate: "add locations
     // to my pick and drop list right then and there") — same popup the
@@ -3465,7 +3474,7 @@ function drvCwChipHtml(o, key) {
   var d = dvChip(o, null, truck, null), fill = isHex(d.color) ? d.color : "", bag = !o.is_transfer;
   var note = o.driver_note && !(o.is_transfer && !o.notes) ? '<div class="dnote">&#9998; ' + esc(o.driver_note) + "</div>" : "";
   return wrap(fill ? " filled" : "", fill ? "--edge:" + fill + ";background:" + fill + ";color:" + textOn(fill) : "--edge:var(--rule-2)",
-    (bag ? '<div class="who has-city"><span class="nm">' + esc(o.customer_name || "(no customer)") + '</span><span class="bag-city">' + esc(bagCity(o)) + "</span></div>" + tagsHtml(chipTags(o)) + ckNumsHtml(o)
+    (bag ? '<div class="who has-city"><span class="nm">' + esc(o.customer_name || "(no customer)") + '</span><span class="bag-city">' + esc(bagCity(o)) + "</span></div>" + ckNumsHtml(o) + tagsHtml(chipTags(o))
       : tagsHtml(chipTags(o)) + '<div class="ck-info">' + esc(o.notes || o.driver_note || "(no load info)") + "</div>") + note);
 }
 /* ── Rolling calendar (D53) ──────────────────────────────────────────────────
@@ -3495,8 +3504,8 @@ function schedDay(ds) {
     cls: (ds === TODAY ? "today " : "") + (ds < TODAY ? "past " : "") + (collapsed ? "weekend-collapsed" : "slotrow"),
     head: '<td class="rowhd' + (dn ? " has-daynote" : "") +
       '" rowspan="' + slots + '" id="row-' + ds + '"' + (dn ? ' title="' + esc([dn.text, dn.driver_text ? "For drivers: " + dn.driver_text : ""].filter(Boolean).join("\n")) + '"' : "") +
-      '><span class="dwk">' + DOW[dow] + '</span><br><span class="dnum">' + ds.slice(8) +
-      '</span><br><span class="trk">' + isoToMdy(ds) + "</span>" + holidayHtml(ds) +
+      '><span class="dwk">' + DOW[dow] + '</span><br><span class="dnum">' + (+ds.slice(5, 7)) + "/" + ds.slice(8) + "</span>" +   // M/DD, like the drivers' and bag plant pages
+      (ds === TODAY ? '<br><span class="today-tag">Today</span>' : "") + holidayHtml(ds) +
       (dn && dn.text ? '<div class="daynote-txt">' + esc(dn.text) + '</div>' : "") +
       (dn && dn.driver_text ? '<div class="daynote-txt daynote-drv"><span>Drivers</span>' + esc(dn.driver_text) + '</div>' : "") + "</td>" };
 }
@@ -4222,7 +4231,8 @@ function bagUnderHtml(o) {
 // gets its address and phone too; a pick with no place is the bag plant. The same words as driver.js bagStopText.
 function bagStopPlace(o, s, store) {
   var l = s.location_id ? locById(s.location_id) : null;
-  if (!l) return s.stop_type === "pickup" ? "Bag Plant" : o.customer_name || "";
+  if (!l) return s.stop_type === "pickup" ? "Bag Plant"
+    : orderStops(o.id).some(function (x) { return x.stop_type === "delivery" && x.location_id; }) ? "(place not picked yet)" : o.customer_name || "";   // an extra drop left blank is not the customer's store
   if (l.party_id) return [l.name, l.city].filter(Boolean).join(", ");
   return dvPlace(l) + (l.phone ? ", " + String(l.phone).trim() : "");
 }
@@ -7297,15 +7307,15 @@ function schedulerSizingHtml() {
   var chip1 =
     '<div class="chip" style="--edge:#2F5D8C" draggable="false">' +
       '<div class="who">SAMPLE CUSTOMER CO</div>' +
-      '<div class="tags"><span class="flag">EARLY</span><span class="flag">FORKLIFT</span></div>' +
       '<div class="ck-no"><b>Sample Order</b><span>24-PAL</span></div>' +
+      '<div class="tags"><span class="flag">EARLY</span><span class="flag">FORKLIFT</span></div>' +
       '<div class="note">' + NOTEPAD_ICON + 'Call ahead before delivery</div>' +
     "</div>";
   var chip2 =
     '<div class="chip filled" style="--edge:#3F7D3A;background:#3F7D3A;color:#fff" draggable="false">' +
       '<div class="who">SAMPLE FLOWERS INC</div>' +
-      '<div class="tags"><span class="flag">ANYTIME</span></div>' +
       '<div class="ck-no"><b>Sample Order</b><span>18-PAL</span></div>' +
+      '<div class="tags"><span class="flag">ANYTIME</span></div>' +
       '<div class="dnote">&#9998; Dock 3, ask for Mike</div>' +
     "</div>";
   return '<section class="set-card set-wide"><div class="set-title"><div><div class="set-h">Scheduler sizing</div>' +
@@ -7611,7 +7621,8 @@ function railMiniHtml(o) {
   } else if (isExt(o)) {
     cls += " xchip"; st = "--edge:" + ((WIN[ch.win] || WIN.anytime).c);
     who = ch.title; mid = noSt(ch.routeA) + " \u2192 " + noSt(ch.routeB);
-    meta = o.rexius_order_no || o.broker_load_no || "no order #";
+    meta = (ch.needsNumber ? '<div class="ck-no">' + NO_NUM_TAG + "</div>" : '<div class="ck-no"><b class="nowrap">' + esc(o.rexius_order_no) + "</b></div>") +
+      (ch.needsNumber && o.broker_load_no ? '<div class="ck-ln"><i>Load #:</i> ' + esc(o.broker_load_no) + "</div>" : "");   // no order number yet: its load number tells it apart
   } else {
     var df = designationColor(o), loc = o.customer_party_id ? locFor(o.customer_party_id) : null; cls += isHex(df) ? " filled" : "";
     st = isHex(df) ? "--edge:" + df + ";background:" + df + ";color:" + textOn(df) : "--edge:" + ((WIN[ch.win] || WIN.anytime).c);
@@ -7619,7 +7630,7 @@ function railMiniHtml(o) {
     var full = (loc && noSt(locChipName(loc))) || ch.title, cty = loc ? chipCase(String(loc.city || "").trim(), true) : "";
     if (cty && full.length > cty.length && full.toLowerCase().slice(-cty.length) === cty.toLowerCase()) { who = full.slice(0, full.length - cty.length).trim().toUpperCase(); whoCity = cty; }
     else who = full.toUpperCase();
-    meta = o.rexius_order_no || "no order #"; mid = o.pallet_count ? o.pallet_count + " PAL" : "";
+    meta = ckNumsHtml(o, true, ch.needsNumber);   // the same line as the Scheduler's chip
   }
   // a note on the order (private or dispatch): a small boxed notepad in the corner, so it is not missed; the text is in the tooltip
   var hasNote = !!(o.is_transfer ? (o.notes && o.driver_note) : (o.notes || o.driver_note));
@@ -7628,7 +7639,7 @@ function railMiniHtml(o) {
   return '<div class="' + cls + '" style="' + st + '" draggable="true" data-oid="' + o.id + '" data-from="STAGE" title="' + esc(tip) + '">' +
     (hasNote ? '<span class="mini-note" aria-label="Has a note">' + NOTEPAD_ICON + "</span>" : "") +
     '<div class="who">' + esc(who) + (whoCity ? ' <span class="mini-city">' + esc(whoCity) + "</span>" : "") + "</div>" + (mid ? '<div class="mini-rt">' + esc(mid) + "</div>" : "") +
-    (meta ? '<div class="meta"><span>' + esc(meta) + "</span></div>" : "") + "</div>";
+    meta + "</div>";
 }
 function railSortSelectHtml() {
   return '<button id="rail-compact" type="button" class="rail-view' + (RAIL_COMPACT ? " on" : "") + '" aria-pressed="' + RAIL_COMPACT + '" title="' +
@@ -8230,7 +8241,7 @@ function reload() { RELOADING++; return api("bootstrap").then(function (d) {
   // Any order that wasn't here before this reload (a rate con, a pasted load, New Order, a copy) goes straight into the
   // Staging rail. Reserving a block of numbers or bulk-adding blanks turns this off for that one reload.
   var prevIds = DB && DB.orders ? DB.orders.map(function (o) { return o.id; }) : null;
-  DB = d;
+  DB = d; routeKeep();
   stageFromDB();
   if (prevIds && prevIds.length && !AUTOSTAGE_OFF) {
     var seenIds = {}; prevIds.forEach(function (id) { seenIds[id] = 1; });
@@ -8643,22 +8654,43 @@ window.addEventListener("resize", function () {
    address under it), column 4 a free-text appointment. Every order opens with a Pick on top (locked) and a
    Drop under it; "+ Add Stop" adds a Drop row that can be flipped to a Pick. Every edit saves right away. */
 var ROUTE_SEL = null;   // { oid, i }: the highlighted row
-/* Route edits save in order, each built from the one before it. Every edit sends the whole list of stops, so two quick
-   edits (a stop's place, then its appointment right away) used to race: the second was built before the first came back
-   and put the old place back. ROUTE_WANT holds the newest wanted list while saves are going; ROUTE_SEQ skips a save that
-   a newer edit already covers. */
-var ROUTE_WANT = {}, ROUTE_SEQ = {}, ROUTE_CHAIN = {};
+/* A route edit shows at once and saves behind it (2026-12-31). Every edit sends the whole list of stops; it is put into the loaded data
+   right away (routeLocal), so the side window, the chips and the next edit all start from it, and the saves go out one at a time
+   (routeQueue). Before, each edit waited for its save and a full reload: a second click added another stop, and typing was split
+   between two rows. ROUTE_WANT holds the newest wanted list until it is saved (a reload in between puts it back: routeKeep);
+   ROUTE_SEQ skips a save that a newer edit already covers. */
+var ROUTE_WANT = {}, ROUTE_SEQ = {}, ROUTE_CHAIN = {}, ROUTE_SETTLE = null;
 function routeCopy(stops) { return stops.map(function (s) { return Object.assign({}, s); }); }
+function routeIsSimple(stops) { return stops.length === 2 && stops[0].stop_type === "pickup" && stops[1].stop_type === "delivery"; }
+function routeField(custom, i) { return custom ? "stop:" + i : i === 0 ? "pickup_location_id" : "delivery_location_id"; }
+/* The stops as they are now. typed: a name typed in a Place box and not picked yet; it moves with its stop when rows are added, moved or deleted. */
 function drawerRouteStops(o) {
-  if (ROUTE_WANT[o.id]) return routeCopy(ROUTE_WANT[o.id]);
-  if (o.route_mode === "custom") return orderStops(o.id).map(function (s) {
+  var custom = o.route_mode === "custom", list = ROUTE_WANT[o.id] ? routeCopy(ROUTE_WANT[o.id]) : custom ? orderStops(o.id).map(function (s) {
     return { stop_type: s.stop_type, location_id: s.location_id, reference_number: s.reference_number || "", appt: s.notes || "",
       scheduled_at: s.scheduled_at, appointment_required: s.appointment_required, pallet_count: s.pallet_count };
-  });
-  return [
+  }) : [
     { stop_type: "pickup", location_id: o.pickup_location_id, reference_number: o.po_number || "", appt: o.pick_appt_text || "" },
     { stop_type: "delivery", location_id: o.delivery_location_id, reference_number: o.delivery_number || "", appt: o.drop_appt_text || "" }
   ];
+  list.forEach(function (s, i) { s.typed = LOC_TYPED[o.id + "|" + routeField(custom, i)] || ""; });
+  return list;
+}
+// Puts a list of stops into the loaded data, the way the database saves it. Returns the order's own changed fields.
+function routeLocal(oid, stops) {
+  var simple = routeIsSimple(stops), picks = stops.filter(function (s) { return s.stop_type === "pickup"; }), drops = stops.filter(function (s) { return s.stop_type === "delivery"; });
+  var a = picks[0], b = drops[drops.length - 1];
+  DB.order_stops = (DB.order_stops || []).filter(function (s) { return s.order_id !== oid; }).concat(stops.map(function (s, i) {
+    return { order_id: oid, sequence: i + 1, stop_type: s.stop_type, location_id: s.location_id || null, reference_number: s.reference_number || null,
+      notes: simple ? null : s.appt || null, scheduled_at: s.scheduled_at || null, appointment_required: !!s.appointment_required, pallet_count: s.pallet_count == null ? null : s.pallet_count };
+  }));
+  var row = { route_mode: simple ? "simple" : "custom", pickup_location_id: a.location_id || null, delivery_location_id: b.location_id || null,
+    po_number: a.reference_number || null, delivery_number: b.reference_number || null };
+  if (simple) { row.pick_appt_text = a.appt || null; row.drop_appt_text = b.appt || null; }
+  return row;
+}
+// After a reload: lists still on their way to the database go back on top of what came in.
+function routeKeep() {
+  (DB.orders || []).forEach(function (o) { if (ROUTE_WANT[o.id]) Object.assign(o, routeLocal(o.id, ROUTE_WANT[o.id])); });
 }
 function routeValid(stops) {
   return stops.length >= 2 && stops[0].stop_type === "pickup" && stops.some(function (s) { return s.stop_type === "delivery"; });
@@ -8769,49 +8801,64 @@ function routeSectionHtml(o, sug, locked, opts) {
   if (prefilled) h += '<div class="note-bar" style="margin-top:7px">Prefilled from the rate con — confirm each or pick from the list.</div>';
   return h;
 }
-// Re-open the side window without losing the scroll position or where the cursor was (Tab after picking a
-// location lands in that row's Appt box and stays there, with anything already typed).
+/* Draw the side window again. setDrawerHtml keeps the scroll position, the box you are in and what is typed in it; focusSel puts the
+   cursor in another box instead. Never opens a window you have closed or left, and waits while the mouse button is down or a row is
+   being dragged: drawing in the middle of a click would swallow it. */
+var ROUTE_PTR = false;
+document.addEventListener("pointerdown", function () { ROUTE_PTR = true; }, true);
+["pointerup", "pointercancel", "blur"].forEach(function (n) { window.addEventListener(n, function (e) { if (n !== "blur" || e.target === window) ROUTE_PTR = false; }, true); });
 function routeReopen(oid, focusSel) {
-  var body = document.querySelector("#drawer .dw-body"), top = body ? body.scrollTop : 0, keep = null;
-  var ae = document.activeElement;
-  if (ae && ae.closest && ae.closest("#drawer")) {
-    if (ae.getAttribute("data-stopappt") != null) keep = { sel: '[data-stopappt="' + ae.getAttribute("data-stopappt") + '"]', val: ae.value, pos: ae.selectionStart };
-    else if (ae.getAttribute("data-loccombo") != null) {
-      var m = /^stop:(\d+)$/.exec(ae.getAttribute("data-loccombo")), ri = m ? m[1] : (ae.getAttribute("data-loccombo") === "pickup_location_id" ? "0" : ae.getAttribute("data-loccombo") === "delivery_location_id" ? "1" : null);
-      if (ri != null) keep = { sel: '[data-stopappt="' + ri + '"]' };   // still in the location box: carry on to this row's Appt
-    }
-  }
+  if (DRAWER_OID !== oid) return;
+  if (ROUTE_PTR || RT_DRAG) { setTimeout(function () { routeReopen(oid, focusSel); }, 60); return; }
   openOrder(oid);
-  var nb = document.querySelector("#drawer .dw-body"); if (nb) nb.scrollTop = top;
-  var target = focusSel || (keep && keep.sel);
-  if (target) {
-    var el = document.querySelector(target);
-    if (el) {
-      el.focus({ preventScroll: true });
-      if (keep && keep.val != null && !focusSel) { el.value = keep.val; try { el.setSelectionRange(keep.pos, keep.pos); } catch (x) {} }
-    }
-  }
+  var el = focusSel && document.querySelector(focusSel);
+  if (el) el.focus({ preventScroll: true });
 }
-// Save a changed list of stops right away (every edit saves). sel = the row to keep highlighted afterwards.
-function routeApply(oid, stops, sel, focusSel) {
+// After a place is picked, the cursor goes on to that stop's Stop Info.
+function routeInfoSel(field) { var m = /^stop:(\d+)$/.exec(field); return '[data-stopappt="' + (m ? m[1] : field === "pickup_location_id" ? 0 : 1) + '"]'; }
+// Save a changed list of stops right away (every edit saves). sel = the row to keep highlighted afterwards. quiet: only the text of a box
+// changed, so the side window isn't drawn again.
+function routeApply(oid, stops, sel, focusSel, quiet) {
   stops[0].stop_type = "pickup";
   if (!routeValid(stops)) { toast("A route needs a Pick first and at least one Drop.", true); routeReopen(oid); return; }
   ROUTE_SEL = sel == null ? null : { oid: oid, i: sel };
-  saveDrawerRoute(oid, stops, focusSel);
-}
-function saveDrawerRoute(oid, stops, focusSel) {
+  var custom = !routeIsSimple(stops);
+  Object.keys(LOC_TYPED).forEach(function (k) { if (k.indexOf(oid + "|stop:") === 0 || k === oid + "|pickup_location_id" || k === oid + "|delivery_location_id") delete LOC_TYPED[k]; });
+  stops.forEach(function (s, i) { if (s.typed) LOC_TYPED[oid + "|" + routeField(custom, i)] = s.typed; delete s.typed; });
   ROUTE_WANT[oid] = routeCopy(stops);
-  var seq = ROUTE_SEQ[oid] = (ROUTE_SEQ[oid] || 0) + 1;
-  ROUTE_CHAIN[oid] = (ROUTE_CHAIN[oid] || Promise.resolve()).then(function () {
-    if (seq !== ROUTE_SEQ[oid]) return;                       // a newer edit saves the whole list
-    return routeSaveNow(oid, ROUTE_WANT[oid]).then(function () {
-      if (seq !== ROUTE_SEQ[oid]) return;
-      return reload().then(function () { delete ROUTE_WANT[oid]; routeReopen(oid, focusSel); });
-    });
-  }).catch(function (err) { delete ROUTE_WANT[oid]; toast(err.message, true); return reload().then(function () { routeReopen(oid); }); });
+  patchOrderLocal(oid, routeLocal(oid, stops));
+  if (!quiet) routeReopen(oid, focusSel);
+  routeQueue(oid, function () { return routeSaveNow(oid, ROUTE_WANT[oid] || stops); });
 }
+/* One save at a time per order. `save` is skipped when a newer edit of the same order is waiting: every route save carries the whole
+   list. one: a save of a single field, never skipped. */
+function routeQueue(oid, save, one) {
+  var seq = one ? 0 : ROUTE_SEQ[oid] = (ROUTE_SEQ[oid] || 0) + 1, newer = function () { return !one && seq !== ROUTE_SEQ[oid]; };
+  return ROUTE_CHAIN[oid] = (ROUTE_CHAIN[oid] || Promise.resolve()).then(function () {
+    if (newer()) return;
+    return save().then(function () {
+      if (newer()) return;
+      if (!one) delete ROUTE_WANT[oid];
+      routeSettle();
+    });
+  }).catch(function (err) {
+    if (newer()) return;                                       // the newer edit saves the whole list
+    if (!one) delete ROUTE_WANT[oid];
+    toast(err.message, true);
+    return reload().then(function () { routeReopen(oid); }, function () {});
+  });
+}
+// Everything else on the page catches up once you stop typing and nothing is still saving.
+function routeSettle() {
+  clearTimeout(ROUTE_SETTLE);
+  ROUTE_SETTLE = setTimeout(function () {
+    if (Object.keys(ROUTE_WANT).length || API_WRITES.open || RELOADING || ROUTE_PTR || RT_DRAG || liveBusy()) return routeSettle();
+    AUTOSTAGE_OFF = true; reload().catch(function () {});
+  }, 1500);
+}
+// Saves a list of stops.
 function routeSaveNow(oid, stops) {
-  var simple = stops.length === 2 && stops[0].stop_type === "pickup" && stops[1].stop_type === "delivery";
+  var simple = routeIsSimple(stops);
   var clean = stops.map(function (s) {
     return { stop_type: s.stop_type, location_id: s.location_id || null, reference_number: s.reference_number || "",
       scheduled_at: s.scheduled_at || null, appointment_required: !!s.appointment_required,
@@ -8999,10 +9046,9 @@ function locNeedsAppt(l) { return !!l && /^\s*y/i.test(String((l.custom || {}).c
 function locApptNote(l) { return "Appointment required" + (l.appointment_note ? " · Dock hours " + l.appointment_note : ""); }
 function drawerStopPick(oid, field, locId, focusSel) {
   var o = order(oid); if (!o) return;
-  var i = +field.split(":")[1], w = drawerRouteStops(o); if (!w[i]) return;
-  delete LOC_TYPED[oid + "|" + field];
-  w[i].location_id = locId || null;
-  routeApply(oid, w, ROUTE_SEL && ROUTE_SEL.oid === oid ? ROUTE_SEL.i : null, focusSel);
+  var i = field === "pickup_location_id" ? 0 : field === "delivery_location_id" ? 1 : +field.split(":")[1], w = drawerRouteStops(o); if (!w[i]) return;
+  w[i].typed = ""; w[i].location_id = locId || null;
+  routeApply(oid, w, ROUTE_SEL && ROUTE_SEL.oid === oid ? ROUTE_SEL.i : null, focusSel || (locId ? routeInfoSel(field) : null));
 }
 function routeDeleteSelected() {
   var o = DRAWER_OID && order(DRAWER_OID); if (!o || !ROUTE_SEL || ROUTE_SEL.oid !== o.id) return;
@@ -9018,6 +9064,7 @@ document.addEventListener("click", function (e) {
   if (g) { var gi = +g.getAttribute("data-rtsel"); ROUTE_SEL = ROUTE_SEL && ROUTE_SEL.oid === o.id && ROUTE_SEL.i === gi ? null : { oid: o.id, i: gi }; routeReopen(o.id); return; }
   var add = e.target.closest && e.target.closest("[data-stop-add]");
   if (add) {
+    if (e.detail > 1) return;     // a double-click adds one stop, not two
     var w = drawerRouteStops(o), cl = o.route_mode !== "custom" && o.kind === "internal" && !o.is_transfer && o.customer_party_id ? locFor(o.customer_party_id) : null;
     if (cl) w.forEach(function (s) { if (s.stop_type === "delivery" && !s.location_id) s.location_id = cl.id; });   // a bag order's first extra stop: its customer's store becomes a stop of its own
     w.push({ stop_type: "delivery", location_id: null, reference_number: "", appt: "" });
@@ -9117,15 +9164,15 @@ document.addEventListener("change", function (e) {
   var ap = e.target.closest && e.target.closest("[data-stopappt]");
   if (!ap) return;
   var i = +ap.getAttribute("data-stopappt"), text = ap.value.trim();
-  if (o.route_mode !== "custom") {
-    apptSet(o.id, i === 0 ? "pick" : "drop", text).then(function () {
-      var found = schedValueForOrder(o.id); if (found) repaintCell(found.key);
-      refreshDrawerChipPreview();
-    }).catch(function (err) { toast(err.message, true); });
+  if (o.route_mode !== "custom" && !ROUTE_WANT[o.id]) {
+    var side = i === 0 ? "pick" : "drop", now = {}; now[APPT_TEXT[side]] = text || null;
+    patchOrderLocal(o.id, now);          // on the order at once, so an extra stop added right after keeps it
+    now[APPT_TEXT[side]] = text; now.id = o.id;
+    routeQueue(o.id, function () { return api("order/update", now); }, true);
     return;
   }
   var w4 = drawerRouteStops(o); if (!w4[i]) return; w4[i].appt = text;
-  routeApply(o.id, w4, ROUTE_SEL && ROUTE_SEL.oid === o.id ? ROUTE_SEL.i : null);
+  routeApply(o.id, w4, ROUTE_SEL && ROUTE_SEL.oid === o.id ? ROUTE_SEL.i : null, null, true);
 });
 /* Phone box on a stop: saves the number to that place on the Pick/Drop List (every load going there shows it). */
 document.addEventListener("change", function (e) {
@@ -13513,7 +13560,8 @@ document.addEventListener("keydown", function (e) {
     if (onOpt) activateLocOpt(onOpt); else panel.style.display = "none";
   } else if (e.key === "Tab") {
     var onTab = panel.querySelector(".loc-opt.on");
-    if (onTab) activateLocOpt(onTab); else panel.style.display = "none";
+    if (onTab) { if (inp.closest("#drawer .route-tbl")) e.preventDefault(); activateLocOpt(onTab); } else   // a stop's place: the pick itself moves on to its Stop Info
+      panel.style.display = "none";
   }
 });
 document.addEventListener("click", function (e) {
@@ -17835,7 +17883,7 @@ function dropLabel(o, which) {
    Freight: the tag, then its whole load name. Only as tall as its text. Until the publish compare confirms drivers have this exact half it is
    plain with a dashed outline (any kind of load); then its color. */
 function dropChipHtml(o, note, key) {
-  var which = key ? legWhich(key) : "drop", st, cls = "dropchip leg2" + (o.is_transfer ? " leg-xfer" : "");
+  var which = key ? legWhich(key) : "drop", st, cls = "dropchip leg2" + (o.is_transfer ? " leg-xfer" : isExt(o) ? " xchip" : "");
   var t = key ? truckById(String(key).split("|")[0]) : null, dc = t && isHex(t.driver_color) ? t.driver_color : "";
   var ds = key ? String(key).split("|")[1] : "";
   var unpub = !!key && ds >= TODAY && ((typeof lastPushMs === "function" && !lastPushMs()) || (PUB.same !== null && !PUB.same[key]));
@@ -17846,7 +17894,7 @@ function dropChipHtml(o, note, key) {
     st = isHex(f) ? "--edge:color-mix(in srgb," + tc + " 45%,transparent);--hb:color-mix(in srgb," + f + " 55%,var(--ink));background:" + f + ";color:" + tc : "";
   }
   var bag = o.kind === "internal" && !o.is_transfer, lp = legPlace(o, which), body;
-  if (bag) body = ckHalfHtml(which, dropWho(o), chipTags(o, which)) + ckNumsHtml(o, true);
+  if (bag) body = ckHalfHtml(which, dropWho(o)) + ckNumsHtml(o, true) + tagsHtml(chipTags(o, which));
   else if (o.is_transfer) body = tagsHtml(chipTags(o, which), which) + '<div class="ck-info">' + esc(dropWho(o)) + "</div>";
   else body = tagsHtml(chipTags(o, which), which) + '<div class="ck-stops">' + (ckPlaceHtml(lp.name, lp.city, lp.state) || "<b>" + esc(dropWho(o)) + "</b>") + "</div>";   // no place yet: whose load it is
   return '<div class="' + cls + '" style="' + st + '"' + (key ? ' draggable="true" data-half="' + key + '"' : "") + ' title="' + (which === "pick" ? "Load (pickup) for " : "Deliver for ") + esc(orderLabel(o)) +

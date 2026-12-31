@@ -678,7 +678,8 @@
     // A stop on a bag (07) order with extra stops: a store on the order's paperwork is its name and city; any other place gets its address and
     // phone too; a pick with no place is the bag plant. The same words as the dashboard's bagStopPlace (04-views.js).
     function bagStopText(o, x) {
-        if (!x.location_id) return x.stop_type === "pickup" ? "Bag Plant" : esc(o.customer_name || "");
+        if (!x.location_id) return x.stop_type === "pickup" ? "Bag Plant"
+            : (S.stopsByOrder && S.stopsByOrder[o.id] || []).some(function (y) { return y.stop_type === "delivery" && y.location_id; }) ? "(place not picked yet)" : esc(o.customer_name || "");   // an extra drop left blank is not the customer's store
         if (x.store) return esc([x.name, x.city].filter(Boolean).join(", "));
         return esc(stopLine(x.name, x.address, x.city, x.state)) + placePhone(x.location_id, x.phone);
     }
@@ -930,7 +931,7 @@
                         var dwh = S.dropKeys[key] === "pick" ? "pick" : "drop", dli = legInfo(ord, dwh), bp = isBagPlant();
                         h += '<td><div class="cell"><div class="chip dropchip leg2' + (dext ? " xchip" : "") + (ord.is_transfer ? " leg-xfer" : "") + '"' + go + ' style="' + dst + '">' +
                             (r.drop_note && !bp ? '<div class="drop-note">' + esc(r.drop_note) + "</div>" : "") +
-                            (dbag ? ckHalfHtml(dwh, legWho(ord), bp ? [] : ordTags(ord, dwh, ds)) + ckNumsHtml(ord, true) + (bp ? tagsHtml(ordTags(ord, dwh, ds)) : "")
+                            (dbag ? ckHalfHtml(dwh, legWho(ord)) + ckNumsHtml(ord, true) + tagsHtml(ordTags(ord, dwh, ds))
                                 : tagsHtml(ordTags(ord, dwh, ds), dwh) + (dext ? '<div class="ck-stops">' + (ckPlaceHtml(dli.name, dli.city, dli.state) || "<b>" + esc(legWho(ord)) + "</b>") + "</div>"
                                     : '<div class="ck-info">' + esc(legWho(ord)) + "</div>")) +
                             "</div></div></td>";
@@ -1040,7 +1041,7 @@
         var edge2 = r.color || (o.cust_timing === "early" ? "var(--early)" : "var(--anytime)");
         return '<div class="chip' + (r.color ? " filled" : "") + (o.is_transfer ? " xfer" : "") + (cls ? " " + cls : "") + '" style="--edge:' + edge2 + ";" + fillStyle(r.color) + '"' + (attrs || "") + ">" +
             (o.is_transfer ? tags + '<div class="ck-info">' + esc(title) + "</div>"
-                : '<div class="who has-city"><span class="nm">' + esc(title) + '</span><span class="bag-city">' + esc(bagCity(o)) + "</span></div>" + (isBagPlant() ? ckNumsHtml(o) + tags : tags + ckNumsHtml(o))) + note + "</div>";
+                : '<div class="who has-city"><span class="nm">' + esc(title) + '</span><span class="bag-city">' + esc(bagCity(o)) + "</span></div>" + ckNumsHtml(o) + tags) + note + "</div>";
     }
 
     /* Bag plant cell: a bag order (07-) is the whole point of this screen — its

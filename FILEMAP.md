@@ -273,7 +273,7 @@ find it with `grep -n "function name" src/js/*.js`, edit it there, then run
 | Bag (07) order colors, and the color key drivers see | `src/js/02-chips-extract.js` → `designationColor`, `dept12BagColor`, `dept12BagKey`; `publish-schedule.js` → `chipFill`, `bag_key`; `driver/driver.js` → `bagKeyHtml` |
 | Colors and fonts on a day off (OFF / PTO cells) | `src/js/04-views.js` → `offFill`, `offLabelHtml`, `offTabCell`; `publish-schedule.js` → `offLook` (`row.look`, `row.off_text`); `driver/driver.js` → `offTdHtml`, `offTabHtml` |
 | What drivers and the bag plant see | `publish-schedule.js` (the data) and `driver/driver.js` (the look); keep `vDriverView` in `app.js` matching |
-| Pickup/Drop table, External Rate, backhaul | `src/js/06-modals-grids.js` → `routeSectionHtml` (the Pickup/Drop table with Add Stop and drag reorder, on external and bag orders); `src/js/03-drawer-billing.js` → `rateInputHtml` |
+| Pickup/Drop table, External Rate, backhaul | `src/js/06-modals-grids.js` → `routeSectionHtml` (the Pickup/Drop table with Add Stop and drag reorder, on external and bag orders), `routeApply` (an edit shows at once), `routeQueue` (saves go out one at a time), `routeSettle`; `src/js/03-drawer-billing.js` → `rateInputHtml` |
 | Reports dashboard cards | `src/js/04d-reports-eld.js` → `RDX_CAT` (every card), `rdxFigure` (the numbers), `rdxCardHtml`, `rdxOrder` / `rdxOrderSave` (what shows, saved row `__dashboard2`), `rdxAddOpen` (Add Card), `rdxRemove` |
 | Delete rules for orders | `app.js` → `canDeleteOrder` (and the matching `api_order_delete` rules in Supabase) |
 | Report columns | Supabase → `api_report_rows` / `api_report`; headers in `supabase-api.js` → `REPORT_LABELS` |

@@ -28,15 +28,15 @@ function schedulerSizingHtml() {
   var chip1 =
     '<div class="chip" style="--edge:#2F5D8C" draggable="false">' +
       '<div class="who">SAMPLE CUSTOMER CO</div>' +
-      '<div class="tags"><span class="flag">EARLY</span><span class="flag">FORKLIFT</span></div>' +
       '<div class="ck-no"><b>Sample Order</b><span>24-PAL</span></div>' +
+      '<div class="tags"><span class="flag">EARLY</span><span class="flag">FORKLIFT</span></div>' +
       '<div class="note">' + NOTEPAD_ICON + 'Call ahead before delivery</div>' +
     "</div>";
   var chip2 =
     '<div class="chip filled" style="--edge:#3F7D3A;background:#3F7D3A;color:#fff" draggable="false">' +
       '<div class="who">SAMPLE FLOWERS INC</div>' +
-      '<div class="tags"><span class="flag">ANYTIME</span></div>' +
       '<div class="ck-no"><b>Sample Order</b><span>18-PAL</span></div>' +
+      '<div class="tags"><span class="flag">ANYTIME</span></div>' +
       '<div class="dnote">&#9998; Dock 3, ask for Mike</div>' +
     "</div>";
   return '<section class="set-card set-wide"><div class="set-title"><div><div class="set-h">Scheduler sizing</div>' +
@@ -342,7 +342,8 @@ function railMiniHtml(o) {
   } else if (isExt(o)) {
     cls += " xchip"; st = "--edge:" + ((WIN[ch.win] || WIN.anytime).c);
     who = ch.title; mid = noSt(ch.routeA) + " \u2192 " + noSt(ch.routeB);
-    meta = o.rexius_order_no || o.broker_load_no || "no order #";
+    meta = (ch.needsNumber ? '<div class="ck-no">' + NO_NUM_TAG + "</div>" : '<div class="ck-no"><b class="nowrap">' + esc(o.rexius_order_no) + "</b></div>") +
+      (ch.needsNumber && o.broker_load_no ? '<div class="ck-ln"><i>Load #:</i> ' + esc(o.broker_load_no) + "</div>" : "");   // no order number yet: its load number tells it apart
   } else {
     var df = designationColor(o), loc = o.customer_party_id ? locFor(o.customer_party_id) : null; cls += isHex(df) ? " filled" : "";
     st = isHex(df) ? "--edge:" + df + ";background:" + df + ";color:" + textOn(df) : "--edge:" + ((WIN[ch.win] || WIN.anytime).c);
@@ -350,7 +351,7 @@ function railMiniHtml(o) {
     var full = (loc && noSt(locChipName(loc))) || ch.title, cty = loc ? chipCase(String(loc.city || "").trim(), true) : "";
     if (cty && full.length > cty.length && full.toLowerCase().slice(-cty.length) === cty.toLowerCase()) { who = full.slice(0, full.length - cty.length).trim().toUpperCase(); whoCity = cty; }
     else who = full.toUpperCase();
-    meta = o.rexius_order_no || "no order #"; mid = o.pallet_count ? o.pallet_count + " PAL" : "";
+    meta = ckNumsHtml(o, true, ch.needsNumber);   // the same line as the Scheduler's chip
   }
   // a note on the order (private or dispatch): a small boxed notepad in the corner, so it is not missed; the text is in the tooltip
   var hasNote = !!(o.is_transfer ? (o.notes && o.driver_note) : (o.notes || o.driver_note));
@@ -359,7 +360,7 @@ function railMiniHtml(o) {
   return '<div class="' + cls + '" style="' + st + '" draggable="true" data-oid="' + o.id + '" data-from="STAGE" title="' + esc(tip) + '">' +
     (hasNote ? '<span class="mini-note" aria-label="Has a note">' + NOTEPAD_ICON + "</span>" : "") +
     '<div class="who">' + esc(who) + (whoCity ? ' <span class="mini-city">' + esc(whoCity) + "</span>" : "") + "</div>" + (mid ? '<div class="mini-rt">' + esc(mid) + "</div>" : "") +
-    (meta ? '<div class="meta"><span>' + esc(meta) + "</span></div>" : "") + "</div>";
+    meta + "</div>";
 }
 function railSortSelectHtml() {
   return '<button id="rail-compact" type="button" class="rail-view' + (RAIL_COMPACT ? " on" : "") + '" aria-pressed="' + RAIL_COMPACT + '" title="' +
@@ -961,7 +962,7 @@ function reload() { RELOADING++; return api("bootstrap").then(function (d) {
   // Any order that wasn't here before this reload (a rate con, a pasted load, New Order, a copy) goes straight into the
   // Staging rail. Reserving a block of numbers or bulk-adding blanks turns this off for that one reload.
   var prevIds = DB && DB.orders ? DB.orders.map(function (o) { return o.id; }) : null;
-  DB = d;
+  DB = d; routeKeep();
   stageFromDB();
   if (prevIds && prevIds.length && !AUTOSTAGE_OFF) {
     var seenIds = {}; prevIds.forEach(function (id) { seenIds[id] = 1; });

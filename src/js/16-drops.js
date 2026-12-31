@@ -58,7 +58,7 @@ function dropLabel(o, which) {
    Freight: the tag, then its whole load name. Only as tall as its text. Until the publish compare confirms drivers have this exact half it is
    plain with a dashed outline (any kind of load); then its color. */
 function dropChipHtml(o, note, key) {
-  var which = key ? legWhich(key) : "drop", st, cls = "dropchip leg2" + (o.is_transfer ? " leg-xfer" : "");
+  var which = key ? legWhich(key) : "drop", st, cls = "dropchip leg2" + (o.is_transfer ? " leg-xfer" : isExt(o) ? " xchip" : "");
   var t = key ? truckById(String(key).split("|")[0]) : null, dc = t && isHex(t.driver_color) ? t.driver_color : "";
   var ds = key ? String(key).split("|")[1] : "";
   var unpub = !!key && ds >= TODAY && ((typeof lastPushMs === "function" && !lastPushMs()) || (PUB.same !== null && !PUB.same[key]));
@@ -69,7 +69,7 @@ function dropChipHtml(o, note, key) {
     st = isHex(f) ? "--edge:color-mix(in srgb," + tc + " 45%,transparent);--hb:color-mix(in srgb," + f + " 55%,var(--ink));background:" + f + ";color:" + tc : "";
   }
   var bag = o.kind === "internal" && !o.is_transfer, lp = legPlace(o, which), body;
-  if (bag) body = ckHalfHtml(which, dropWho(o), chipTags(o, which)) + ckNumsHtml(o, true);
+  if (bag) body = ckHalfHtml(which, dropWho(o)) + ckNumsHtml(o, true) + tagsHtml(chipTags(o, which));
   else if (o.is_transfer) body = tagsHtml(chipTags(o, which), which) + '<div class="ck-info">' + esc(dropWho(o)) + "</div>";
   else body = tagsHtml(chipTags(o, which), which) + '<div class="ck-stops">' + (ckPlaceHtml(lp.name, lp.city, lp.state) || "<b>" + esc(dropWho(o)) + "</b>") + "</div>";   // no place yet: whose load it is
   return '<div class="' + cls + '" style="' + st + '"' + (key ? ' draggable="true" data-half="' + key + '"' : "") + ' title="' + (which === "pick" ? "Load (pickup) for " : "Deliver for ") + esc(orderLabel(o)) +

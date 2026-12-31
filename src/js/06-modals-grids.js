@@ -66,22 +66,43 @@ window.addEventListener("resize", function () {
    address under it), column 4 a free-text appointment. Every order opens with a Pick on top (locked) and a
    Drop under it; "+ Add Stop" adds a Drop row that can be flipped to a Pick. Every edit saves right away. */
 var ROUTE_SEL = null;   // { oid, i }: the highlighted row
-/* Route edits save in order, each built from the one before it. Every edit sends the whole list of stops, so two quick
-   edits (a stop's place, then its appointment right away) used to race: the second was built before the first came back
-   and put the old place back. ROUTE_WANT holds the newest wanted list while saves are going; ROUTE_SEQ skips a save that
-   a newer edit already covers. */
-var ROUTE_WANT = {}, ROUTE_SEQ = {}, ROUTE_CHAIN = {};
+/* A route edit shows at once and saves behind it (2026-12-31). Every edit sends the whole list of stops; it is put into the loaded data
+   right away (routeLocal), so the side window, the chips and the next edit all start from it, and the saves go out one at a time
+   (routeQueue). Before, each edit waited for its save and a full reload: a second click added another stop, and typing was split
+   between two rows. ROUTE_WANT holds the newest wanted list until it is saved (a reload in between puts it back: routeKeep);
+   ROUTE_SEQ skips a save that a newer edit already covers. */
+var ROUTE_WANT = {}, ROUTE_SEQ = {}, ROUTE_CHAIN = {}, ROUTE_SETTLE = null;
 function routeCopy(stops) { return stops.map(function (s) { return Object.assign({}, s); }); }
+function routeIsSimple(stops) { return stops.length === 2 && stops[0].stop_type === "pickup" && stops[1].stop_type === "delivery"; }
+function routeField(custom, i) { return custom ? "stop:" + i : i === 0 ? "pickup_location_id" : "delivery_location_id"; }
+/* The stops as they are now. typed: a name typed in a Place box and not picked yet; it moves with its stop when rows are added, moved or deleted. */
 function drawerRouteStops(o) {
-  if (ROUTE_WANT[o.id]) return routeCopy(ROUTE_WANT[o.id]);
-  if (o.route_mode === "custom") return orderStops(o.id).map(function (s) {
+  var custom = o.route_mode === "custom", list = ROUTE_WANT[o.id] ? routeCopy(ROUTE_WANT[o.id]) : custom ? orderStops(o.id).map(function (s) {
     return { stop_type: s.stop_type, location_id: s.location_id, reference_number: s.reference_number || "", appt: s.notes || "",
       scheduled_at: s.scheduled_at, appointment_required: s.appointment_required, pallet_count: s.pallet_count };
-  });
-  return [
+  }) : [
     { stop_type: "pickup", location_id: o.pickup_location_id, reference_number: o.po_number || "", appt: o.pick_appt_text || "" },
     { stop_type: "delivery", location_id: o.delivery_location_id, reference_number: o.delivery_number || "", appt: o.drop_appt_text || "" }
   ];
+  list.forEach(function (s, i) { s.typed = LOC_TYPED[o.id + "|" + routeField(custom, i)] || ""; });
+  return list;
+}
+// Puts a list of stops into the loaded data, the way the database saves it. Returns the order's own changed fields.
+function routeLocal(oid, stops) {
+  var simple = routeIsSimple(stops), picks = stops.filter(function (s) { return s.stop_type === "pickup"; }), drops = stops.filter(function (s) { return s.stop_type === "delivery"; });
+  var a = picks[0], b = drops[drops.length - 1];
+  DB.order_stops = (DB.order_stops || []).filter(function (s) { return s.order_id !== oid; }).concat(stops.map(function (s, i) {
+    return { order_id: oid, sequence: i + 1, stop_type: s.stop_type, location_id: s.location_id || null, reference_number: s.reference_number || null,
+      notes: simple ? null : s.appt || null, scheduled_at: s.scheduled_at || null, appointment_required: !!s.appointment_required, pallet_count: s.pallet_count == null ? null : s.pallet_count };
+  }));
+  var row = { route_mode: simple ? "simple" : "custom", pickup_location_id: a.location_id || null, delivery_location_id: b.location_id || null,
+    po_number: a.reference_number || null, delivery_number: b.reference_number || null };
+  if (simple) { row.pick_appt_text = a.appt || null; row.drop_appt_text = b.appt || null; }
+  return row;
+}
+// After a reload: lists still on their way to the database go back on top of what came in.
+function routeKeep() {
+  (DB.orders || []).forEach(function (o) { if (ROUTE_WANT[o.id]) Object.assign(o, routeLocal(o.id, ROUTE_WANT[o.id])); });
 }
 function routeValid(stops) {
   return stops.length >= 2 && stops[0].stop_type === "pickup" && stops.some(function (s) { return s.stop_type === "delivery"; });
@@ -192,49 +213,64 @@ function routeSectionHtml(o, sug, locked, opts) {
   if (prefilled) h += '<div class="note-bar" style="margin-top:7px">Prefilled from the rate con — confirm each or pick from the list.</div>';
   return h;
 }
-// Re-open the side window without losing the scroll position or where the cursor was (Tab after picking a
-// location lands in that row's Appt box and stays there, with anything already typed).
+/* Draw the side window again. setDrawerHtml keeps the scroll position, the box you are in and what is typed in it; focusSel puts the
+   cursor in another box instead. Never opens a window you have closed or left, and waits while the mouse button is down or a row is
+   being dragged: drawing in the middle of a click would swallow it. */
+var ROUTE_PTR = false;
+document.addEventListener("pointerdown", function () { ROUTE_PTR = true; }, true);
+["pointerup", "pointercancel", "blur"].forEach(function (n) { window.addEventListener(n, function (e) { if (n !== "blur" || e.target === window) ROUTE_PTR = false; }, true); });
 function routeReopen(oid, focusSel) {
-  var body = document.querySelector("#drawer .dw-body"), top = body ? body.scrollTop : 0, keep = null;
-  var ae = document.activeElement;
-  if (ae && ae.closest && ae.closest("#drawer")) {
-    if (ae.getAttribute("data-stopappt") != null) keep = { sel: '[data-stopappt="' + ae.getAttribute("data-stopappt") + '"]', val: ae.value, pos: ae.selectionStart };
-    else if (ae.getAttribute("data-loccombo") != null) {
-      var m = /^stop:(\d+)$/.exec(ae.getAttribute("data-loccombo")), ri = m ? m[1] : (ae.getAttribute("data-loccombo") === "pickup_location_id" ? "0" : ae.getAttribute("data-loccombo") === "delivery_location_id" ? "1" : null);
-      if (ri != null) keep = { sel: '[data-stopappt="' + ri + '"]' };   // still in the location box: carry on to this row's Appt
-    }
-  }
+  if (DRAWER_OID !== oid) return;
+  if (ROUTE_PTR || RT_DRAG) { setTimeout(function () { routeReopen(oid, focusSel); }, 60); return; }
   openOrder(oid);
-  var nb = document.querySelector("#drawer .dw-body"); if (nb) nb.scrollTop = top;
-  var target = focusSel || (keep && keep.sel);
-  if (target) {
-    var el = document.querySelector(target);
-    if (el) {
-      el.focus({ preventScroll: true });
-      if (keep && keep.val != null && !focusSel) { el.value = keep.val; try { el.setSelectionRange(keep.pos, keep.pos); } catch (x) {} }
-    }
-  }
+  var el = focusSel && document.querySelector(focusSel);
+  if (el) el.focus({ preventScroll: true });
 }
-// Save a changed list of stops right away (every edit saves). sel = the row to keep highlighted afterwards.
-function routeApply(oid, stops, sel, focusSel) {
+// After a place is picked, the cursor goes on to that stop's Stop Info.
+function routeInfoSel(field) { var m = /^stop:(\d+)$/.exec(field); return '[data-stopappt="' + (m ? m[1] : field === "pickup_location_id" ? 0 : 1) + '"]'; }
+// Save a changed list of stops right away (every edit saves). sel = the row to keep highlighted afterwards. quiet: only the text of a box
+// changed, so the side window isn't drawn again.
+function routeApply(oid, stops, sel, focusSel, quiet) {
   stops[0].stop_type = "pickup";
   if (!routeValid(stops)) { toast("A route needs a Pick first and at least one Drop.", true); routeReopen(oid); return; }
   ROUTE_SEL = sel == null ? null : { oid: oid, i: sel };
-  saveDrawerRoute(oid, stops, focusSel);
-}
-function saveDrawerRoute(oid, stops, focusSel) {
+  var custom = !routeIsSimple(stops);
+  Object.keys(LOC_TYPED).forEach(function (k) { if (k.indexOf(oid + "|stop:") === 0 || k === oid + "|pickup_location_id" || k === oid + "|delivery_location_id") delete LOC_TYPED[k]; });
+  stops.forEach(function (s, i) { if (s.typed) LOC_TYPED[oid + "|" + routeField(custom, i)] = s.typed; delete s.typed; });
   ROUTE_WANT[oid] = routeCopy(stops);
-  var seq = ROUTE_SEQ[oid] = (ROUTE_SEQ[oid] || 0) + 1;
-  ROUTE_CHAIN[oid] = (ROUTE_CHAIN[oid] || Promise.resolve()).then(function () {
-    if (seq !== ROUTE_SEQ[oid]) return;                       // a newer edit saves the whole list
-    return routeSaveNow(oid, ROUTE_WANT[oid]).then(function () {
-      if (seq !== ROUTE_SEQ[oid]) return;
-      return reload().then(function () { delete ROUTE_WANT[oid]; routeReopen(oid, focusSel); });
-    });
-  }).catch(function (err) { delete ROUTE_WANT[oid]; toast(err.message, true); return reload().then(function () { routeReopen(oid); }); });
+  patchOrderLocal(oid, routeLocal(oid, stops));
+  if (!quiet) routeReopen(oid, focusSel);
+  routeQueue(oid, function () { return routeSaveNow(oid, ROUTE_WANT[oid] || stops); });
 }
+/* One save at a time per order. `save` is skipped when a newer edit of the same order is waiting: every route save carries the whole
+   list. one: a save of a single field, never skipped. */
+function routeQueue(oid, save, one) {
+  var seq = one ? 0 : ROUTE_SEQ[oid] = (ROUTE_SEQ[oid] || 0) + 1, newer = function () { return !one && seq !== ROUTE_SEQ[oid]; };
+  return ROUTE_CHAIN[oid] = (ROUTE_CHAIN[oid] || Promise.resolve()).then(function () {
+    if (newer()) return;
+    return save().then(function () {
+      if (newer()) return;
+      if (!one) delete ROUTE_WANT[oid];
+      routeSettle();
+    });
+  }).catch(function (err) {
+    if (newer()) return;                                       // the newer edit saves the whole list
+    if (!one) delete ROUTE_WANT[oid];
+    toast(err.message, true);
+    return reload().then(function () { routeReopen(oid); }, function () {});
+  });
+}
+// Everything else on the page catches up once you stop typing and nothing is still saving.
+function routeSettle() {
+  clearTimeout(ROUTE_SETTLE);
+  ROUTE_SETTLE = setTimeout(function () {
+    if (Object.keys(ROUTE_WANT).length || API_WRITES.open || RELOADING || ROUTE_PTR || RT_DRAG || liveBusy()) return routeSettle();
+    AUTOSTAGE_OFF = true; reload().catch(function () {});
+  }, 1500);
+}
+// Saves a list of stops.
 function routeSaveNow(oid, stops) {
-  var simple = stops.length === 2 && stops[0].stop_type === "pickup" && stops[1].stop_type === "delivery";
+  var simple = routeIsSimple(stops);
   var clean = stops.map(function (s) {
     return { stop_type: s.stop_type, location_id: s.location_id || null, reference_number: s.reference_number || "",
       scheduled_at: s.scheduled_at || null, appointment_required: !!s.appointment_required,
@@ -422,10 +458,9 @@ function locNeedsAppt(l) { return !!l && /^\s*y/i.test(String((l.custom || {}).c
 function locApptNote(l) { return "Appointment required" + (l.appointment_note ? " · Dock hours " + l.appointment_note : ""); }
 function drawerStopPick(oid, field, locId, focusSel) {
   var o = order(oid); if (!o) return;
-  var i = +field.split(":")[1], w = drawerRouteStops(o); if (!w[i]) return;
-  delete LOC_TYPED[oid + "|" + field];
-  w[i].location_id = locId || null;
-  routeApply(oid, w, ROUTE_SEL && ROUTE_SEL.oid === oid ? ROUTE_SEL.i : null, focusSel);
+  var i = field === "pickup_location_id" ? 0 : field === "delivery_location_id" ? 1 : +field.split(":")[1], w = drawerRouteStops(o); if (!w[i]) return;
+  w[i].typed = ""; w[i].location_id = locId || null;
+  routeApply(oid, w, ROUTE_SEL && ROUTE_SEL.oid === oid ? ROUTE_SEL.i : null, focusSel || (locId ? routeInfoSel(field) : null));
 }
 function routeDeleteSelected() {
   var o = DRAWER_OID && order(DRAWER_OID); if (!o || !ROUTE_SEL || ROUTE_SEL.oid !== o.id) return;
@@ -441,6 +476,7 @@ document.addEventListener("click", function (e) {
   if (g) { var gi = +g.getAttribute("data-rtsel"); ROUTE_SEL = ROUTE_SEL && ROUTE_SEL.oid === o.id && ROUTE_SEL.i === gi ? null : { oid: o.id, i: gi }; routeReopen(o.id); return; }
   var add = e.target.closest && e.target.closest("[data-stop-add]");
   if (add) {
+    if (e.detail > 1) return;     // a double-click adds one stop, not two
     var w = drawerRouteStops(o), cl = o.route_mode !== "custom" && o.kind === "internal" && !o.is_transfer && o.customer_party_id ? locFor(o.customer_party_id) : null;
     if (cl) w.forEach(function (s) { if (s.stop_type === "delivery" && !s.location_id) s.location_id = cl.id; });   // a bag order's first extra stop: its customer's store becomes a stop of its own
     w.push({ stop_type: "delivery", location_id: null, reference_number: "", appt: "" });
@@ -540,15 +576,15 @@ document.addEventListener("change", function (e) {
   var ap = e.target.closest && e.target.closest("[data-stopappt]");
   if (!ap) return;
   var i = +ap.getAttribute("data-stopappt"), text = ap.value.trim();
-  if (o.route_mode !== "custom") {
-    apptSet(o.id, i === 0 ? "pick" : "drop", text).then(function () {
-      var found = schedValueForOrder(o.id); if (found) repaintCell(found.key);
-      refreshDrawerChipPreview();
-    }).catch(function (err) { toast(err.message, true); });
+  if (o.route_mode !== "custom" && !ROUTE_WANT[o.id]) {
+    var side = i === 0 ? "pick" : "drop", now = {}; now[APPT_TEXT[side]] = text || null;
+    patchOrderLocal(o.id, now);          // on the order at once, so an extra stop added right after keeps it
+    now[APPT_TEXT[side]] = text; now.id = o.id;
+    routeQueue(o.id, function () { return api("order/update", now); }, true);
     return;
   }
   var w4 = drawerRouteStops(o); if (!w4[i]) return; w4[i].appt = text;
-  routeApply(o.id, w4, ROUTE_SEL && ROUTE_SEL.oid === o.id ? ROUTE_SEL.i : null);
+  routeApply(o.id, w4, ROUTE_SEL && ROUTE_SEL.oid === o.id ? ROUTE_SEL.i : null, null, true);
 });
 /* Phone box on a stop: saves the number to that place on the Pick/Drop List (every load going there shows it). */
 document.addEventListener("change", function (e) {

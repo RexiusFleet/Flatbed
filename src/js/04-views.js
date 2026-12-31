@@ -219,7 +219,7 @@ function drvCwChipHtml(o, key) {
   var d = dvChip(o, null, truck, null), fill = isHex(d.color) ? d.color : "", bag = !o.is_transfer;
   var note = o.driver_note && !(o.is_transfer && !o.notes) ? '<div class="dnote">&#9998; ' + esc(o.driver_note) + "</div>" : "";
   return wrap(fill ? " filled" : "", fill ? "--edge:" + fill + ";background:" + fill + ";color:" + textOn(fill) : "--edge:var(--rule-2)",
-    (bag ? '<div class="who has-city"><span class="nm">' + esc(o.customer_name || "(no customer)") + '</span><span class="bag-city">' + esc(bagCity(o)) + "</span></div>" + tagsHtml(chipTags(o)) + ckNumsHtml(o)
+    (bag ? '<div class="who has-city"><span class="nm">' + esc(o.customer_name || "(no customer)") + '</span><span class="bag-city">' + esc(bagCity(o)) + "</span></div>" + ckNumsHtml(o) + tagsHtml(chipTags(o))
       : tagsHtml(chipTags(o)) + '<div class="ck-info">' + esc(o.notes || o.driver_note || "(no load info)") + "</div>") + note);
 }
 /* ── Rolling calendar (D53) ──────────────────────────────────────────────────
@@ -249,8 +249,8 @@ function schedDay(ds) {
     cls: (ds === TODAY ? "today " : "") + (ds < TODAY ? "past " : "") + (collapsed ? "weekend-collapsed" : "slotrow"),
     head: '<td class="rowhd' + (dn ? " has-daynote" : "") +
       '" rowspan="' + slots + '" id="row-' + ds + '"' + (dn ? ' title="' + esc([dn.text, dn.driver_text ? "For drivers: " + dn.driver_text : ""].filter(Boolean).join("\n")) + '"' : "") +
-      '><span class="dwk">' + DOW[dow] + '</span><br><span class="dnum">' + ds.slice(8) +
-      '</span><br><span class="trk">' + isoToMdy(ds) + "</span>" + holidayHtml(ds) +
+      '><span class="dwk">' + DOW[dow] + '</span><br><span class="dnum">' + (+ds.slice(5, 7)) + "/" + ds.slice(8) + "</span>" +   // M/DD, like the drivers' and bag plant pages
+      (ds === TODAY ? '<br><span class="today-tag">Today</span>' : "") + holidayHtml(ds) +
       (dn && dn.text ? '<div class="daynote-txt">' + esc(dn.text) + '</div>' : "") +
       (dn && dn.driver_text ? '<div class="daynote-txt daynote-drv"><span>Drivers</span>' + esc(dn.driver_text) + '</div>' : "") + "</td>" };
 }
@@ -976,7 +976,8 @@ function bagUnderHtml(o) {
 // gets its address and phone too; a pick with no place is the bag plant. The same words as driver.js bagStopText.
 function bagStopPlace(o, s, store) {
   var l = s.location_id ? locById(s.location_id) : null;
-  if (!l) return s.stop_type === "pickup" ? "Bag Plant" : o.customer_name || "";
+  if (!l) return s.stop_type === "pickup" ? "Bag Plant"
+    : orderStops(o.id).some(function (x) { return x.stop_type === "delivery" && x.location_id; }) ? "(place not picked yet)" : o.customer_name || "";   // an extra drop left blank is not the customer's store
   if (l.party_id) return [l.name, l.city].filter(Boolean).join(", ");
   return dvPlace(l) + (l.phone ? ", " + String(l.phone).trim() : "");
 }

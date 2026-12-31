@@ -1622,7 +1622,8 @@ document.addEventListener("keydown", function (e) {
     if (onOpt) activateLocOpt(onOpt); else panel.style.display = "none";
   } else if (e.key === "Tab") {
     var onTab = panel.querySelector(".loc-opt.on");
-    if (onTab) activateLocOpt(onTab); else panel.style.display = "none";
+    if (onTab) { if (inp.closest("#drawer .route-tbl")) e.preventDefault(); activateLocOpt(onTab); } else   // a stop's place: the pick itself moves on to its Stop Info
+      panel.style.display = "none";
   }
 });
 document.addEventListener("click", function (e) {

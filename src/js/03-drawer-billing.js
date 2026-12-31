@@ -476,7 +476,11 @@ function handleLocPick(opt) {
     inp.value = !l ? "" : shw === "address" ? routeAddr(l) : shw === "phone" ? String(l.phone || "") : l.name; inp.dataset.locid = opt.dataset.locpick;
     if (/^stop:/.test(field)) { drawerStopPick(oid, field, opt.dataset.locpick); return; }
     body[field] = opt.dataset.locpick;
-    api("order/update", body).then(function (row) { patchOrderLocal(oid, row); }).then(reload).then(function () { if (DRAWER_OID === oid) routeReopen(oid); }).catch(function (e) { toast(e.message, true); });
+    if (DRAWER_OID !== oid) { api("order/update", body).then(function (row) { patchOrderLocal(oid, row); }).then(reload).catch(function (e) { toast(e.message, true); }); return; }
+    if (ROUTE_WANT[oid]) { drawerStopPick(oid, field, opt.dataset.locpick); return; }
+    var here = {}; here[field] = body[field]; patchOrderLocal(oid, here);          // shown at once; it saves behind (routeQueue)
+    routeReopen(oid, routeInfoSel(field));
+    routeQueue(oid, function () { return api("order/update", body); }, true);
   } else {
     // A real fill-out form, not a guessed comma-split (Nate: "add locations
     // to my pick and drop list right then and there") — same popup the
