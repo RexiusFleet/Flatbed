@@ -719,7 +719,7 @@ function chipHtml(o, drag, extra, catColor, fmt, pushColor, pushed) {
   /* Under the name. A bag order: its order # and pallets. An external load: City → City in bold (what dispatch scans for), then the Rexius
      Order # and the Load #, each on its own line. Internal Freight: its department, then PO / Instructions (its side window); drivers get
      that one as their PO / PU #. */
-  var metaHtml = (o.kind === "internal" && !o.is_transfer) ? ckNumsHtml(o, false, ch.needsNumber) + tags
+  var metaHtml = (o.kind === "internal" && !o.is_transfer) ? ckNumsHtml(o, false, ch.needsNumber)
     : (isExt(o) && !o.is_transfer)
     ? '<div class="meta meta-2line meta-route">' + chipRouteHtml(ch.routeA, ch.routeB, ch.routeMore) + "</div>" +
         (ch.needsNumber ? '<div class="ck-no">' + NO_NUM_TAG + "</div>" : '<div class="ck-ln nowrap"><i>Rexius Order #:</i> ' + esc(o.rexius_order_no || "none") + "</div>") +   // the red tag takes the whole line (owner, 2026-12-31)
@@ -727,13 +727,10 @@ function chipHtml(o, drag, extra, catColor, fmt, pushColor, pushed) {
     : '<div class="ck-dept">' + esc(o.transfer_department_name || "(no department)") + "</div>" + (o.po_number ? '<div class="ck-ln">' + esc(o.po_number) + "</div>" : "");
   return '<div class="chip' + (filled ? " filled" : "") + (plainExt ? " xchip" : "") + (o.is_transfer ? " xfer" : "") + (tinted ? " tinted" : "") + '" style="--edge:' + edge + bg + '" draggable="' + (drag ? "true" : "false") +
     '" data-oid="' + o.id + '" title="' + esc(chipTitle) + '" ' + (extra || "") + ">" +
-    // a bag order: the store and its city (a long name is cut short, the city never is), the order # and pallets, then its tags. A 12 load: its tags right of the
-    // broker, whose name is cut to make room. Internal Freight: tags, then its load info.
-    (o.is_transfer ? tags : "") + (plainExt ? '<div class="ck-top">' : "") +
+    // a bag order: the store and its city, the order # and pallets. A 12 load: the broker, the route, its two numbers. Internal Freight: its load info and department.
     (ch.city ? '<div class="who has-city"' + (ws ? ' style="' + ws + '"' : "") + '><span class="nm">' + esc(ch.title) + '</span><span class="bag-city">' + esc(ch.city) + "</span></div>"
       : '<div class="who' + (plainExt ? " ck-bk" : "") + '"' + (ws ? ' style="' + ws + '"' : "") + ">" + esc(ch.title) + "</div>") +
-    (plainExt ? tags + "</div>" : "") +
-    metaHtml +
+    metaHtml + tags +      // every kind of load: its tags in one row under its numbers (owner, 2026-12-31)
     (ch.pnote ? '<div class="note pnote" title="Private note: only you see this">' + NOTEPAD_ICON + esc(ch.pnote) + "</div>" : "") +
     (ch.note ? '<div class="note">' + NOTEPAD_ICON + esc(ch.note) + "</div>" : "") +
     /* Driver tab note (D140) — the pushed note, distinct from ch.note above

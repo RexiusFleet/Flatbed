@@ -1836,7 +1836,7 @@ function chipHtml(o, drag, extra, catColor, fmt, pushColor, pushed) {
   /* Under the name. A bag order: its order # and pallets. An external load: City → City in bold (what dispatch scans for), then the Rexius
      Order # and the Load #, each on its own line. Internal Freight: its department, then PO / Instructions (its side window); drivers get
      that one as their PO / PU #. */
-  var metaHtml = (o.kind === "internal" && !o.is_transfer) ? ckNumsHtml(o, false, ch.needsNumber) + tags
+  var metaHtml = (o.kind === "internal" && !o.is_transfer) ? ckNumsHtml(o, false, ch.needsNumber)
     : (isExt(o) && !o.is_transfer)
     ? '<div class="meta meta-2line meta-route">' + chipRouteHtml(ch.routeA, ch.routeB, ch.routeMore) + "</div>" +
         (ch.needsNumber ? '<div class="ck-no">' + NO_NUM_TAG + "</div>" : '<div class="ck-ln nowrap"><i>Rexius Order #:</i> ' + esc(o.rexius_order_no || "none") + "</div>") +   // the red tag takes the whole line (owner, 2026-12-31)
@@ -1844,13 +1844,10 @@ function chipHtml(o, drag, extra, catColor, fmt, pushColor, pushed) {
     : '<div class="ck-dept">' + esc(o.transfer_department_name || "(no department)") + "</div>" + (o.po_number ? '<div class="ck-ln">' + esc(o.po_number) + "</div>" : "");
   return '<div class="chip' + (filled ? " filled" : "") + (plainExt ? " xchip" : "") + (o.is_transfer ? " xfer" : "") + (tinted ? " tinted" : "") + '" style="--edge:' + edge + bg + '" draggable="' + (drag ? "true" : "false") +
     '" data-oid="' + o.id + '" title="' + esc(chipTitle) + '" ' + (extra || "") + ">" +
-    // a bag order: the store and its city (a long name is cut short, the city never is), the order # and pallets, then its tags. A 12 load: its tags right of the
-    // broker, whose name is cut to make room. Internal Freight: tags, then its load info.
-    (o.is_transfer ? tags : "") + (plainExt ? '<div class="ck-top">' : "") +
+    // a bag order: the store and its city, the order # and pallets. A 12 load: the broker, the route, its two numbers. Internal Freight: its load info and department.
     (ch.city ? '<div class="who has-city"' + (ws ? ' style="' + ws + '"' : "") + '><span class="nm">' + esc(ch.title) + '</span><span class="bag-city">' + esc(ch.city) + "</span></div>"
       : '<div class="who' + (plainExt ? " ck-bk" : "") + '"' + (ws ? ' style="' + ws + '"' : "") + ">" + esc(ch.title) + "</div>") +
-    (plainExt ? tags + "</div>" : "") +
-    metaHtml +
+    metaHtml + tags +      // every kind of load: its tags in one row under its numbers (owner, 2026-12-31)
     (ch.pnote ? '<div class="note pnote" title="Private note: only you see this">' + NOTEPAD_ICON + esc(ch.pnote) + "</div>" : "") +
     (ch.note ? '<div class="note">' + NOTEPAD_ICON + esc(ch.note) + "</div>" : "") +
     /* Driver tab note (D140) — the pushed note, distinct from ch.note above
@@ -3403,7 +3400,7 @@ function cellInner(key, drv) {
   }
   var dOid = dropOf(key), dro = dOid && order(dOid);
   if (dro && drv) return dropChipHtml(dro, v.text, key);   // Current Week: one chip, the note inside, like the drivers' page
-  var dropH = dro ? '<div class="drop-half">' + dropChipHtml(dro, "", key) + "</div>" : "";   // a Deliver (16-drops.js), under the typed text
+  var dropH = dro ? '<div class="drop-half">' + dropChipHtml(dro, "", key, true) + "</div>" : "";   // a Deliver (16-drops.js), under the typed text
   if (cellIsOff(key)) return offLabelHtml((v.text || "").trim() || "OFF", v);
   // anything typed on a day off takes the day's own look; a cell that is only colored still shows the day's word
   if (!dropH && OFFDAYS[key.split("|").slice(0, 2).join("|")]) return (v.text || "").trim() ? offLabelHtml(v.text.trim(), v) : offLabelFor(key);
@@ -15069,17 +15066,72 @@ document.addEventListener("pointermove", function (e) {
 });
 document.addEventListener("pointerdown", function (e) {
   if (e.button !== 0 && e.pointerType === "mouse") return;
+  if (e.pointerType === "touch") return;   // a finger holds first (touchSelMove), so a scroll never carries a cell along
   if (e.target.closest("#fillhandle,.sheet-rs,.chip")) return; // fill handle, resize edges and load chips own these
   var td = noteDragSourceTd(e);
   if (td) noteDragStart(e, td);
 });
 document.addEventListener("pointermove", noteDragMove);
 document.addEventListener("pointerup", noteDragEnd);
-document.addEventListener("pointercancel", noteDragEnd);
+document.addEventListener("pointercancel", function () { if (NOTEDRAG) { NOTEDRAG.targets = null; noteDragEnd(); } });   // interrupted: nothing moves
 
 /* Pointer events drive it (unifies mouse/trackpad/touch); a parallel `mousedown`
    is NOT added so the two never fight. */
-document.addEventListener("pointerdown", selStart);
+/* ── Selecting with a finger (owner, 2026-12-31) ── A swipe only scrolls. A tap picks the cell when the finger lifts. Holding still for
+   TOUCH_ARM_MS outlines the cell, and moving after that picks a block (or, from the edge of what is already picked, moves it, like a mouse).
+   Held still until TOUCH_MENU_MS it is a right-click (12-touch-boot.js). Load chips keep their own hold-and-drag. A mouse or a pen goes
+   straight to selStart, as always. */
+var TOUCH_ARM_MS = 300, TOUCH_MENU_MS = 700, TOUCH_SLOP = 8, TSEL = null;
+// The cell under a finger that can start a block, or null (a chip, a box, a button, a heading).
+function touchSelCell(e) {
+  var t = e.target; if (!t.closest || t.closest("#palette,#ctxmenu,#drawer,#modal,.fmtbar,header,.col-resize,#fillhandle,.sheet-rs,.chip,.dropchip,th,button,a,select,textarea,.cell-input,[data-rowsel]")) return null;
+  var td = t.closest("td[data-tc]"), wrap = t.closest(".grid-wrap"); if (!wrap) return null;
+  if (td) return document.activeElement && td.contains(document.activeElement) ? null : td;      // the box being typed in keeps the phone's own text selection
+  return t.closest("input") ? null : t.closest("td[data-key],td[data-field]");
+}
+function touchSelAt(x, y) { return { button: 0, pointerType: "touch", target: TSEL.target, clientX: x, clientY: y, preventDefault: function () {}, stopImmediatePropagation: function () {} }; }
+function touchSelEnd() { if (TSEL) clearTimeout(TSEL.timer); TSEL = null; }
+function touchSelDown(e) {
+  touchSelEnd();
+  if (e.isPrimary === false) return;     // a second finger: a pinch, not a tap
+  var td = touchSelCell(e);
+  TSEL = { target: e.target, td: td, x: e.clientX, y: e.clientY, armed: false, going: false, timer: null };
+  if (!td) return;
+  if (!td.dataset.tc) e.preventDefault();          // the tap is handled here, not by the mouse events a phone makes up after it (scrolling is not affected)
+  TSEL.timer = setTimeout(function () {
+    var T = TSEL; if (!T || !T.td.isConnected) return;
+    T.armed = true;
+    T.move = noteDragSourceTd(touchSelAt(T.x, T.y));                                     // on the edge of the selection: it moves
+    if (T.move && !moveSources()) T.move = null;
+    if (!T.move && selectionCells().indexOf(T.td) < 0) {
+      if (T.td.dataset.tc) { trackerBlur(); setSel([T.td]); }
+      else { if (typeof EDITING !== "undefined" && EDITING && EDITING.td !== T.td) commitEdit(); setSel([]); selectCell(T.td); }
+    }
+    if (navigator.vibrate) try { navigator.vibrate(12); } catch (err) {}
+  }, TOUCH_ARM_MS);
+}
+function touchSelMove(e) {
+  var T = TSEL; if (!T || T.going) return;
+  if (Math.abs(e.clientX - T.x) <= TOUCH_SLOP && Math.abs(e.clientY - T.y) <= TOUCH_SLOP) return;
+  if (!T.armed) { touchSelEnd(); return; }         // it's a scroll
+  var wrap = T.td.isConnected && T.td.closest(".grid-wrap"); if (!wrap) { touchSelEnd(); return; }
+  T.going = true;
+  if (T.move) { noteDragStart(touchSelAt(T.x, T.y), T.move); return; }
+  if (T.td.dataset.tc) trackerBlur();
+  SEL_ANCHOR = T.td;
+  MARQ = { x0: T.x, y0: T.y, sx0: wrap.scrollLeft, sy0: wrap.scrollTop, wrap: wrap, moved: true, lastX: e.clientX, lastY: e.clientY,
+           scrollTimer: setInterval(marqueeAutoScrollTick, 16) };
+}
+document.addEventListener("pointerdown", function (e) { if (e.pointerType === "touch") touchSelDown(e); else selStart(e); });
+document.addEventListener("pointermove", function (e) { if (e.pointerType === "touch") touchSelMove(e); });
+document.addEventListener("pointerup", function (e) {
+  if (e.pointerType !== "touch" || !TSEL) return;
+  if (!TSEL.armed && TSEL.target.isConnected) { selStart(touchSelAt(e.clientX, e.clientY)); endMarquee(); }   // a tap
+  touchSelEnd();
+});
+document.addEventListener("pointercancel", function (e) { if (e.pointerType === "touch") touchSelEnd(); });   // the phone started scrolling
+// Once the cell is held, the finger picks cells instead of scrolling the page.
+document.addEventListener("touchmove", function (e) { if (TSEL && TSEL.armed && e.cancelable) e.preventDefault(); }, { passive: false });
 document.addEventListener("pointermove", selMove);
 document.addEventListener("pointerup", endMarquee);
 document.addEventListener("pointercancel", endMarquee);
@@ -16311,7 +16363,11 @@ document.addEventListener("touchcancel", function () {
    = menu). Android sends its own contextmenu on a long press; then this one
    stands down. Fields keep the phone's own text selection. */
 var HOLD_MS = 550, HOLD = null;
-document.addEventListener("contextmenu", function (e) { if (HOLD && e.isTrusted) HOLD.native = true; }, true);
+document.addEventListener("contextmenu", function (e) {
+  if (!HOLD || !e.isTrusted) return;
+  if (HOLD.cell) { e.preventDefault(); e.stopImmediatePropagation(); return; }   // Android's own comes too early on a cell (hold, then drag, picks a block): ours opens a moment later
+  HOLD.native = true;
+}, true);
 document.addEventListener("touchstart", function (e) {
   if (HOLD) clearTimeout(HOLD.timer);
   HOLD = null;
@@ -16319,7 +16375,8 @@ document.addEventListener("touchstart", function (e) {
   var tg = e.target;
   if (!tg.closest || tg.closest("input,textarea,select,[contenteditable=true],#ctxmenu,#modal.on,#viewer.on,.sgn-win")) return;
   var t = e.touches[0];
-  HOLD = { x: t.clientX, y: t.clientY, tg: tg, fired: false, native: false, timer: null };
+  var cell = !!(TSEL && TSEL.td);                          // a grid cell: a little longer, so there is time to start dragging a block (10-select.js)
+  HOLD = { x: t.clientX, y: t.clientY, tg: tg, fired: false, native: false, cell: cell, timer: null };
   HOLD.timer = setTimeout(function () {
     var h = HOLD; if (!h || h.native) return;
     if (TOUCHDRAG && TOUCHDRAG.started) {   // a still chip: put the drag down, nothing dropped
@@ -16330,8 +16387,9 @@ document.addEventListener("touchstart", function (e) {
     }
     var ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: h.x, clientY: h.y, button: 2, buttons: 2 });
     h.fired = !h.tg.dispatchEvent(ev);   // true only when a menu took it
+    if (h.fired) touchSelEnd();
     if (h.fired && navigator.vibrate) try { navigator.vibrate(10); } catch (err) {}
-  }, HOLD_MS);
+  }, cell ? TOUCH_MENU_MS : HOLD_MS);
 }, { passive: true });
 document.addEventListener("touchmove", function (e) {
   if (!HOLD || HOLD.fired) return;
@@ -17889,7 +17947,8 @@ function dropLabel(o, which) {
    the store on one line, then its order # and pallets. A 12 load: the tag line, then the place and its city (no broker, no numbers). Internal
    Freight: the tag, then its whole load name. Only as tall as its text. Until the publish compare confirms drivers have this exact half it is
    plain with a dashed outline (any kind of load); then its color. */
-function dropChipHtml(o, note, key) {
+// low: the Scheduler, where every chip's tags are its last row (Current Week keeps them beside LOAD / DELIVER, like the drivers' page).
+function dropChipHtml(o, note, key, low) {
   var which = key ? legWhich(key) : "drop", st, cls = "dropchip leg2" + (o.is_transfer ? " leg-xfer" : isExt(o) ? " xchip" : "");
   var t = key ? truckById(String(key).split("|")[0]) : null, dc = t && isHex(t.driver_color) ? t.driver_color : "";
   var ds = key ? String(key).split("|")[1] : "";
@@ -17900,10 +17959,10 @@ function dropChipHtml(o, note, key) {
     var f = o.is_transfer ? transferChipColor(o) : designationColor(o), tc = isHex(f) ? textOn(f) : "";
     st = isHex(f) ? "--edge:color-mix(in srgb," + tc + " 45%,transparent);--hb:color-mix(in srgb," + f + " 55%,var(--ink));background:" + f + ";color:" + tc : "";
   }
-  var bag = o.kind === "internal" && !o.is_transfer, lp = legPlace(o, which), body;
-  if (bag) body = ckHalfHtml(which, dropWho(o)) + ckNumsHtml(o, true) + tagsHtml(chipTags(o, which));
-  else if (o.is_transfer) body = tagsHtml(chipTags(o, which), which) + '<div class="ck-info">' + esc(dropWho(o)) + "</div>";
-  else body = tagsHtml(chipTags(o, which), which) + '<div class="ck-stops">' + (ckPlaceHtml(lp.name, lp.city, lp.state) || "<b>" + esc(dropWho(o)) + "</b>") + "</div>";   // no place yet: whose load it is
+  var bag = o.kind === "internal" && !o.is_transfer, lp = legPlace(o, which), body, tg = chipTags(o, which), top = tagsHtml(low ? [] : tg, which), end = low ? tagsHtml(tg) : "";
+  if (bag) body = ckHalfHtml(which, dropWho(o)) + ckNumsHtml(o, true) + tagsHtml(tg);
+  else if (o.is_transfer) body = top + '<div class="ck-info">' + esc(dropWho(o)) + "</div>" + end;
+  else body = top + '<div class="ck-stops">' + (ckPlaceHtml(lp.name, lp.city, lp.state) || "<b>" + esc(dropWho(o)) + "</b>") + "</div>" + end;   // no place yet: whose load it is
   return '<div class="' + cls + '" style="' + st + '"' + (key ? ' draggable="true" data-half="' + key + '"' : "") + ' title="' + (which === "pick" ? "Load (pickup) for " : "Deliver for ") + esc(orderLabel(o)) +
     (unpub ? ". Not published yet" : "") + '. Click to open the load, drag to move it, right-click for more">' +
     (note && String(note).trim() ? '<div class="drop-note">' + esc(note) + "</div>" : "") +

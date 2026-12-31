@@ -96,7 +96,11 @@ document.addEventListener("touchcancel", function () {
    = menu). Android sends its own contextmenu on a long press; then this one
    stands down. Fields keep the phone's own text selection. */
 var HOLD_MS = 550, HOLD = null;
-document.addEventListener("contextmenu", function (e) { if (HOLD && e.isTrusted) HOLD.native = true; }, true);
+document.addEventListener("contextmenu", function (e) {
+  if (!HOLD || !e.isTrusted) return;
+  if (HOLD.cell) { e.preventDefault(); e.stopImmediatePropagation(); return; }   // Android's own comes too early on a cell (hold, then drag, picks a block): ours opens a moment later
+  HOLD.native = true;
+}, true);
 document.addEventListener("touchstart", function (e) {
   if (HOLD) clearTimeout(HOLD.timer);
   HOLD = null;
@@ -104,7 +108,8 @@ document.addEventListener("touchstart", function (e) {
   var tg = e.target;
   if (!tg.closest || tg.closest("input,textarea,select,[contenteditable=true],#ctxmenu,#modal.on,#viewer.on,.sgn-win")) return;
   var t = e.touches[0];
-  HOLD = { x: t.clientX, y: t.clientY, tg: tg, fired: false, native: false, timer: null };
+  var cell = !!(TSEL && TSEL.td);                          // a grid cell: a little longer, so there is time to start dragging a block (10-select.js)
+  HOLD = { x: t.clientX, y: t.clientY, tg: tg, fired: false, native: false, cell: cell, timer: null };
   HOLD.timer = setTimeout(function () {
     var h = HOLD; if (!h || h.native) return;
     if (TOUCHDRAG && TOUCHDRAG.started) {   // a still chip: put the drag down, nothing dropped
@@ -115,8 +120,9 @@ document.addEventListener("touchstart", function (e) {
     }
     var ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: h.x, clientY: h.y, button: 2, buttons: 2 });
     h.fired = !h.tg.dispatchEvent(ev);   // true only when a menu took it
+    if (h.fired) touchSelEnd();
     if (h.fired && navigator.vibrate) try { navigator.vibrate(10); } catch (err) {}
-  }, HOLD_MS);
+  }, cell ? TOUCH_MENU_MS : HOLD_MS);
 }, { passive: true });
 document.addEventListener("touchmove", function (e) {
   if (!HOLD || HOLD.fired) return;

@@ -173,7 +173,7 @@ silently override each other (the later file wins): search before naming.
 | `07-events.js` | The big **click / change / keyboard handlers** — where each button's action is wired. | Search the button's id or `data-…` attribute here, e.g. `"motive-sync"`, `data-report`, `new-order` |
 | `08-undo.js` | ⌘Z / ⌘⇧Z undo-redo, and the save helpers that record undo steps. | `histPush`, `moveLoad`, `scheduleNote`, `orderFieldSet`, `freightValueSet` |
 | `09-color.js` | Scheduler cell colors, truck-off days, copy/paste of cells, right-click menus, adding/removing day rows. | `openCtxMenu`, `openDayMenu`, `setTruckOff`, `copyCell`/`pasteCell`, `addDayRow` |
-| `10-select.js` | Multi-cell selection (one outline that glides as you drag: `selRingPaint`), fill handle, copy / paste (a block pastes whole from one cell, any grid), moving a selection by its edge (any grid). | `selStart`, `fillHandleDown`, `pasteSelection`, `cellPos`, `noteDragStart` |
+| `10-select.js` | Multi-cell selection (one outline that glides as you drag: `selRingPaint`), fill handle, copy / paste (a block pastes whole from one cell, any grid), moving a selection by its edge (any grid). | `selStart`, `fillHandleDown`, `pasteSelection`, `cellPos`, `noteDragStart`, `touchSelDown` (a finger: hold, then drag) |
 | `11-toolbar.js` | The formatting toolbar (fill, text color, bold, borders, font, size, zoom) and drag-and-drop of chips onto cells/Staging. | `renderFmtBar`, `applyFormat`, `applyZoom`, `dropLoadOnCell` |
 | `12-touch-boot.js` | Touch-screen dragging, sidebar resize, and **startup** (`bootDashboard`). | `bootDashboard`, `startTouchDrag` |
 | `13-history.js` | The admin **History** panel (list, group by day, revert). | `renderHistoryPanel`, `openHistoryRevertPreview` |

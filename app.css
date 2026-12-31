@@ -2000,7 +2000,7 @@ tr.row-flash>td{animation:rowflash 1.6s ease-out}
 
 /* The private note on a load chip: the same small red note line as before, with bold text (the icon stays as it was). Dashboard only. */
 /* The private note: a solid black box only as wide as the note (never wider than the chip), on the page color so it reads the same on any chip color */
-.chip .note.pnote,.chip.filled .note.pnote{font-weight:700;color:var(--ink);background:var(--panel);border:1.5px solid var(--ink);padding:1px 4px;margin-top:3px;box-sizing:border-box;width:fit-content;max-width:100%;align-self:flex-start}
+.chip .note.pnote,.chip.filled .note.pnote{font-size:var(--fs-tag);line-height:1.3;font-weight:700;color:var(--ink);background:var(--panel);border:1.5px solid var(--ink);padding:1px 4px;margin-top:3px;box-sizing:border-box;width:fit-content;max-width:100%;align-self:flex-start}
 /* on the board a long note takes a second line, then is cut with an ellipsis */
 .slotrow .chip .note.pnote{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
 
@@ -2773,14 +2773,11 @@ tr.weekend-collapsed .slot-lbls{display:none}
 .ck-no{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 6px;font-size:var(--fs-caption);line-height:1.3;font-variant-numeric:tabular-nums;flex:none}
 .ck-no b{font-weight:700;white-space:nowrap}
 .dropchip .ck-no{font-size:var(--fs-label)}
-.ck-no + .tags,.ck-more + .tags{margin:3px 0 0}   /* an 07 chip's tags sit under its order # and pallets on every page */
+.ck-no + .tags,.ck-more + .tags,.ck-ln + .tags,.ck-dept + .tags,.ck-stops + .tags,.ck-info + .tags{margin:3px 0 0}   /* an 07 chip's tags sit under its order # and pallets on every page */
 .ck-more{font-size:var(--fs-caption);line-height:1.3}
 .ck-ln{font-size:var(--fs-caption);line-height:1.25;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;flex:none}
 .ck-ln i{font-style:normal;color:var(--ink-2)}
-.ck-top{display:flex;align-items:center;gap:5px;min-width:0;flex:none}
-.slotrow .chip .ck-top .who,.chip .ck-top .who{flex:0 1 auto;min-width:0}
-.ck-top .tags{flex:0 0 auto;max-width:calc(100% - 72px);margin:0}
-.who + .tags{margin-top:2px}.ck-top .who + .tags{margin-top:0}
+.who + .tags{margin-top:2px}
 .ck-dept{font-size:var(--fs-caption);line-height:1.3;flex:none}
 .ck-stops{font-size:var(--fs-label);line-height:1.3;overflow-wrap:anywhere}
 .ck-stops b{font-weight:700}

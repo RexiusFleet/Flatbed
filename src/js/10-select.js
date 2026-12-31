@@ -545,17 +545,72 @@ document.addEventListener("pointermove", function (e) {
 });
 document.addEventListener("pointerdown", function (e) {
   if (e.button !== 0 && e.pointerType === "mouse") return;
+  if (e.pointerType === "touch") return;   // a finger holds first (touchSelMove), so a scroll never carries a cell along
   if (e.target.closest("#fillhandle,.sheet-rs,.chip")) return; // fill handle, resize edges and load chips own these
   var td = noteDragSourceTd(e);
   if (td) noteDragStart(e, td);
 });
 document.addEventListener("pointermove", noteDragMove);
 document.addEventListener("pointerup", noteDragEnd);
-document.addEventListener("pointercancel", noteDragEnd);
+document.addEventListener("pointercancel", function () { if (NOTEDRAG) { NOTEDRAG.targets = null; noteDragEnd(); } });   // interrupted: nothing moves
 
 /* Pointer events drive it (unifies mouse/trackpad/touch); a parallel `mousedown`
    is NOT added so the two never fight. */
-document.addEventListener("pointerdown", selStart);
+/* ── Selecting with a finger (owner, 2026-12-31) ── A swipe only scrolls. A tap picks the cell when the finger lifts. Holding still for
+   TOUCH_ARM_MS outlines the cell, and moving after that picks a block (or, from the edge of what is already picked, moves it, like a mouse).
+   Held still until TOUCH_MENU_MS it is a right-click (12-touch-boot.js). Load chips keep their own hold-and-drag. A mouse or a pen goes
+   straight to selStart, as always. */
+var TOUCH_ARM_MS = 300, TOUCH_MENU_MS = 700, TOUCH_SLOP = 8, TSEL = null;
+// The cell under a finger that can start a block, or null (a chip, a box, a button, a heading).
+function touchSelCell(e) {
+  var t = e.target; if (!t.closest || t.closest("#palette,#ctxmenu,#drawer,#modal,.fmtbar,header,.col-resize,#fillhandle,.sheet-rs,.chip,.dropchip,th,button,a,select,textarea,.cell-input,[data-rowsel]")) return null;
+  var td = t.closest("td[data-tc]"), wrap = t.closest(".grid-wrap"); if (!wrap) return null;
+  if (td) return document.activeElement && td.contains(document.activeElement) ? null : td;      // the box being typed in keeps the phone's own text selection
+  return t.closest("input") ? null : t.closest("td[data-key],td[data-field]");
+}
+function touchSelAt(x, y) { return { button: 0, pointerType: "touch", target: TSEL.target, clientX: x, clientY: y, preventDefault: function () {}, stopImmediatePropagation: function () {} }; }
+function touchSelEnd() { if (TSEL) clearTimeout(TSEL.timer); TSEL = null; }
+function touchSelDown(e) {
+  touchSelEnd();
+  if (e.isPrimary === false) return;     // a second finger: a pinch, not a tap
+  var td = touchSelCell(e);
+  TSEL = { target: e.target, td: td, x: e.clientX, y: e.clientY, armed: false, going: false, timer: null };
+  if (!td) return;
+  if (!td.dataset.tc) e.preventDefault();          // the tap is handled here, not by the mouse events a phone makes up after it (scrolling is not affected)
+  TSEL.timer = setTimeout(function () {
+    var T = TSEL; if (!T || !T.td.isConnected) return;
+    T.armed = true;
+    T.move = noteDragSourceTd(touchSelAt(T.x, T.y));                                     // on the edge of the selection: it moves
+    if (T.move && !moveSources()) T.move = null;
+    if (!T.move && selectionCells().indexOf(T.td) < 0) {
+      if (T.td.dataset.tc) { trackerBlur(); setSel([T.td]); }
+      else { if (typeof EDITING !== "undefined" && EDITING && EDITING.td !== T.td) commitEdit(); setSel([]); selectCell(T.td); }
+    }
+    if (navigator.vibrate) try { navigator.vibrate(12); } catch (err) {}
+  }, TOUCH_ARM_MS);
+}
+function touchSelMove(e) {
+  var T = TSEL; if (!T || T.going) return;
+  if (Math.abs(e.clientX - T.x) <= TOUCH_SLOP && Math.abs(e.clientY - T.y) <= TOUCH_SLOP) return;
+  if (!T.armed) { touchSelEnd(); return; }         // it's a scroll
+  var wrap = T.td.isConnected && T.td.closest(".grid-wrap"); if (!wrap) { touchSelEnd(); return; }
+  T.going = true;
+  if (T.move) { noteDragStart(touchSelAt(T.x, T.y), T.move); return; }
+  if (T.td.dataset.tc) trackerBlur();
+  SEL_ANCHOR = T.td;
+  MARQ = { x0: T.x, y0: T.y, sx0: wrap.scrollLeft, sy0: wrap.scrollTop, wrap: wrap, moved: true, lastX: e.clientX, lastY: e.clientY,
+           scrollTimer: setInterval(marqueeAutoScrollTick, 16) };
+}
+document.addEventListener("pointerdown", function (e) { if (e.pointerType === "touch") touchSelDown(e); else selStart(e); });
+document.addEventListener("pointermove", function (e) { if (e.pointerType === "touch") touchSelMove(e); });
+document.addEventListener("pointerup", function (e) {
+  if (e.pointerType !== "touch" || !TSEL) return;
+  if (!TSEL.armed && TSEL.target.isConnected) { selStart(touchSelAt(e.clientX, e.clientY)); endMarquee(); }   // a tap
+  touchSelEnd();
+});
+document.addEventListener("pointercancel", function (e) { if (e.pointerType === "touch") touchSelEnd(); });   // the phone started scrolling
+// Once the cell is held, the finger picks cells instead of scrolling the page.
+document.addEventListener("touchmove", function (e) { if (TSEL && TSEL.armed && e.cancelable) e.preventDefault(); }, { passive: false });
 document.addEventListener("pointermove", selMove);
 document.addEventListener("pointerup", endMarquee);
 document.addEventListener("pointercancel", endMarquee);

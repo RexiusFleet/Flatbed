@@ -141,7 +141,7 @@ function cellInner(key, drv) {
   }
   var dOid = dropOf(key), dro = dOid && order(dOid);
   if (dro && drv) return dropChipHtml(dro, v.text, key);   // Current Week: one chip, the note inside, like the drivers' page
-  var dropH = dro ? '<div class="drop-half">' + dropChipHtml(dro, "", key) + "</div>" : "";   // a Deliver (16-drops.js), under the typed text
+  var dropH = dro ? '<div class="drop-half">' + dropChipHtml(dro, "", key, true) + "</div>" : "";   // a Deliver (16-drops.js), under the typed text
   if (cellIsOff(key)) return offLabelHtml((v.text || "").trim() || "OFF", v);
   // anything typed on a day off takes the day's own look; a cell that is only colored still shows the day's word
   if (!dropH && OFFDAYS[key.split("|").slice(0, 2).join("|")]) return (v.text || "").trim() ? offLabelHtml(v.text.trim(), v) : offLabelFor(key);

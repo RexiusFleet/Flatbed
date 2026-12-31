@@ -57,7 +57,8 @@ function dropLabel(o, which) {
    the store on one line, then its order # and pallets. A 12 load: the tag line, then the place and its city (no broker, no numbers). Internal
    Freight: the tag, then its whole load name. Only as tall as its text. Until the publish compare confirms drivers have this exact half it is
    plain with a dashed outline (any kind of load); then its color. */
-function dropChipHtml(o, note, key) {
+// low: the Scheduler, where every chip's tags are its last row (Current Week keeps them beside LOAD / DELIVER, like the drivers' page).
+function dropChipHtml(o, note, key, low) {
   var which = key ? legWhich(key) : "drop", st, cls = "dropchip leg2" + (o.is_transfer ? " leg-xfer" : isExt(o) ? " xchip" : "");
   var t = key ? truckById(String(key).split("|")[0]) : null, dc = t && isHex(t.driver_color) ? t.driver_color : "";
   var ds = key ? String(key).split("|")[1] : "";
@@ -68,10 +69,10 @@ function dropChipHtml(o, note, key) {
     var f = o.is_transfer ? transferChipColor(o) : designationColor(o), tc = isHex(f) ? textOn(f) : "";
     st = isHex(f) ? "--edge:color-mix(in srgb," + tc + " 45%,transparent);--hb:color-mix(in srgb," + f + " 55%,var(--ink));background:" + f + ";color:" + tc : "";
   }
-  var bag = o.kind === "internal" && !o.is_transfer, lp = legPlace(o, which), body;
-  if (bag) body = ckHalfHtml(which, dropWho(o)) + ckNumsHtml(o, true) + tagsHtml(chipTags(o, which));
-  else if (o.is_transfer) body = tagsHtml(chipTags(o, which), which) + '<div class="ck-info">' + esc(dropWho(o)) + "</div>";
-  else body = tagsHtml(chipTags(o, which), which) + '<div class="ck-stops">' + (ckPlaceHtml(lp.name, lp.city, lp.state) || "<b>" + esc(dropWho(o)) + "</b>") + "</div>";   // no place yet: whose load it is
+  var bag = o.kind === "internal" && !o.is_transfer, lp = legPlace(o, which), body, tg = chipTags(o, which), top = tagsHtml(low ? [] : tg, which), end = low ? tagsHtml(tg) : "";
+  if (bag) body = ckHalfHtml(which, dropWho(o)) + ckNumsHtml(o, true) + tagsHtml(tg);
+  else if (o.is_transfer) body = top + '<div class="ck-info">' + esc(dropWho(o)) + "</div>" + end;
+  else body = top + '<div class="ck-stops">' + (ckPlaceHtml(lp.name, lp.city, lp.state) || "<b>" + esc(dropWho(o)) + "</b>") + "</div>" + end;   // no place yet: whose load it is
   return '<div class="' + cls + '" style="' + st + '"' + (key ? ' draggable="true" data-half="' + key + '"' : "") + ' title="' + (which === "pick" ? "Load (pickup) for " : "Deliver for ") + esc(orderLabel(o)) +
     (unpub ? ". Not published yet" : "") + '. Click to open the load, drag to move it, right-click for more">' +
     (note && String(note).trim() ? '<div class="drop-note">' + esc(note) + "</div>" : "") +
