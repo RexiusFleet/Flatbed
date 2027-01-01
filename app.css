@@ -2583,14 +2583,16 @@ body:not(.driver-app) .chip.filled .meta .numln b{color:inherit}
   .shop-toolbar .rpt-seg button{flex:1 1 auto}
   .shop-toolbar [data-shopreload]{display:inline-flex!important}
   .fmt-pubgo{display:contents}
-  /* The tools scroll in their own strip that ends where Publish begins, so Publish never covers one. No History or Print on a phone (owner, 2026-12-31). */
-  .fmtbar-row{position:relative;background:var(--panel);border-bottom:1px solid var(--rule)}
-  .fmtbar{position:static;margin-right:96px;padding:4px 4px 4px 8px;gap:1px;border-bottom:0;border-right:1px solid var(--rule-2)}
+  /* The tools scroll in their own strip; Publish is beside it, not in it, so Publish never covers one. No History or Print on a phone (owner, 2026-12-31). */
+  .fmtbar-row{align-items:center;background:var(--panel);border-bottom:1px solid var(--rule)}
+  .fmtbar{position:static;padding:4px 4px 4px 8px;gap:1px;border-bottom:0;border-right:1px solid var(--rule-2)}
   .fmtbar .fb[data-fb="history"],.fmtbar .fb[data-fb="print"]{display:none}
   .fmtbar .fb{min-width:34px}
   .fmtbar .fb-sep{margin:0 2px}
+  .fmtbar .fb-fs{height:36px}
+  .fmtbar .fb-fs-b{min-height:0;display:inline-flex;align-items:center;justify-content:center}   /* an iPhone drew the - and + low and cut off */
   .fmtbar>.fb-zoomsel{width:58px;padding-left:4px;padding-right:0}
-  #push-driver-tabs{position:absolute;right:6px;top:0;bottom:0;margin:auto 0;height:36px;width:84px;padding:0 4px;justify-content:center;z-index:3;white-space:nowrap}
+  #push-driver-tabs{flex:none;margin:0 6px;height:36px;min-width:84px;padding:0 4px;justify-content:center;white-space:nowrap}   /* beside the strip (renderFmtBar) */
   #push-driver-tabs .pub-long{display:none}
   #database-tabs,.dv-tabs-wrap .db-tabs,.fmtbar{   /* a shadow on the side that has more */
     background:linear-gradient(to right,var(--panel) 40%,transparent) left center/36px 100% no-repeat local,

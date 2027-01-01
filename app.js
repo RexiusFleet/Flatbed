@@ -3067,7 +3067,7 @@ function fld(name, label, val, ph, type) {
   // typing behavior everywhere, not just Reports/Current Week.
   if (type === "date") {
     return "<label>" + esc(label) + '</label><input data-of="' + name +
-      '" type="text" inputmode="numeric" data-smartdate data-last-iso="' + esc(val || "") +
+      '" type="text" data-smartdate data-last-iso="' + esc(val || "") +
       '" value="' + esc(isoToMdy(val)) + '" placeholder="MM/DD/YYYY">';
   }
   var o = DRAWER_OID ? order(DRAWER_OID) : null;
@@ -4067,7 +4067,7 @@ function syncDatesBtnHtml() {
 function vScheduler() {
   return toolbarHtml("Scheduler", {
     className: "home-base-bar sched-bar",
-    context: '<input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate id="jump" data-last-iso="' + TODAY +
+    context: '<input type="text" placeholder="MM/DD/YYYY" data-smartdate id="jump" data-last-iso="' + TODAY +
       '" value="' + esc(isoToMdy(TODAY)) + '">' +
       '<button class="btn" id="jump-btn">Go</button><button class="btn" id="today-jump">Today</button>',
     secondary: syncDatesBtnHtml()
@@ -6270,8 +6270,8 @@ function vMotive() {
     return '<button type="button" class="' + (MOT.mode === x[0] ? "on" : "") + '" data-motmode="' + x[0] + '" aria-pressed="' + (MOT.mode === x[0]) + '">' + x[1] + "</button>"; }).join("") + "</span>";
   var ctx = day ? '<button class="btn sm" data-mot="back">&larr; All Dates</button>' + motTabContext() :
     seg + '<select class="mot-per" data-motper aria-label="Dates">' + MOT_PER.map(function (p) { return '<option value="' + p[0] + '"' + (MOT.per === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + "</select>" +
-    '<input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate data-motfrom class="rpt-date" data-last-iso="' + r.from + '" value="' + esc(isoToMdy(r.from)) + '">' +
-    '<span class="lbl">to</span><input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate data-motto class="rpt-date" data-last-iso="' + r.to + '" value="' + esc(isoToMdy(r.to)) + '">';
+    '<input type="text" placeholder="MM/DD/YYYY" data-smartdate data-motfrom class="rpt-date" data-last-iso="' + r.from + '" value="' + esc(isoToMdy(r.from)) + '">' +
+    '<span class="lbl">to</span><input type="text" placeholder="MM/DD/YYYY" data-smartdate data-motto class="rpt-date" data-last-iso="' + r.to + '" value="' + esc(isoToMdy(r.to)) + '">';
   var nIdle = !day && MOT.mode === "daily" ? motIdleDays(r).length : 0;
   var h = toolbarHtml("ELD", {
     className: "orders-toolbar rpt-toolbar mot-toolbar", context: ctx,
@@ -6512,7 +6512,7 @@ function rdxCardPerMenu(btn, id) {
     return { label: (cur && cur.per === x[0] ? "✓ " : "") + x[1], run: function () { rdxCardPerSet(id, { per: x[0] }); } };
   })).concat([{ label: (cur && cur.per === "custom" ? "✓ " : "") + "Custom Dates…", run: function () {
     var rr = rdxCardRange(id) || rptDashRange();
-    var box = function (k, lab, iso) { return '<label class="setting-field"><span>' + lab + '</span><input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate id="rdx-per-' + k + '" data-last-iso="' + iso + '" value="' + esc(isoToMdy(iso)) + '"></label>'; };
+    var box = function (k, lab, iso) { return '<label class="setting-field"><span>' + lab + '</span><input type="text" placeholder="MM/DD/YYYY" data-smartdate id="rdx-per-' + k + '" data-last-iso="' + iso + '" value="' + esc(isoToMdy(iso)) + '"></label>'; };
     openModal('<div class="modal-hd"><h2>Dates for ' + esc(c.title) + '</h2></div><div class="modal-body"><p class="mrv-lead">Only this card uses these dates. The rest of the dashboard keeps its own.</p>' +
       box("from", "From", rr.from) + box("to", "To", rr.to) + '</div><div class="modal-ft"><span style="flex:1"></span><button class="btn" id="modal-cancel">Cancel</button><button class="btn pri" id="rdx-per-save" data-id="' + esc(id) + '">Save</button></div>');
   } }]);
@@ -6659,8 +6659,8 @@ function rdxPeriodHtml() {
   var r = rptDashRange();
   return '<select id="rpt-per" class="rpt-persel" aria-label="Period">' + [["month", "This Month"], ["3m", "Last 3 Months"], ["ytd", "Year to Date"], ["custom", "Custom"]].map(function (x) {
       return '<option value="' + x[0] + '"' + (REP.per === x[0] ? " selected" : "") + ">" + x[1] + "</option>"; }).join("") + "</select>" +
-    '<input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate data-rptdfrom class="rpt-date" data-last-iso="' + r.from + '" value="' + esc(isoToMdy(r.from)) + '">' +
-    '<span class="lbl">to</span><input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate data-rptdto class="rpt-date" data-last-iso="' + r.to + '" value="' + esc(isoToMdy(r.to)) + '">';
+    '<input type="text" placeholder="MM/DD/YYYY" data-smartdate data-rptdfrom class="rpt-date" data-last-iso="' + r.from + '" value="' + esc(isoToMdy(r.from)) + '">' +
+    '<span class="lbl">to</span><input type="text" placeholder="MM/DD/YYYY" data-smartdate data-rptdto class="rpt-date" data-last-iso="' + r.to + '" value="' + esc(isoToMdy(r.to)) + '">';
 }
 /* Add Card: a list under the button of every card that isn't showing, by group. */
 function rdxAddClose() { RDX.addOpen = false; var el = document.getElementById("rdx-add"); if (el) el.remove(); var b = document.getElementById("rdx-addbtn"); if (b) b.setAttribute("aria-expanded", "false"); }
@@ -6951,10 +6951,10 @@ function vTransfers() {
   var h = toolbarHtml("Internal Transfers", {
     className: "orders-toolbar rpt-toolbar",
     context: !ready ? "" : '<span class="trf-dates"><span class="lbl">Delivered Since</span>' +
-      '<input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate data-trfsince class="rpt-date" aria-label="Delivered since" title="Orders delivered before this date are left off this page" data-last-iso="' + trfSince() + '" value="' + esc(isoToMdy(trfSince())) + '">' +
+      '<input type="text" placeholder="MM/DD/YYYY" data-smartdate data-trfsince class="rpt-date" aria-label="Delivered since" title="Orders delivered before this date are left off this page" data-last-iso="' + trfSince() + '" value="' + esc(isoToMdy(trfSince())) + '">' +
       '<span class="lbl">Through</span><span class="rpt-seg" role="group" aria-label="Through">' +
       [[motYesterday(), "Yesterday"], [TODAY, "Today"]].map(function (x) { return '<button class="' + (TRF.through === x[0] ? "on" : "") + '" data-trfthru="' + x[0] + '">' + x[1] + "</button>"; }).join("") + "</span>" +
-      '<input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate data-trfdate class="rpt-date" aria-label="Delivered through" data-last-iso="' + TRF.through + '" value="' + esc(isoToMdy(TRF.through)) + '"></span>' +
+      '<input type="text" placeholder="MM/DD/YYYY" data-smartdate data-trfdate class="rpt-date" aria-label="Delivered through" data-last-iso="' + TRF.through + '" value="' + esc(isoToMdy(TRF.through)) + '"></span>' +
       '<span class="trf-out"><span class="lbl">Going Out</span><b>' + trfMoney(due.total) + "</b></span>",
     secondary: '<span class="rpt-seg trf-view" role="group" aria-label="Group Ready To Transfer">' +
       [["dept", "By Department"], ["truck", "By Truck"]].map(function (x) { return '<button class="' + (trfView() === x[0] ? "on" : "") + '" data-trfview="' + x[0] + '">' + x[1] + "</button>"; }).join("") + "</span>" +
@@ -14475,7 +14475,7 @@ function publishTruckAsk(truckId) {
   openModal('<div class="modal-hd"><h2>Publish ' + esc(who) + ' Only</h2></div><div class="modal-body">' +
     '<p style="font-size:var(--fs-label);color:var(--ink-3);margin:0 0 10px;line-height:1.5">' + esc(who) + "'s tab shows these days. " + esc(who) +
     "'s column on Current Week is updated for the days everyone has now. Everyone else keeps what they have until the next Publish Schedule.</p>" +
-    '<label class="mf"><span>First Day</span><input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate id="pt-start" data-last-iso="' + TODAY + '" value="' + esc(isoToMdy(TODAY)) + '"></label>' +
+    '<label class="mf"><span>First Day</span><input type="text" placeholder="MM/DD/YYYY" data-smartdate id="pt-start" data-last-iso="' + TODAY + '" value="' + esc(isoToMdy(TODAY)) + '"></label>' +
     '<label class="mf"><span>Days</span><input type="number" id="pt-days" min="1" max="14" step="1" value="' + pubDaysFor(truckId) + '"></label></div>' +
     '<div class="modal-ft"><span style="flex:1"></span><button class="btn" id="modal-cancel">Cancel</button>' +
     '<button class="btn pri" id="pt-go" data-truck="' + esc(truckId) + '">Publish ' + esc(who) + " Only</button></div>");
@@ -15947,12 +15947,14 @@ function fmtCanFormat() {
 /* D205: the formatting toolbar is a fixed part of the dashboard shell. Keeping
    it open removes a second disclosure state from the compact navigation, and
    the Orders-only Internal Rate control now owns its far-right edge. */
+var PUB_PHONE = window.matchMedia ? window.matchMedia("(max-width: 760px)") : null;
+if (PUB_PHONE && PUB_PHONE.addEventListener) PUB_PHONE.addEventListener("change", function () { if ($("#push-driver-tabs")) renderFmtBar(); });
 function renderFmtBar() {
   var bar = $("#fmtbar"); if (!bar) return;
   // The bar is redrawn on every cell click, save and live update. Publish Schedule is kept as the SAME button through it: a press
   // that redraws the bar (leaving a cell you were typing in) used to swap the button out mid-click, so the click never landed and
   // nothing happened, no toast (2026-12-10). Its disabled state (a publish running) carries over with it.
-  var oldPub = bar.querySelector("#push-driver-tabs"), dkeep = typeof dateBoxKeep === "function" ? dateBoxKeep() : null;
+  var oldPub = $("#push-driver-tabs"), dkeep = typeof dateBoxKeep === "function" ? dateBoxKeep() : null;
   bar.classList.remove("collapsed");
   var can = fmtCanFormat(), dis = can ? "" : " disabled";
   var fs = firstFmt();
@@ -15993,7 +15995,7 @@ function renderFmtBar() {
       '<button class="fb-fs-b" data-fb="fs-inc" title="Increase font size" tabindex="-1">+</button>' +
     "</span>" +
     '<span class="fb-sep"></span>' +
-    '<div class="fmt-pub"><span class="lbl">Drivers See From</span><input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate id="cw-start" data-last-iso="' + esc(CW_START) + '" value="' + esc(isoToMdy(CW_START)) + '" title="The first day drivers see on their Current Week">' +
+    '<div class="fmt-pub"><span class="lbl">Drivers See From</span><input type="text" placeholder="MM/DD/YYYY" data-smartdate id="cw-start" data-last-iso="' + esc(CW_START) + '" value="' + esc(isoToMdy(CW_START)) + '" title="The first day drivers see on their Current Week">' +
       '<span class="cw-daysshown"><span class="lbl">Days</span><span class="fb-fs" aria-label="Days shown">' +
         '<button class="fb-fs-b" data-cw-step="-1" title="Show one fewer day"' + (CW_DAYS <= 1 ? " disabled" : "") + '>&minus;</button>' +
         '<input class="fb-fs-inp" type="text" inputmode="numeric" id="cw-days" value="' + CW_DAYS + '" title="Days shown (1–14)">' +
@@ -16003,7 +16005,12 @@ function renderFmtBar() {
     // Internal Rate and Publish Schedule stay together at the right, so the pinned Publish button never sits on top of the rate boxes.
     '<div class="fmt-pubgo"><div class="fmt-ifr">' + internalFreightRateHtml() + '</div><span class="fb-sep"></span>' +
       '<button class="btn sm pri" id="push-driver-tabs" type="button" title="Save what drivers and the bag plant see. Right-click to give a driver their own number of days">' + icon("sync") + 'Publish<span class="pub-long">&nbsp;Schedule</span></button></div>';
-  var newPub = bar.querySelector("#push-driver-tabs"); if (oldPub && newPub) newPub.replaceWith(oldPub);
+  /* On a phone Publish sits beside the strip of tools, not in it (an iPhone doesn't draw a button pinned outside the scrolling strip it is in). Once there it is
+     left alone by every redraw. */
+  var newPub = bar.querySelector("#push-driver-tabs"), row = $("#fmtbar-row");
+  if (PUB_PHONE && PUB_PHONE.matches && row) {
+    if (oldPub && oldPub.parentNode === row) newPub.remove(); else { row.appendChild(oldPub || newPub); if (oldPub) newPub.remove(); }
+  } else if (oldPub) newPub.replaceWith(oldPub);
   if (dkeep) dateBoxRestore(dkeep);
 }
 /* Font picker (D78) — a custom popover, not a native <select>, because browsers

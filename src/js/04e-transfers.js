@@ -222,10 +222,10 @@ function vTransfers() {
   var h = toolbarHtml("Internal Transfers", {
     className: "orders-toolbar rpt-toolbar",
     context: !ready ? "" : '<span class="trf-dates"><span class="lbl">Delivered Since</span>' +
-      '<input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate data-trfsince class="rpt-date" aria-label="Delivered since" title="Orders delivered before this date are left off this page" data-last-iso="' + trfSince() + '" value="' + esc(isoToMdy(trfSince())) + '">' +
+      '<input type="text" placeholder="MM/DD/YYYY" data-smartdate data-trfsince class="rpt-date" aria-label="Delivered since" title="Orders delivered before this date are left off this page" data-last-iso="' + trfSince() + '" value="' + esc(isoToMdy(trfSince())) + '">' +
       '<span class="lbl">Through</span><span class="rpt-seg" role="group" aria-label="Through">' +
       [[motYesterday(), "Yesterday"], [TODAY, "Today"]].map(function (x) { return '<button class="' + (TRF.through === x[0] ? "on" : "") + '" data-trfthru="' + x[0] + '">' + x[1] + "</button>"; }).join("") + "</span>" +
-      '<input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate data-trfdate class="rpt-date" aria-label="Delivered through" data-last-iso="' + TRF.through + '" value="' + esc(isoToMdy(TRF.through)) + '"></span>' +
+      '<input type="text" placeholder="MM/DD/YYYY" data-smartdate data-trfdate class="rpt-date" aria-label="Delivered through" data-last-iso="' + TRF.through + '" value="' + esc(isoToMdy(TRF.through)) + '"></span>' +
       '<span class="trf-out"><span class="lbl">Going Out</span><b>' + trfMoney(due.total) + "</b></span>",
     secondary: '<span class="rpt-seg trf-view" role="group" aria-label="Group Ready To Transfer">' +
       [["dept", "By Department"], ["truck", "By Truck"]].map(function (x) { return '<button class="' + (trfView() === x[0] ? "on" : "") + '" data-trfview="' + x[0] + '">' + x[1] + "</button>"; }).join("") + "</span>" +

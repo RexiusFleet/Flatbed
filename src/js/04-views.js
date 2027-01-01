@@ -808,7 +808,7 @@ function syncDatesBtnHtml() {
 function vScheduler() {
   return toolbarHtml("Scheduler", {
     className: "home-base-bar sched-bar",
-    context: '<input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate id="jump" data-last-iso="' + TODAY +
+    context: '<input type="text" placeholder="MM/DD/YYYY" data-smartdate id="jump" data-last-iso="' + TODAY +
       '" value="' + esc(isoToMdy(TODAY)) + '">' +
       '<button class="btn" id="jump-btn">Go</button><button class="btn" id="today-jump">Today</button>',
     secondary: syncDatesBtnHtml()

@@ -873,7 +873,7 @@ function fld(name, label, val, ph, type) {
   // typing behavior everywhere, not just Reports/Current Week.
   if (type === "date") {
     return "<label>" + esc(label) + '</label><input data-of="' + name +
-      '" type="text" inputmode="numeric" data-smartdate data-last-iso="' + esc(val || "") +
+      '" type="text" data-smartdate data-last-iso="' + esc(val || "") +
       '" value="' + esc(isoToMdy(val)) + '" placeholder="MM/DD/YYYY">';
   }
   var o = DRAWER_OID ? order(DRAWER_OID) : null;

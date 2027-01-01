@@ -585,7 +585,7 @@ function publishTruckAsk(truckId) {
   openModal('<div class="modal-hd"><h2>Publish ' + esc(who) + ' Only</h2></div><div class="modal-body">' +
     '<p style="font-size:var(--fs-label);color:var(--ink-3);margin:0 0 10px;line-height:1.5">' + esc(who) + "'s tab shows these days. " + esc(who) +
     "'s column on Current Week is updated for the days everyone has now. Everyone else keeps what they have until the next Publish Schedule.</p>" +
-    '<label class="mf"><span>First Day</span><input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate id="pt-start" data-last-iso="' + TODAY + '" value="' + esc(isoToMdy(TODAY)) + '"></label>' +
+    '<label class="mf"><span>First Day</span><input type="text" placeholder="MM/DD/YYYY" data-smartdate id="pt-start" data-last-iso="' + TODAY + '" value="' + esc(isoToMdy(TODAY)) + '"></label>' +
     '<label class="mf"><span>Days</span><input type="number" id="pt-days" min="1" max="14" step="1" value="' + pubDaysFor(truckId) + '"></label></div>' +
     '<div class="modal-ft"><span style="flex:1"></span><button class="btn" id="modal-cancel">Cancel</button>' +
     '<button class="btn pri" id="pt-go" data-truck="' + esc(truckId) + '">Publish ' + esc(who) + " Only</button></div>");

@@ -296,8 +296,8 @@ function vMotive() {
     return '<button type="button" class="' + (MOT.mode === x[0] ? "on" : "") + '" data-motmode="' + x[0] + '" aria-pressed="' + (MOT.mode === x[0]) + '">' + x[1] + "</button>"; }).join("") + "</span>";
   var ctx = day ? '<button class="btn sm" data-mot="back">&larr; All Dates</button>' + motTabContext() :
     seg + '<select class="mot-per" data-motper aria-label="Dates">' + MOT_PER.map(function (p) { return '<option value="' + p[0] + '"' + (MOT.per === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + "</select>" +
-    '<input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate data-motfrom class="rpt-date" data-last-iso="' + r.from + '" value="' + esc(isoToMdy(r.from)) + '">' +
-    '<span class="lbl">to</span><input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate data-motto class="rpt-date" data-last-iso="' + r.to + '" value="' + esc(isoToMdy(r.to)) + '">';
+    '<input type="text" placeholder="MM/DD/YYYY" data-smartdate data-motfrom class="rpt-date" data-last-iso="' + r.from + '" value="' + esc(isoToMdy(r.from)) + '">' +
+    '<span class="lbl">to</span><input type="text" placeholder="MM/DD/YYYY" data-smartdate data-motto class="rpt-date" data-last-iso="' + r.to + '" value="' + esc(isoToMdy(r.to)) + '">';
   var nIdle = !day && MOT.mode === "daily" ? motIdleDays(r).length : 0;
   var h = toolbarHtml("ELD", {
     className: "orders-toolbar rpt-toolbar mot-toolbar", context: ctx,
@@ -538,7 +538,7 @@ function rdxCardPerMenu(btn, id) {
     return { label: (cur && cur.per === x[0] ? "✓ " : "") + x[1], run: function () { rdxCardPerSet(id, { per: x[0] }); } };
   })).concat([{ label: (cur && cur.per === "custom" ? "✓ " : "") + "Custom Dates…", run: function () {
     var rr = rdxCardRange(id) || rptDashRange();
-    var box = function (k, lab, iso) { return '<label class="setting-field"><span>' + lab + '</span><input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate id="rdx-per-' + k + '" data-last-iso="' + iso + '" value="' + esc(isoToMdy(iso)) + '"></label>'; };
+    var box = function (k, lab, iso) { return '<label class="setting-field"><span>' + lab + '</span><input type="text" placeholder="MM/DD/YYYY" data-smartdate id="rdx-per-' + k + '" data-last-iso="' + iso + '" value="' + esc(isoToMdy(iso)) + '"></label>'; };
     openModal('<div class="modal-hd"><h2>Dates for ' + esc(c.title) + '</h2></div><div class="modal-body"><p class="mrv-lead">Only this card uses these dates. The rest of the dashboard keeps its own.</p>' +
       box("from", "From", rr.from) + box("to", "To", rr.to) + '</div><div class="modal-ft"><span style="flex:1"></span><button class="btn" id="modal-cancel">Cancel</button><button class="btn pri" id="rdx-per-save" data-id="' + esc(id) + '">Save</button></div>');
   } }]);
@@ -685,8 +685,8 @@ function rdxPeriodHtml() {
   var r = rptDashRange();
   return '<select id="rpt-per" class="rpt-persel" aria-label="Period">' + [["month", "This Month"], ["3m", "Last 3 Months"], ["ytd", "Year to Date"], ["custom", "Custom"]].map(function (x) {
       return '<option value="' + x[0] + '"' + (REP.per === x[0] ? " selected" : "") + ">" + x[1] + "</option>"; }).join("") + "</select>" +
-    '<input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate data-rptdfrom class="rpt-date" data-last-iso="' + r.from + '" value="' + esc(isoToMdy(r.from)) + '">' +
-    '<span class="lbl">to</span><input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate data-rptdto class="rpt-date" data-last-iso="' + r.to + '" value="' + esc(isoToMdy(r.to)) + '">';
+    '<input type="text" placeholder="MM/DD/YYYY" data-smartdate data-rptdfrom class="rpt-date" data-last-iso="' + r.from + '" value="' + esc(isoToMdy(r.from)) + '">' +
+    '<span class="lbl">to</span><input type="text" placeholder="MM/DD/YYYY" data-smartdate data-rptdto class="rpt-date" data-last-iso="' + r.to + '" value="' + esc(isoToMdy(r.to)) + '">';
 }
 /* Add Card: a list under the button of every card that isn't showing, by group. */
 function rdxAddClose() { RDX.addOpen = false; var el = document.getElementById("rdx-add"); if (el) el.remove(); var b = document.getElementById("rdx-addbtn"); if (b) b.setAttribute("aria-expanded", "false"); }

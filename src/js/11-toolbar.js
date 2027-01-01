@@ -419,12 +419,14 @@ function fmtCanFormat() {
 /* D205: the formatting toolbar is a fixed part of the dashboard shell. Keeping
    it open removes a second disclosure state from the compact navigation, and
    the Orders-only Internal Rate control now owns its far-right edge. */
+var PUB_PHONE = window.matchMedia ? window.matchMedia("(max-width: 760px)") : null;
+if (PUB_PHONE && PUB_PHONE.addEventListener) PUB_PHONE.addEventListener("change", function () { if ($("#push-driver-tabs")) renderFmtBar(); });
 function renderFmtBar() {
   var bar = $("#fmtbar"); if (!bar) return;
   // The bar is redrawn on every cell click, save and live update. Publish Schedule is kept as the SAME button through it: a press
   // that redraws the bar (leaving a cell you were typing in) used to swap the button out mid-click, so the click never landed and
   // nothing happened, no toast (2026-12-10). Its disabled state (a publish running) carries over with it.
-  var oldPub = bar.querySelector("#push-driver-tabs"), dkeep = typeof dateBoxKeep === "function" ? dateBoxKeep() : null;
+  var oldPub = $("#push-driver-tabs"), dkeep = typeof dateBoxKeep === "function" ? dateBoxKeep() : null;
   bar.classList.remove("collapsed");
   var can = fmtCanFormat(), dis = can ? "" : " disabled";
   var fs = firstFmt();
@@ -465,7 +467,7 @@ function renderFmtBar() {
       '<button class="fb-fs-b" data-fb="fs-inc" title="Increase font size" tabindex="-1">+</button>' +
     "</span>" +
     '<span class="fb-sep"></span>' +
-    '<div class="fmt-pub"><span class="lbl">Drivers See From</span><input type="text" inputmode="numeric" placeholder="MM/DD/YYYY" data-smartdate id="cw-start" data-last-iso="' + esc(CW_START) + '" value="' + esc(isoToMdy(CW_START)) + '" title="The first day drivers see on their Current Week">' +
+    '<div class="fmt-pub"><span class="lbl">Drivers See From</span><input type="text" placeholder="MM/DD/YYYY" data-smartdate id="cw-start" data-last-iso="' + esc(CW_START) + '" value="' + esc(isoToMdy(CW_START)) + '" title="The first day drivers see on their Current Week">' +
       '<span class="cw-daysshown"><span class="lbl">Days</span><span class="fb-fs" aria-label="Days shown">' +
         '<button class="fb-fs-b" data-cw-step="-1" title="Show one fewer day"' + (CW_DAYS <= 1 ? " disabled" : "") + '>&minus;</button>' +
         '<input class="fb-fs-inp" type="text" inputmode="numeric" id="cw-days" value="' + CW_DAYS + '" title="Days shown (1–14)">' +
@@ -475,7 +477,12 @@ function renderFmtBar() {
     // Internal Rate and Publish Schedule stay together at the right, so the pinned Publish button never sits on top of the rate boxes.
     '<div class="fmt-pubgo"><div class="fmt-ifr">' + internalFreightRateHtml() + '</div><span class="fb-sep"></span>' +
       '<button class="btn sm pri" id="push-driver-tabs" type="button" title="Save what drivers and the bag plant see. Right-click to give a driver their own number of days">' + icon("sync") + 'Publish<span class="pub-long">&nbsp;Schedule</span></button></div>';
-  var newPub = bar.querySelector("#push-driver-tabs"); if (oldPub && newPub) newPub.replaceWith(oldPub);
+  /* On a phone Publish sits beside the strip of tools, not in it (an iPhone doesn't draw a button pinned outside the scrolling strip it is in). Once there it is
+     left alone by every redraw. */
+  var newPub = bar.querySelector("#push-driver-tabs"), row = $("#fmtbar-row");
+  if (PUB_PHONE && PUB_PHONE.matches && row) {
+    if (oldPub && oldPub.parentNode === row) newPub.remove(); else { row.appendChild(oldPub || newPub); if (oldPub) newPub.remove(); }
+  } else if (oldPub) newPub.replaceWith(oldPub);
   if (dkeep) dateBoxRestore(dkeep);
 }
 /* Font picker (D78) — a custom popover, not a native <select>, because browsers
